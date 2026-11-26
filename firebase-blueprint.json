@@ -1,0 +1,430 @@
+{
+  "entities": {
+    "Customer": {
+      "title": "Customer",
+      "description": "Data pelanggan penyewa freezer lengkap dengan biodata KTP, lokasi penggunaan, GPS, dan foto dokumentasi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "kodePelanggan": { "type": "string", "maxLength": 64 },
+        "nik": { "type": "string", "maxLength": 32 },
+        "nama": { "type": "string", "maxLength": 200 },
+        "noHp": { "type": "string", "maxLength": 32 },
+        "noWa": { "type": "string", "maxLength": 32 },
+        "tempatLahir": { "type": "string", "maxLength": 120 },
+        "tanggalLahir": { "type": "string", "maxLength": 32 },
+        "jenisKelamin": { "type": "string", "enum": ["Laki-laki", "Perempuan", ""] },
+        "alamatKtp": { "type": "string", "maxLength": 500 },
+        "rtRw": { "type": "string", "maxLength": 32 },
+        "kelurahanDesa": { "type": "string", "maxLength": 120 },
+        "kecamatan": { "type": "string", "maxLength": 120 },
+        "kabupatenKota": { "type": "string", "maxLength": 120 },
+        "provinsi": { "type": "string", "maxLength": 120 },
+        "agama": { "type": "string", "maxLength": 64 },
+        "statusPerkawinan": { "type": "string", "maxLength": 64 },
+        "pekerjaan": { "type": "string", "maxLength": 120 },
+        "kewarganegaraan": { "type": "string", "maxLength": 64 },
+        "berlakuHingga": { "type": "string", "maxLength": 64 },
+        "lokasiPenggunaanDefault": { "type": "string", "maxLength": 500 },
+        "namaUsaha": { "type": "string", "maxLength": 200 },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "gpsAccuracy": { "type": "number" },
+        "googleMapsUrl": { "type": "string", "maxLength": 500 },
+        "fotoKtpDepan": { "type": "string", "maxLength": 250000 },
+        "fotoKtpBelakang": { "type": "string", "maxLength": 250000 },
+        "fotoPelanggan": { "type": "string", "maxLength": 250000 },
+        "fotoLokasiFreezer": { "type": "string", "maxLength": 250000 },
+        "fotoLokasiDepan": { "type": "string", "maxLength": 250000 },
+        "catatan": { "type": "string", "maxLength": 1000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "kodePelanggan", "nama", "createdAt", "updatedAt"]
+    },
+    "FreezerUnit": {
+      "title": "FreezerUnit",
+      "description": "Inventaris unit freezer termasuk spesifikasi, investasi modal, cicilan, daftar harga sewa, riwayat servis, dan 4 slot foto.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "kodeUnit": { "type": "string", "maxLength": 64 },
+        "namaUnit": { "type": "string", "maxLength": 200 },
+        "jenisUnit": { "type": "string", "enum": ["Chest Freezer", "Showcase", "Freezer ASI", "Freezer lainnya"] },
+        "merek": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 120 },
+        "nomorSeri": { "type": "string", "maxLength": 120 },
+        "kapasitasLiter": { "type": "number" },
+        "owner": { "type": "string", "maxLength": 120 },
+        "hargaPembelian": { "type": "number" },
+        "cicilanPerBulan": { "type": "number" },
+        "jumlahCicilanTotal": { "type": "number" },
+        "totalPembayaranCicilan": { "type": "number" },
+        "statusInvestasi": { "type": "string", "enum": ["LIST", "DIBAYAR SEBAGIAN", "DONE", "LUNAS", "HILANG"] },
+        "kategoriSheet": { "type": "string", "maxLength": 120 },
+        "statusUnit": {
+          "type": "string",
+          "enum": [
+            "Tersedia", "Dipesan", "Dalam pengiriman", "Sedang disewa", "Disewa",
+            "Perawatan", "Rusak", "Dikembalikan", "Dalam Perbaikan", "Maintenance",
+            "Tidak Aktif", "Hilang"
+          ]
+        },
+        "lokasiUnit": { "type": "string", "maxLength": 500 },
+        "kondisiUnit": { "type": "string", "maxLength": 300 },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "gpsAccuracy": { "type": "number" },
+        "fotoSlots": { "type": "array" },
+        "fotoLokasi": { "type": "array" },
+        "priceList": { "type": "array" },
+        "maintenanceLogs": { "type": "array" },
+        "catatan": { "type": "string", "maxLength": 1000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "kodeUnit", "namaUnit", "statusUnit", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Transaksi sewa single/multi-unit dengan kalkulasi biaya, status bayar, status sewa, dan riwayat perpanjangan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "nomorInvoice": { "type": "string", "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerNama": { "type": "string", "maxLength": 200 },
+        "customerNik": { "type": "string", "maxLength": 32 },
+        "customerWa": { "type": "string", "maxLength": 32 },
+        "lokasiPenggunaan": { "type": "string", "maxLength": 500 },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "tanggalMulai": { "type": "string", "maxLength": 32 },
+        "tanggalAkhir": { "type": "string", "maxLength": 32 },
+        "tanggalJatuhTempo": { "type": "string", "maxLength": 32 },
+        "durasiHari": { "type": "number" },
+        "subtotalSewa": { "type": "number" },
+        "ongkir": { "type": "number" },
+        "deposit": { "type": "number" },
+        "diskon": { "type": "number" },
+        "totalTagihan": { "type": "number" },
+        "totalDibayar": { "type": "number" },
+        "sisaTagihan": { "type": "number" },
+        "statusPembayaran": {
+          "type": "string",
+          "enum": ["Belum Bayar", "DP / Uang Muka", "Dibayar Sebagian", "Lunas", "Jatuh Tempo", "Terlambat"]
+        },
+        "statusPenyewaan": {
+          "type": "string",
+          "enum": ["Booking", "Dalam Penyewaan", "Selesai", "Dibatalkan"]
+        },
+        "namaPetugas": { "type": "string", "maxLength": 150 },
+        "metodePembayaran": { "type": "string", "maxLength": 100 },
+        "parentTransactionId": { "type": "string", "maxLength": 128 },
+        "isExtension": { "type": "boolean" },
+        "extensionHistory": { "type": "array" },
+        "officerAuditLogs": { "type": "array" },
+        "catatan": { "type": "string", "maxLength": 1000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "nomorInvoice", "customerId", "statusPembayaran", "statusPenyewaan", "createdAt", "updatedAt"]
+    },
+    "TransactionUnitItem": {
+      "title": "TransactionUnitItem",
+      "description": "Item unit freezer dalam sebuah transaksi multi-unit beserta program Sewa Reguler atau Sewa Hak Milik.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "kodeUnit": { "type": "string", "maxLength": 64 },
+        "namaUnit": { "type": "string", "maxLength": 200 },
+        "programSewa": { "type": "string", "enum": ["Sewa Reguler", "Sewa Hak Milik"] },
+        "periodeHakMilikBulan": { "type": "number" },
+        "pembayaranKe": { "type": "number" },
+        "statusHakMilik": { "type": "string", "enum": ["Berjalan", "Lunas / Hak Milik", "Selesai", ""] },
+        "durasiHari": { "type": "number" },
+        "hargaSewa": { "type": "number" },
+        "dibayarAlokasi": { "type": "number" },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "transactionId", "unitId", "programSewa", "createdAt", "updatedAt"]
+    },
+    "PaymentProof": {
+      "title": "PaymentProof",
+      "description": "Bukti pembayaran bertahap / DP / pelunasan transaksi sewa.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "tanggalBayar": { "type": "string", "maxLength": 32 },
+        "nominal": { "type": "number" },
+        "metode": { "type": "string", "maxLength": 100 },
+        "buktiFoto": { "type": "string", "maxLength": 250000 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "transactionId", "nominal", "createdAt", "updatedAt"]
+    },
+    "UnitPaymentAllocation": {
+      "title": "UnitPaymentAllocation",
+      "description": "Alokasi pembayaran parsial per unit pada transaksi multi-unit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "paymentProofId": { "type": "string", "maxLength": 128 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "transactionUnitItemId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "kodeUnit": { "type": "string", "maxLength": 64 },
+        "nominalAlokasi": { "type": "number" },
+        "pembayaranKeSnapshot": { "type": "number" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "paymentProofId", "transactionId", "unitId", "nominalAlokasi", "createdAt", "updatedAt"]
+    },
+    "TransactionSignature": {
+      "title": "TransactionSignature",
+      "description": "Tanda tangan digital canvas pelanggan, petugas, dan snapshot TTD permanen owner pada transaksi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "customerSignature": { "type": "string", "maxLength": 200000 },
+        "officerSignature": { "type": "string", "maxLength": 200000 },
+        "ownerSignatureSnapshot": { "type": "string", "maxLength": 200000 },
+        "customerName": { "type": "string", "maxLength": 150 },
+        "officerName": { "type": "string", "maxLength": 150 },
+        "ownerName": { "type": "string", "maxLength": 150 },
+        "signedAt": { "type": "string", "maxLength": 64 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "transactionId", "createdAt", "updatedAt"]
+    },
+    "FreezerReturn": {
+      "title": "FreezerReturn",
+      "description": "Berita acara serah terima pengembalian freezer beserta checklist kondisi, 4 foto, dan tanda tangan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "nomorDokumen": { "type": "string", "maxLength": 64 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "nomorInvoice": { "type": "string", "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerNama": { "type": "string", "maxLength": 200 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "kodeUnit": { "type": "string", "maxLength": 64 },
+        "namaUnit": { "type": "string", "maxLength": 200 },
+        "tanggalPengembalian": { "type": "string", "maxLength": 32 },
+        "kondisiKembali": {
+          "type": "string",
+          "enum": ["Baik / Normal", "Baik dengan catatan", "Rusak ringan", "Rusak berat", "Perlu pemeriksaan teknisi"]
+        },
+        "statusUnitBaru": { "type": "string", "enum": ["Tersedia", "Dalam Perbaikan"] },
+        "catatanKondisi": { "type": "string", "maxLength": 1000 },
+        "fotoSlots": { "type": "array" },
+        "customerSignature": { "type": "string", "maxLength": 200000 },
+        "officerSignature": { "type": "string", "maxLength": 200000 },
+        "namaPetugas": { "type": "string", "maxLength": 150 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "nomorDokumen", "transactionId", "unitId", "kondisiKembali", "createdAt", "updatedAt"]
+    },
+    "PhotoMetadata": {
+      "title": "PhotoMetadata",
+      "description": "Metadata foto dokumentasi unit, KTP, lokasi pemasangan, dan pengembalian.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "slotName": { "type": "string", "maxLength": 100 },
+        "mimeType": { "type": "string", "maxLength": 64 },
+        "sizeBytes": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "entityType", "entityId", "slotName", "createdAt", "updatedAt"]
+    },
+    "CompanySettings": {
+      "title": "CompanySettings",
+      "description": "Pengaturan perusahaan, TTD permanen owner, tema tampilan, poin kontrak, template PDF, metode bayar, dan kualitas foto.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 200 },
+        "companyTagline": { "type": "string", "maxLength": 200 },
+        "companyAddress": { "type": "string", "maxLength": 500 },
+        "companyPhone": { "type": "string", "maxLength": 64 },
+        "companyEmail": { "type": "string", "maxLength": 150 },
+        "companyLogo": { "type": "string", "maxLength": 250000 },
+        "ownerName": { "type": "string", "maxLength": 150 },
+        "ownerTitle": { "type": "string", "maxLength": 120 },
+        "ownerSignature": { "type": "string", "maxLength": 200000 },
+        "ownerSigWidth": { "type": "number" },
+        "ownerSigHeight": { "type": "number" },
+        "ownerSigOffsetX": { "type": "number" },
+        "ownerSigOffsetY": { "type": "number" },
+        "themePreset": { "type": "string", "maxLength": 64 },
+        "fontFamily": { "type": "string", "maxLength": 64 },
+        "customBgColor": { "type": "string", "maxLength": 32 },
+        "contractClauses": { "type": "array" },
+        "pdfTemplate": { "type": "object" },
+        "paymentMethods": { "type": "object" },
+        "notifications": { "type": "object" },
+        "photoCompression": { "type": "object" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "companyName", "createdAt", "updatedAt"]
+    },
+    "MigrationState": {
+      "title": "MigrationState",
+      "description": "Status migrasi skema data lokal & cloud per pengguna.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "schemaVersion": { "type": "number" },
+        "lastMigratedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "maxLength": 64 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "schemaVersion", "status", "createdAt", "updatedAt"]
+    },
+    "BackupMetadata": {
+      "title": "BackupMetadata",
+      "description": "Metadata arsip backup JSON/ZIP beserta checksum SHA-256.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "format": { "type": "string", "enum": ["json", "zip"] },
+        "sha256": { "type": "string", "maxLength": 128 },
+        "recordCount": { "type": "number" },
+        "sizeBytes": { "type": "number" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "fileName", "format", "sha256", "createdAt", "updatedAt"]
+    },
+    "BackupAuditLog": {
+      "title": "BackupAuditLog",
+      "description": "Log audit operasi backup, restore, import Excel/CSV, dan factory reset.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 100 },
+        "detail": { "type": "string", "maxLength": 1000 },
+        "checksum": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["SUCCESS", "WARNING", "FAILED"] },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "action", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/customers/{docId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Koleksi pelanggan terisolasi per pengguna."
+    },
+    "/users/{userId}/freezer_units/{docId}": {
+      "schema": { "$ref": "#/entities/FreezerUnit" },
+      "description": "Koleksi inventaris unit freezer terisolasi per pengguna."
+    },
+    "/users/{userId}/transactions/{docId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Koleksi transaksi sewa terisolasi per pengguna."
+    },
+    "/users/{userId}/transaction_unit_items/{docId}": {
+      "schema": { "$ref": "#/entities/TransactionUnitItem" },
+      "description": "Koleksi item unit dalam transaksi multi-unit."
+    },
+    "/users/{userId}/payment_proofs/{docId}": {
+      "schema": { "$ref": "#/entities/PaymentProof" },
+      "description": "Koleksi bukti pembayaran transaksi."
+    },
+    "/users/{userId}/unit_payment_allocations/{docId}": {
+      "schema": { "$ref": "#/entities/UnitPaymentAllocation" },
+      "description": "Koleksi alokasi pembayaran parsial per unit."
+    },
+    "/users/{userId}/transaction_signatures/{docId}": {
+      "schema": { "$ref": "#/entities/TransactionSignature" },
+      "description": "Koleksi tanda tangan digital transaksi."
+    },
+    "/users/{userId}/freezer_returns/{docId}": {
+      "schema": { "$ref": "#/entities/FreezerReturn" },
+      "description": "Koleksi berita acara pengembalian freezer."
+    },
+    "/users/{userId}/photo_metadata/{docId}": {
+      "schema": { "$ref": "#/entities/PhotoMetadata" },
+      "description": "Koleksi metadata foto dokumentasi."
+    },
+    "/users/{userId}/company_settings/{docId}": {
+      "schema": { "$ref": "#/entities/CompanySettings" },
+      "description": "Koleksi pengaturan perusahaan dan template PDF."
+    },
+    "/users/{userId}/migration_state/{docId}": {
+      "schema": { "$ref": "#/entities/MigrationState" },
+      "description": "Koleksi status migrasi skema."
+    },
+    "/users/{userId}/backup_metadata/{docId}": {
+      "schema": { "$ref": "#/entities/BackupMetadata" },
+      "description": "Koleksi metadata backup JSON/ZIP."
+    },
+    "/users/{userId}/backup_audit_logs/{docId}": {
+      "schema": { "$ref": "#/entities/BackupAuditLog" },
+      "description": "Koleksi audit log backup dan restore."
+    }
+  }
+}

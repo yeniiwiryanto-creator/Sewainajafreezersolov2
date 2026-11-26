@@ -1,0 +1,6 @@
+{
+  "name": "SEWAin Aja Freezer SOC",
+  "description": "Sistem Manajemen Sewa Freezer Mobile-First PWA wilayah Solo Raya dengan Offline-First IndexedDB, Cloud Sync Firestore, OCR KTP Gemini Vision, PDF Invoice & Kontrak, dan Laporan Investasi ROI.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

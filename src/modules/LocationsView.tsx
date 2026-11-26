@@ -1,0 +1,306 @@
+import React, { useMemo, useState } from 'react';
+import { Crosshair, ExternalLink, MapPin, Save } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { buildGoogleMapsUrl } from '../utils/format';
+import { PhotoUploader } from '../components/PhotoUploader';
+import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
+
+export const LocationsView: React.FC = () => {
+  const { data, upsertRecord, notify } = useApp();
+  const [selectedUnitId, setSelectedUnitId] = useState<string>('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [namaUsaha, setNamaUsaha] = useState('');
+  const [alamatLokasi, setAlamatLokasi] = useState('');
+  const [gpsLat, setGpsLat] = useState<string>('');
+  const [gpsLng, setGpsLng] = useState<string>('');
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [fotoLokasi, setFotoLokasi] = useState<string[]>(['', '']);
+  const [saving, setSaving] = useState(false);
+
+  const handleSelectUnit = (unitId: string) => {
+    setSelectedUnitId(unitId);
+    const unit = data.freezer_units.find((u) => u.id === unitId);
+    if (!unit) return;
+    setAlamatLokasi(unit.lokasiUnit || '');
+    setGpsLat(typeof unit.gpsLat === 'number' ? String(unit.gpsLat) : '');
+    setGpsLng(typeof unit.gpsLng === 'number' ? String(unit.gpsLng) : '');
+    setGpsAccuracy(unit.gpsAccuracy ?? null);
+    setFotoLokasi([unit.fotoLokasi?.[0] || '', unit.fotoLokasi?.[1] || '']);
+
+    // Find linked customer from active transaction if any
+    const item = data.transaction_unit_items.find((i) => i.unitId === unitId);
+    if (item) {
+      const tx = data.transactions.find((t) => t.id === item.transactionId);
+      if (tx) {
+        setSelectedCustomerId(tx.customerId);
+        const cust = data.customers.find((c) => c.id === tx.customerId);
+        if (cust) {
+          setNamaUsaha(cust.namaUsaha || '');
+          if (!unit.lokasiUnit) setAlamatLokasi(cust.lokasiPenggunaanDefault || tx.lokasiPenggunaan || '');
+        }
+      }
+    }
+  };
+
+  const handleSelectCustomer = (custId: string) => {
+    setSelectedCustomerId(custId);
+    const cust = data.customers.find((c) => c.id === custId);
+    if (!cust) return;
+    setNamaUsaha(cust.namaUsaha || '');
+    setAlamatLokasi(cust.lokasiPenggunaanDefault || '');
+    setGpsLat(typeof cust.gpsLat === 'number' ? String(cust.gpsLat) : '');
+    setGpsLng(typeof cust.gpsLng === 'number' ? String(cust.gpsLng) : '');
+    setGpsAccuracy(cust.gpsAccuracy ?? null);
+    setFotoLokasi([cust.fotoLokasiFreezer || '', cust.fotoLokasiDepan || '']);
+  };
+
+  const handleCaptureGps = () => {
+    if (!navigator.geolocation) {
+      notify('Perangkat/browser ini tidak mendukung GPS Geolocation.', 'error');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsLat(pos.coords.latitude.toFixed(6));
+        setGpsLng(pos.coords.longitude.toFixed(6));
+        setGpsAccuracy(Math.round(pos.coords.accuracy));
+        notify(`Koordinat GPS direkam (akurasi ±${Math.round(pos.coords.accuracy)} meter).`, 'success');
+      },
+      (err) => notify(`Gagal mengambil GPS: ${err.message}`, 'error'),
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
+  };
+
+  const handleSaveLocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUnitId && !selectedCustomerId) {
+      notify('Pilih minimal satu Unit Freezer atau Pelanggan untuk menyimpan lokasi.', 'error');
+      return;
+    }
+    const latNum = gpsLat !== '' ? Number(gpsLat) : null;
+    const lngNum = gpsLng !== '' ? Number(gpsLng) : null;
+    const mapsUrl = buildGoogleMapsUrl(latNum, lngNum);
+
+    setSaving(true);
+    try {
+      if (selectedUnitId) {
+        const unit = data.freezer_units.find((u) => u.id === selectedUnitId);
+        if (unit) {
+          await upsertRecord('freezer_units', {
+            ...unit,
+            lokasiUnit: alamatLokasi.trim() || unit.lokasiUnit,
+            gpsLat: latNum,
+            gpsLng: lngNum,
+            gpsAccuracy,
+            fotoLokasi: fotoLokasi.slice(0, 2),
+          });
+        }
+      }
+      if (selectedCustomerId) {
+        const cust = data.customers.find((c) => c.id === selectedCustomerId);
+        if (cust) {
+          await upsertRecord('customers', {
+            ...cust,
+            namaUsaha: namaUsaha.trim() || cust.namaUsaha,
+            lokasiPenggunaanDefault: alamatLokasi.trim() || cust.lokasiPenggunaanDefault,
+            gpsLat: latNum,
+            gpsLng: lngNum,
+            gpsAccuracy,
+            googleMapsUrl: mapsUrl || cust.googleMapsUrl,
+            fotoLokasiFreezer: fotoLokasi[0] || cust.fotoLokasiFreezer,
+            fotoLokasiDepan: fotoLokasi[1] || cust.fotoLokasiDepan,
+          });
+        }
+      }
+      notify('Lokasi penggunaan & dokumentasi GPS berhasil disimpan.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan lokasi.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const allPoints = useMemo<MapUnitPoint[]>(() => {
+    return data.freezer_units
+      .filter((u) => typeof u.gpsLat === 'number' && typeof u.gpsLng === 'number')
+      .map((u) => ({
+        id: u.id,
+        kodeUnit: u.kodeUnit,
+        namaUnit: u.namaUnit,
+        lokasi: u.lokasiUnit || '',
+        lat: u.gpsLat as number,
+        lng: u.gpsLng as number,
+        status: u.statusUnit,
+      }));
+  }, [data.freezer_units]);
+
+  const gmapsLink = buildGoogleMapsUrl(
+    gpsLat !== '' ? Number(gpsLat) : null,
+    gpsLng !== '' ? Number(gpsLng) : null
+  );
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-lg font-bold text-[#172B4D] flex items-center gap-2">
+          <MapPin className="w-5 h-5 text-[#0284C7]" />
+          Lokasi Penggunaan Freezer
+        </h2>
+        <p className="text-xs text-slate-500">
+          Catat koordinat GPS pemasangan, alamat usaha terpisah dari KTP, dan 2 slot dokumentasi lokasi.
+        </p>
+      </div>
+
+      <form
+        onSubmit={handleSaveLocation}
+        className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Pilih Unit Freezer</label>
+            <select
+              value={selectedUnitId}
+              onChange={(e) => handleSelectUnit(e.target.value)}
+              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              <option value="">-- Pilih Unit Freezer --</option>
+              {data.freezer_units.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.kodeUnit} — {u.namaUnit} ({u.statusUnit})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Pilih Pelanggan</label>
+            <select
+              value={selectedCustomerId}
+              onChange={(e) => handleSelectCustomer(e.target.value)}
+              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              <option value="">-- Pilih Pelanggan --</option>
+              {data.customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.kodePelanggan} — {c.nama}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+              Nama Usaha / Outlet Pemasangan
+            </label>
+            <input
+              value={namaUsaha}
+              onChange={(e) => setNamaUsaha(e.target.value)}
+              placeholder="Mis. Kedai Es Krim Manahan"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+          <div className="flex items-end gap-2">
+            <button
+              type="button"
+              onClick={handleCaptureGps}
+              className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0284C7]"
+            >
+              <Crosshair className="w-4 h-4" />
+              Ambil GPS Perangkat
+            </button>
+            {gmapsLink && (
+              <a
+                href={gmapsLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-3.5 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 whitespace-nowrap"
+              >
+                Google Maps
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+            Alamat Lokasi Penggunaan / Pemasangan (Terpisah dari Alamat KTP)
+          </label>
+          <textarea
+            rows={2}
+            value={alamatLokasi}
+            onChange={(e) => setAlamatLokasi(e.target.value)}
+            placeholder="Jl. Slamet Riyadi No. ..., Surakarta"
+            className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Latitude</label>
+            <input
+              type="number"
+              step="any"
+              value={gpsLat}
+              onChange={(e) => setGpsLat(e.target.value)}
+              placeholder="-7.566600"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Longitude</label>
+            <input
+              type="number"
+              step="any"
+              value={gpsLng}
+              onChange={(e) => setGpsLng(e.target.value)}
+              placeholder="110.816700"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Akurasi (m)</label>
+            <input
+              readOnly
+              value={gpsAccuracy !== null ? `±${gpsAccuracy} m` : '-'}
+              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600"
+            />
+          </div>
+        </div>
+
+        <div className="pt-2">
+          <h4 className="text-xs font-bold text-[#0A2540] mb-2">
+            Dokumentasi Lokasi (2 Slot Foto)
+          </h4>
+          <PhotoUploader
+            labels={['Freezer di Lokasi', 'Tampak Depan Lokasi']}
+            values={fotoLokasi}
+            onChange={setFotoLokasi}
+            entityType="location"
+            entityId={selectedUnitId || selectedCustomerId || 'loc'}
+          />
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={saving}
+            className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0369A1] disabled:opacity-60"
+          >
+            <Save className="w-4 h-4" />
+            {saving ? 'Menyimpan...' : 'Simpan Lokasi & GPS'}
+          </button>
+        </div>
+      </form>
+
+      {/* Map of all saved unit locations */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3">
+        <h3 className="text-sm font-bold text-[#172B4D]">
+          Sebaran Titik GPS Unit Terdaftar ({allPoints.length})
+        </h3>
+        <UnitMap points={allPoints} height={280} />
+      </div>
+    </div>
+  );
+};

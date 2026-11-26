@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+:root {
+  --brand-primary: #0284C7;
+  --brand-navy: #0A2540;
+  --brand-accent: #38BDF8;
+  --brand-bg: #F8FAFC;
+  --brand-surface: #FFFFFF;
+  --brand-text: #172B4D;
+  --status-green: #10B981;
+  --status-yellow: #F59E0B;
+  --status-red: #EF4444;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--brand-bg);
+    color: var(--brand-text);
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Clean A4 print formatting */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  header,
+  nav,
+  aside,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>SEWAin Aja Freezer SOC</title>
+    <meta
+      name="description"
+      content="Sistem Manajemen Sewa Freezer wilayah Solo Raya — Inventaris Unit, Pelanggan & OCR KTP, Transaksi Multi-Unit, GPS Lokasi, Pengembalian, dan Laporan Investasi ROI."
+    />
+    <meta property="og:title" content="SEWAin Aja Freezer SOC" />
+    <meta
+      property="og:description"
+      content="Mobile-First PWA Manajemen Sewa Freezer wilayah Solo Raya dengan dukungan Offline-First & Cloud Sync."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0A2540" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SEWAin Freezer" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#F8FAFC] text-[#172B4D] antialiased selection:bg-[#0284C7]/20 selection:text-[#0A2540]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker
+            .register('/sw.js', { scope: '/' })
+            .catch(function (err) {
+              console.warn('Service Worker registration skipped:', err);
+            });
+        });
+      }
+    </script>
+  </body>
+</html>

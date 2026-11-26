@@ -1,0 +1,515 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { auth, googleProvider, testFirestoreConnection } from '../firebase';
+import {
+  ALL_COLLECTIONS,
+  type AppDataState,
+  type BaseEntity,
+  type CollectionName,
+  type CompanySettings,
+  type DraftType,
+  type FormDraft,
+  type MainTab,
+} from '../types';
+import {
+  clearLocalCollections,
+  deleteDraft,
+  getAllDrafts,
+  getPendingSyncQueue,
+  loadAllLocalData,
+  saveDraft,
+} from '../services/offlineDb';
+import {
+  createDefaultSettings,
+  deleteDocFromCloud,
+  deleteOfflineFirst,
+  flushSyncQueue,
+  subscribeUserCollections,
+  upsertOfflineFirst,
+} from '../services/syncEngine';
+import { generateId } from '../utils/format';
+
+export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
+
+export interface ToastMessage {
+  id: string;
+  type: 'success' | 'error' | 'info' | 'warning';
+  text: string;
+}
+
+export interface NavigationIntent {
+  tab: MainTab;
+  entityId?: string;
+  action?: string;
+  draft?: FormDraft;
+}
+
+const EMPTY_DATA: AppDataState = {
+  customers: [],
+  freezer_units: [],
+  transactions: [],
+  transaction_unit_items: [],
+  payment_proofs: [],
+  unit_payment_allocations: [],
+  transaction_signatures: [],
+  freezer_returns: [],
+  photo_metadata: [],
+  company_settings: [],
+  migration_state: [],
+  backup_metadata: [],
+  backup_audit_logs: [],
+};
+
+interface AppContextValue {
+  user: User | null;
+  authReady: boolean;
+  authError: string | null;
+  loginWithGoogle: () => Promise<void>;
+  logout: () => Promise<void>;
+  data: AppDataState;
+  settings: CompanySettings;
+  drafts: FormDraft[];
+  syncStatus: SyncStatus;
+  pendingSyncCount: number;
+  isOnline: boolean;
+  activeTab: MainTab;
+  setActiveTab: (tab: MainTab) => void;
+  navIntent: NavigationIntent | null;
+  navigateWithIntent: (intent: NavigationIntent) => void;
+  clearNavIntent: () => void;
+  upsertRecord: <T extends BaseEntity>(col: CollectionName, record: T) => Promise<T>;
+  deleteRecord: (col: CollectionName, id: string) => Promise<void>;
+  saveSettings: (next: Partial<CompanySettings>) => Promise<void>;
+  saveFormDraft: (type: DraftType, title: string, subtitle: string, payload: Record<string, unknown>, id?: string) => Promise<void>;
+  removeFormDraft: (id: string) => Promise<void>;
+  syncNow: () => Promise<void>;
+  logAudit: (action: string, detail: string, status: 'SUCCESS' | 'WARNING' | 'FAILED', checksum?: string) => Promise<void>;
+  factoryReset: (scope: 'settings' | 'transactions' | 'all') => Promise<void>;
+  restoreFromBackup: (backupData: AppDataState) => Promise<void>;
+  toasts: ToastMessage[];
+  notify: (text: string, type?: ToastMessage['type']) => void;
+  dismissToast: (id: string) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+const THEME_PALETTES: Record<
+  CompanySettings['themePreset'],
+  { primary: string; navy: string; accent: string; bg: string }
+> = {
+  'blue-ocean': { primary: '#0284C7', navy: '#0A2540', accent: '#38BDF8', bg: '#F8FAFC' },
+  'emerald-mint': { primary: '#059669', navy: '#064E3B', accent: '#34D399', bg: '#F8FAFC' },
+  'slate-graphite': { primary: '#334155', navy: '#0F172A', accent: '#64748B', bg: '#F8FAFC' },
+  'royal-indigo': { primary: '#4F46E5', navy: '#1E1B4B', accent: '#818CF8', bg: '#F8FAFC' },
+};
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [data, setData] = useState<AppDataState>(EMPTY_DATA);
+  const [drafts, setDrafts] = useState<FormDraft[]>([]);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('synced');
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [activeTab, setActiveTab] = useState<MainTab>('dashboard');
+  const [navIntent, setNavIntent] = useState<NavigationIntent | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const notify = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
+    const id = generateId('toast');
+    setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const refreshDrafts = useCallback(async () => {
+    const list = await getAllDrafts();
+    setDrafts(list);
+  }, []);
+
+  const refreshQueueCount = useCallback(async () => {
+    const q = await getPendingSyncQueue();
+    setPendingSyncCount(q.length);
+  }, []);
+
+  // Online/Offline listener + Firestore startup test
+  useEffect(() => {
+    testFirestoreConnection().then((res) => {
+      if (!res.online) setSyncStatus('offline');
+    });
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (auth.currentUser) {
+        setSyncStatus('syncing');
+        flushSyncQueue(auth.currentUser.uid)
+          .then((count) => {
+            refreshQueueCount();
+            setSyncStatus('synced');
+            if (count > 0) notify(`${count} perubahan offline tersinkronkan ke cloud.`, 'success');
+          })
+          .catch(() => setSyncStatus('error'));
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setSyncStatus('offline');
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [notify, refreshQueueCount]);
+
+  // Auth state listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  // Hydrate IndexedDB & attach real-time Firestore listeners once authenticated
+  useEffect(() => {
+    if (!user) {
+      setData(EMPTY_DATA);
+      return;
+    }
+
+    let active = true;
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+
+    loadAllLocalData(user.uid)
+      .then((local) => {
+        if (active) setData(local);
+      })
+      .catch((e) => console.warn('Local IndexedDB load error:', e));
+
+    refreshDrafts();
+    refreshQueueCount();
+
+    if (navigator.onLine) {
+      flushSyncQueue(user.uid).then(() => refreshQueueCount());
+    }
+
+    const unsubCloud = subscribeUserCollections(
+      user.uid,
+      (colName, records) => {
+        if (!active) return;
+        setData((prev) => ({ ...prev, [colName]: records }));
+        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+      },
+      (err) => {
+        console.error('Firestore listener error:', err);
+        if (active) setSyncStatus('error');
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubCloud();
+    };
+  }, [user, refreshDrafts, refreshQueueCount]);
+
+  const settings = useMemo<CompanySettings>(() => {
+    const uid = user?.uid || 'local';
+    const existing = data.company_settings.find((s) => s.id === 'default') || data.company_settings[0];
+    if (!existing) return createDefaultSettings(uid);
+    return {
+      ...createDefaultSettings(uid),
+      ...existing,
+      pdfTemplate: {
+        ...createDefaultSettings(uid).pdfTemplate,
+        ...(existing.pdfTemplate || {}),
+      },
+      paymentMethods: {
+        ...createDefaultSettings(uid).paymentMethods,
+        ...(existing.paymentMethods || {}),
+      },
+      notifications: {
+        ...createDefaultSettings(uid).notifications,
+        ...(existing.notifications || {}),
+      },
+      photoCompression: {
+        ...createDefaultSettings(uid).photoCompression,
+        ...(existing.photoCompression || {}),
+      },
+    };
+  }, [data.company_settings, user?.uid]);
+
+  // Apply dynamic theme preset & background to root CSS variables
+  useEffect(() => {
+    const palette = THEME_PALETTES[settings.themePreset] || THEME_PALETTES['blue-ocean'];
+    const root = document.documentElement;
+    root.style.setProperty('--brand-primary', palette.primary);
+    root.style.setProperty('--brand-navy', palette.navy);
+    root.style.setProperty('--brand-accent', palette.accent);
+    root.style.setProperty('--brand-bg', settings.customBgColor || palette.bg);
+    document.body.style.backgroundColor = settings.customBgColor || palette.bg;
+    document.body.style.fontFamily =
+      settings.fontFamily === 'System Sans'
+        ? 'system-ui, -apple-system, sans-serif'
+        : "'Plus Jakarta Sans', system-ui, sans-serif";
+  }, [settings.themePreset, settings.customBgColor, settings.fontFamily]);
+
+  const loginWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      notify('Berhasil masuk dengan akun Google.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
+      setAuthError(msg);
+      notify(msg, 'error');
+    }
+  }, [notify]);
+
+  const logout = useCallback(async () => {
+    await signOut(auth);
+    setActiveTab('dashboard');
+    notify('Anda telah keluar dari akun.', 'info');
+  }, [notify]);
+
+  const upsertRecord = useCallback(
+    async <T extends BaseEntity>(col: CollectionName, record: T): Promise<T> => {
+      if (!user) throw new Error('Pengguna belum login.');
+      setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+      const saved = await upsertOfflineFirst(user.uid, col, {
+        ...record,
+        userId: user.uid,
+      });
+      setData((prev) => {
+        const list = prev[col] as unknown as BaseEntity[];
+        const idx = list.findIndex((i) => i.id === saved.id);
+        const nextList =
+          idx >= 0 ? [...list.slice(0, idx), saved, ...list.slice(idx + 1)] : [saved, ...list];
+        return { ...prev, [col]: nextList };
+      });
+      await refreshQueueCount();
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+      return saved;
+    },
+    [user, refreshQueueCount]
+  );
+
+  const deleteRecord = useCallback(
+    async (col: CollectionName, id: string): Promise<void> => {
+      if (!user) throw new Error('Pengguna belum login.');
+      setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+      await deleteOfflineFirst(user.uid, col, id);
+      setData((prev) => ({
+        ...prev,
+        [col]: (prev[col] as unknown as BaseEntity[]).filter((i) => i.id !== id),
+      }));
+      await refreshQueueCount();
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+    },
+    [user, refreshQueueCount]
+  );
+
+  const saveSettings = useCallback(
+    async (next: Partial<CompanySettings>) => {
+      if (!user) return;
+      const merged: CompanySettings = {
+        ...settings,
+        ...next,
+        id: 'default',
+        userId: user.uid,
+      };
+      await upsertRecord('company_settings', merged);
+      notify('Pengaturan berhasil disimpan.', 'success');
+    },
+    [user, settings, upsertRecord, notify]
+  );
+
+  const saveFormDraft = useCallback(
+    async (
+      type: DraftType,
+      title: string,
+      subtitle: string,
+      payload: Record<string, unknown>,
+      id?: string
+    ) => {
+      const draft: FormDraft = {
+        id: id || `draft_${type}`,
+        type,
+        title: title || `Draft ${type}`,
+        subtitle,
+        payload,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveDraft(draft);
+      await refreshDrafts();
+    },
+    [refreshDrafts]
+  );
+
+  const removeFormDraft = useCallback(
+    async (id: string) => {
+      await deleteDraft(id);
+      await refreshDrafts();
+    },
+    [refreshDrafts]
+  );
+
+  const syncNow = useCallback(async () => {
+    if (!user) return;
+    if (!navigator.onLine) {
+      setSyncStatus('offline');
+      notify('Perangkat sedang offline. Data tersimpan lokal di IndexedDB.', 'warning');
+      return;
+    }
+    setSyncStatus('syncing');
+    try {
+      const flushed = await flushSyncQueue(user.uid);
+      await refreshQueueCount();
+      setSyncStatus('synced');
+      notify(
+        flushed > 0
+          ? `Sinkronisasi selesai (${flushed} antrean terkirim).`
+          : 'Semua data sudah sinkron dengan Firestore.',
+        'success'
+      );
+    } catch {
+      setSyncStatus('error');
+      notify('Gagal menyinkronkan beberapa item.', 'error');
+    }
+  }, [user, refreshQueueCount, notify]);
+
+  const logAudit = useCallback(
+    async (
+      action: string,
+      detail: string,
+      status: 'SUCCESS' | 'WARNING' | 'FAILED',
+      checksum = ''
+    ) => {
+      if (!user) return;
+      await upsertRecord('backup_audit_logs', {
+        id: generateId('audit'),
+        userId: user.uid,
+        action,
+        detail,
+        checksum,
+        status,
+      });
+    },
+    [user, upsertRecord]
+  );
+
+  const factoryReset = useCallback(
+    async (scope: 'settings' | 'transactions' | 'all') => {
+      if (!user) return;
+      const targetCollections: CollectionName[] =
+        scope === 'settings'
+          ? ['company_settings']
+          : scope === 'transactions'
+            ? [
+                'transactions',
+                'transaction_unit_items',
+                'payment_proofs',
+                'unit_payment_allocations',
+                'transaction_signatures',
+                'freezer_returns',
+              ]
+            : ALL_COLLECTIONS.filter((c) => c !== 'backup_audit_logs');
+
+      for (const col of targetCollections) {
+        const docs = data[col] as unknown as BaseEntity[];
+        for (const d of docs) {
+          if (navigator.onLine) {
+            await deleteDocFromCloud(user.uid, col, d.id).catch(() => {});
+          }
+        }
+      }
+      await clearLocalCollections(targetCollections, user.uid);
+      setData((prev) => {
+        const next = { ...prev };
+        for (const col of targetCollections) {
+          (next as unknown as Record<string, BaseEntity[]>)[col] = [];
+        }
+        return next;
+      });
+      await logAudit('FACTORY_RESET', `Reset ruang lingkup: ${scope}`, 'WARNING');
+      notify(`Factory reset (${scope}) selesai dilaksanakan.`, 'success');
+    },
+    [user, data, logAudit, notify]
+  );
+
+  const restoreFromBackup = useCallback(
+    async (backupData: AppDataState) => {
+      if (!user) return;
+      for (const col of ALL_COLLECTIONS) {
+        const items = (backupData[col] || []) as unknown as BaseEntity[];
+        for (const item of items) {
+          await upsertOfflineFirst(user.uid, col, {
+            ...item,
+            id: item.id || generateId(col.slice(0, 4)),
+            userId: user.uid,
+          });
+        }
+      }
+      const hydrated = await loadAllLocalData(user.uid);
+      setData(hydrated);
+      notify('Data berhasil dipulihkan dari arsip backup.', 'success');
+    },
+    [user, notify]
+  );
+
+  const navigateWithIntent = useCallback((intent: NavigationIntent) => {
+    setNavIntent(intent);
+    setActiveTab(intent.tab);
+  }, []);
+
+  const clearNavIntent = useCallback(() => setNavIntent(null), []);
+
+  const value: AppContextValue = {
+    user,
+    authReady,
+    authError,
+    loginWithGoogle,
+    logout,
+    data,
+    settings,
+    drafts,
+    syncStatus,
+    pendingSyncCount,
+    isOnline,
+    activeTab,
+    setActiveTab,
+    navIntent,
+    navigateWithIntent,
+    clearNavIntent,
+    upsertRecord,
+    deleteRecord,
+    saveSettings,
+    saveFormDraft,
+    removeFormDraft,
+    syncNow,
+    logAudit,
+    factoryReset,
+    restoreFromBackup,
+    toasts,
+    notify,
+    dismissToast,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

@@ -1,0 +1,675 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function optStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function optNum(data, field) {
+      return !(field in data) || (data[field] is number || data[field] == null);
+    }
+
+    function optBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    function optList(data, field, maxSize) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function optMap(data, field) {
+      return !(field in data) || (data[field] is map);
+    }
+
+    function hasValidBaseCreate(data, userId, docId) {
+      return data.id == docId
+        && data.userId == userId
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function hasValidBaseUpdate(data, userId, docId) {
+      return data.id == docId
+        && data.userId == userId
+        && data.userId == existing().userId
+        && data.id == existing().id
+        && data.createdAt == existing().createdAt
+        && data.updatedAt == request.time;
+    }
+
+    // 1. Customer validation blueprint
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'userId', 'kodePelanggan', 'nama', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'kodePelanggan', 'nik', 'nama', 'noHp', 'noWa',
+          'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'alamatKtp', 'rtRw',
+          'kelurahanDesa', 'kecamatan', 'kabupatenKota', 'provinsi', 'agama',
+          'statusPerkawinan', 'pekerjaan', 'kewarganegaraan', 'berlakuHingga',
+          'lokasiPenggunaanDefault', 'namaUsaha', 'gpsLat', 'gpsLng', 'gpsAccuracy',
+          'googleMapsUrl', 'fotoKtpDepan', 'fotoKtpBelakang', 'fotoPelanggan',
+          'fotoLokasiFreezer', 'fotoLokasiDepan', 'catatan',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.kodePelanggan is string && data.kodePelanggan.size() >= 1 && data.kodePelanggan.size() <= 64
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 200
+        && optStr(data, 'nik', 32)
+        && optStr(data, 'noHp', 32)
+        && optStr(data, 'noWa', 32)
+        && optStr(data, 'tempatLahir', 120)
+        && optStr(data, 'tanggalLahir', 32)
+        && (!( 'jenisKelamin' in data ) || (data.jenisKelamin is string && data.jenisKelamin in ['Laki-laki', 'Perempuan', '']))
+        && optStr(data, 'alamatKtp', 500)
+        && optStr(data, 'rtRw', 32)
+        && optStr(data, 'kelurahanDesa', 120)
+        && optStr(data, 'kecamatan', 120)
+        && optStr(data, 'kabupatenKota', 120)
+        && optStr(data, 'provinsi', 120)
+        && optStr(data, 'agama', 64)
+        && optStr(data, 'statusPerkawinan', 64)
+        && optStr(data, 'pekerjaan', 120)
+        && optStr(data, 'kewarganegaraan', 64)
+        && optStr(data, 'berlakuHingga', 64)
+        && optStr(data, 'lokasiPenggunaanDefault', 500)
+        && optStr(data, 'namaUsaha', 200)
+        && optNum(data, 'gpsLat')
+        && optNum(data, 'gpsLng')
+        && optNum(data, 'gpsAccuracy')
+        && optStr(data, 'googleMapsUrl', 500)
+        && optStr(data, 'fotoKtpDepan', 250000)
+        && optStr(data, 'fotoKtpBelakang', 250000)
+        && optStr(data, 'fotoPelanggan', 250000)
+        && optStr(data, 'fotoLokasiFreezer', 250000)
+        && optStr(data, 'fotoLokasiDepan', 250000)
+        && optStr(data, 'catatan', 1000)
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 2. FreezerUnit validation blueprint
+    function isValidFreezerUnit(data) {
+      return data.keys().hasAll(['id', 'userId', 'kodeUnit', 'namaUnit', 'statusUnit', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'kodeUnit', 'namaUnit', 'jenisUnit', 'merek', 'model',
+          'nomorSeri', 'kapasitasLiter', 'owner', 'hargaPembelian', 'cicilanPerBulan',
+          'jumlahCicilanTotal', 'totalPembayaranCicilan', 'statusInvestasi',
+          'kategoriSheet', 'statusUnit', 'lokasiUnit', 'kondisiUnit',
+          'gpsLat', 'gpsLng', 'gpsAccuracy', 'fotoSlots', 'fotoLokasi',
+          'priceList', 'maintenanceLogs', 'catatan',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.kodeUnit is string && data.kodeUnit.size() >= 1 && data.kodeUnit.size() <= 64
+        && data.namaUnit is string && data.namaUnit.size() >= 1 && data.namaUnit.size() <= 200
+        && (!( 'jenisUnit' in data ) || (data.jenisUnit is string && data.jenisUnit in ['Chest Freezer', 'Showcase', 'Freezer ASI', 'Freezer lainnya']))
+        && optStr(data, 'merek', 120)
+        && optStr(data, 'model', 120)
+        && optStr(data, 'nomorSeri', 120)
+        && optNum(data, 'kapasitasLiter')
+        && optStr(data, 'owner', 120)
+        && optNum(data, 'hargaPembelian')
+        && optNum(data, 'cicilanPerBulan')
+        && optNum(data, 'jumlahCicilanTotal')
+        && optNum(data, 'totalPembayaranCicilan')
+        && (!( 'statusInvestasi' in data ) || (data.statusInvestasi is string && data.statusInvestasi in ['LIST', 'DIBAYAR SEBAGIAN', 'DONE', 'LUNAS', 'HILANG']))
+        && optStr(data, 'kategoriSheet', 120)
+        && data.statusUnit is string && data.statusUnit in [
+          'Tersedia', 'Dipesan', 'Dalam pengiriman', 'Sedang disewa', 'Disewa',
+          'Perawatan', 'Rusak', 'Dikembalikan', 'Dalam Perbaikan', 'Maintenance',
+          'Tidak Aktif', 'Hilang'
+        ]
+        && optStr(data, 'lokasiUnit', 500)
+        && optStr(data, 'kondisiUnit', 300)
+        && optNum(data, 'gpsLat')
+        && optNum(data, 'gpsLng')
+        && optNum(data, 'gpsAccuracy')
+        && optList(data, 'fotoSlots', 4)
+        && optList(data, 'fotoLokasi', 2)
+        && optList(data, 'priceList', 30)
+        && optList(data, 'maintenanceLogs', 100)
+        && optStr(data, 'catatan', 1000)
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 3. Transaction validation blueprint
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['id', 'userId', 'nomorInvoice', 'customerId', 'statusPembayaran', 'statusPenyewaan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'nomorInvoice', 'customerId', 'customerNama', 'customerNik',
+          'customerWa', 'lokasiPenggunaan', 'gpsLat', 'gpsLng', 'tanggalMulai',
+          'tanggalAkhir', 'tanggalJatuhTempo', 'durasiHari', 'subtotalSewa',
+          'ongkir', 'deposit', 'diskon', 'totalTagihan', 'totalDibayar', 'sisaTagihan',
+          'statusPembayaran', 'statusPenyewaan', 'namaPetugas', 'metodePembayaran',
+          'parentTransactionId', 'isExtension', 'extensionHistory', 'officerAuditLogs',
+          'catatan', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.nomorInvoice is string && data.nomorInvoice.size() >= 1 && data.nomorInvoice.size() <= 64
+        && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
+        && optStr(data, 'customerNama', 200)
+        && optStr(data, 'customerNik', 32)
+        && optStr(data, 'customerWa', 32)
+        && optStr(data, 'lokasiPenggunaan', 500)
+        && optNum(data, 'gpsLat')
+        && optNum(data, 'gpsLng')
+        && optStr(data, 'tanggalMulai', 32)
+        && optStr(data, 'tanggalAkhir', 32)
+        && optStr(data, 'tanggalJatuhTempo', 32)
+        && optNum(data, 'durasiHari')
+        && optNum(data, 'subtotalSewa')
+        && optNum(data, 'ongkir')
+        && optNum(data, 'deposit')
+        && optNum(data, 'diskon')
+        && optNum(data, 'totalTagihan')
+        && optNum(data, 'totalDibayar')
+        && optNum(data, 'sisaTagihan')
+        && data.statusPembayaran is string && data.statusPembayaran in [
+          'Belum Bayar', 'DP / Uang Muka', 'Dibayar Sebagian', 'Lunas', 'Jatuh Tempo', 'Terlambat'
+        ]
+        && data.statusPenyewaan is string && data.statusPenyewaan in [
+          'Booking', 'Dalam Penyewaan', 'Selesai', 'Dibatalkan'
+        ]
+        && optStr(data, 'namaPetugas', 150)
+        && optStr(data, 'metodePembayaran', 100)
+        && optStr(data, 'parentTransactionId', 128)
+        && optBool(data, 'isExtension')
+        && optList(data, 'extensionHistory', 50)
+        && optList(data, 'officerAuditLogs', 50)
+        && optStr(data, 'catatan', 1000)
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 4. TransactionUnitItem validation blueprint
+    function isValidTransactionUnitItem(data) {
+      return data.keys().hasAll(['id', 'userId', 'transactionId', 'unitId', 'programSewa', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'transactionId', 'unitId', 'kodeUnit', 'namaUnit',
+          'programSewa', 'periodeHakMilikBulan', 'pembayaranKe', 'statusHakMilik',
+          'durasiHari', 'hargaSewa', 'dibayarAlokasi', 'catatan',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 128
+        && data.unitId is string && data.unitId.size() >= 1 && data.unitId.size() <= 128
+        && optStr(data, 'kodeUnit', 64)
+        && optStr(data, 'namaUnit', 200)
+        && data.programSewa is string && data.programSewa in ['Sewa Reguler', 'Sewa Hak Milik']
+        && optNum(data, 'periodeHakMilikBulan')
+        && optNum(data, 'pembayaranKe')
+        && (!( 'statusHakMilik' in data ) || (data.statusHakMilik is string && data.statusHakMilik in ['Berjalan', 'Lunas / Hak Milik', 'Selesai', '']))
+        && optNum(data, 'durasiHari')
+        && optNum(data, 'hargaSewa')
+        && optNum(data, 'dibayarAlokasi')
+        && optStr(data, 'catatan', 500)
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 5. PaymentProof validation blueprint
+    function isValidPaymentProof(data) {
+      return data.keys().hasAll(['id', 'userId', 'transactionId', 'nominal', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'transactionId', 'customerId', 'tanggalBayar', 'nominal',
+          'metode', 'buktiFoto', 'catatan', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 128
+        && optStr(data, 'customerId', 128)
+        && optStr(data, 'tanggalBayar', 32)
+        && data.nominal is number && data.nominal >= 0
+        && optStr(data, 'metode', 100)
+        && optStr(data, 'buktiFoto', 250000)
+        && optStr(data, 'catatan', 500)
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 6. UnitPaymentAllocation validation blueprint
+    function isValidUnitPaymentAllocation(data) {
+      return data.keys().hasAll(['id', 'userId', 'paymentProofId', 'transactionId', 'unitId', 'nominalAlokasi', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'paymentProofId', 'transactionId', 'transactionUnitItemId',
+          'unitId', 'kodeUnit', 'nominalAlokasi', 'pembayaranKeSnapshot',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.paymentProofId is string && data.paymentProofId.size() >= 1 && data.paymentProofId.size() <= 128
+        && data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 128
+        && optStr(data, 'transactionUnitItemId', 128)
+        && data.unitId is string && data.unitId.size() >= 1 && data.unitId.size() <= 128
+        && optStr(data, 'kodeUnit', 64)
+        && data.nominalAlokasi is number && data.nominalAlokasi >= 0
+        && optNum(data, 'pembayaranKeSnapshot')
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 7. TransactionSignature validation blueprint
+    function isValidTransactionSignature(data) {
+      return data.keys().hasAll(['id', 'userId', 'transactionId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'transactionId', 'customerSignature', 'officerSignature',
+          'ownerSignatureSnapshot', 'customerName', 'officerName', 'ownerName',
+          'signedAt', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 128
+        && optStr(data, 'customerSignature', 200000)
+        && optStr(data, 'officerSignature', 200000)
+        && optStr(data, 'ownerSignatureSnapshot', 200000)
+        && optStr(data, 'customerName', 150)
+        && optStr(data, 'officerName', 150)
+        && optStr(data, 'ownerName', 150)
+        && optStr(data, 'signedAt', 64)
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 8. FreezerReturn validation blueprint
+    function isValidFreezerReturn(data) {
+      return data.keys().hasAll(['id', 'userId', 'nomorDokumen', 'transactionId', 'unitId', 'kondisiKembali', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'nomorDokumen', 'transactionId', 'nomorInvoice',
+          'customerId', 'customerNama', 'unitId', 'kodeUnit', 'namaUnit',
+          'tanggalPengembalian', 'kondisiKembali', 'statusUnitBaru', 'catatanKondisi',
+          'fotoSlots', 'customerSignature', 'officerSignature', 'namaPetugas',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.nomorDokumen is string && data.nomorDokumen.size() >= 1 && data.nomorDokumen.size() <= 64
+        && data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 128
+        && optStr(data, 'nomorInvoice', 64)
+        && optStr(data, 'customerId', 128)
+        && optStr(data, 'customerNama', 200)
+        && data.unitId is string && data.unitId.size() >= 1 && data.unitId.size() <= 128
+        && optStr(data, 'kodeUnit', 64)
+        && optStr(data, 'namaUnit', 200)
+        && optStr(data, 'tanggalPengembalian', 32)
+        && data.kondisiKembali is string && data.kondisiKembali in [
+          'Baik / Normal', 'Baik dengan catatan', 'Rusak ringan', 'Rusak berat', 'Perlu pemeriksaan teknisi'
+        ]
+        && (!( 'statusUnitBaru' in data ) || (data.statusUnitBaru is string && data.statusUnitBaru in ['Tersedia', 'Dalam Perbaikan']))
+        && optStr(data, 'catatanKondisi', 1000)
+        && optList(data, 'fotoSlots', 4)
+        && optStr(data, 'customerSignature', 200000)
+        && optStr(data, 'officerSignature', 200000)
+        && optStr(data, 'namaPetugas', 150)
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 9. PhotoMetadata validation blueprint
+    function isValidPhotoMetadata(data) {
+      return data.keys().hasAll(['id', 'userId', 'entityType', 'entityId', 'slotName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'entityType', 'entityId', 'slotName', 'mimeType',
+          'sizeBytes', 'width', 'height', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 64
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.slotName is string && data.slotName.size() >= 1 && data.slotName.size() <= 100
+        && optStr(data, 'mimeType', 64)
+        && optNum(data, 'sizeBytes')
+        && optNum(data, 'width')
+        && optNum(data, 'height')
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 10. CompanySettings validation blueprint
+    function isValidCompanySettings(data) {
+      return data.keys().hasAll(['id', 'userId', 'companyName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'companyName', 'companyTagline', 'companyAddress',
+          'companyPhone', 'companyEmail', 'companyLogo', 'ownerName', 'ownerTitle',
+          'ownerSignature', 'ownerSigWidth', 'ownerSigHeight', 'ownerSigOffsetX',
+          'ownerSigOffsetY', 'themePreset', 'fontFamily', 'customBgColor',
+          'contractClauses', 'pdfTemplate', 'paymentMethods', 'notifications',
+          'photoCompression', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 200
+        && optStr(data, 'companyTagline', 200)
+        && optStr(data, 'companyAddress', 500)
+        && optStr(data, 'companyPhone', 64)
+        && optStr(data, 'companyEmail', 150)
+        && optStr(data, 'companyLogo', 250000)
+        && optStr(data, 'ownerName', 150)
+        && optStr(data, 'ownerTitle', 120)
+        && optStr(data, 'ownerSignature', 200000)
+        && optNum(data, 'ownerSigWidth')
+        && optNum(data, 'ownerSigHeight')
+        && optNum(data, 'ownerSigOffsetX')
+        && optNum(data, 'ownerSigOffsetY')
+        && optStr(data, 'themePreset', 64)
+        && optStr(data, 'fontFamily', 64)
+        && optStr(data, 'customBgColor', 32)
+        && optList(data, 'contractClauses', 50)
+        && optMap(data, 'pdfTemplate')
+        && optMap(data, 'paymentMethods')
+        && optMap(data, 'notifications')
+        && optMap(data, 'photoCompression')
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 11. MigrationState validation blueprint
+    function isValidMigrationState(data) {
+      return data.keys().hasAll(['id', 'userId', 'schemaVersion', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'schemaVersion', 'lastMigratedAt', 'status',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.schemaVersion is number && data.schemaVersion >= 1
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 64
+        && optStr(data, 'lastMigratedAt', 64)
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 12. BackupMetadata validation blueprint
+    function isValidBackupMetadata(data) {
+      return data.keys().hasAll(['id', 'userId', 'fileName', 'format', 'sha256', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'fileName', 'format', 'sha256', 'recordCount', 'sizeBytes',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && data.format is string && data.format in ['json', 'zip']
+        && data.sha256 is string && data.sha256.size() >= 16 && data.sha256.size() <= 128
+        && optNum(data, 'recordCount')
+        && optNum(data, 'sizeBytes')
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // 13. BackupAuditLog validation blueprint
+    function isValidBackupAuditLog(data) {
+      return data.keys().hasAll(['id', 'userId', 'action', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'action', 'detail', 'checksum', 'status',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 100
+        && optStr(data, 'detail', 1000)
+        && optStr(data, 'checksum', 128)
+        && data.status is string && data.status in ['SUCCESS', 'WARNING', 'FAILED']
+        && optStr(data, 'clientCreatedAt', 64)
+        && optStr(data, 'clientUpdatedAt', 64);
+    }
+
+    // User-scoped collections
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /customers/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidCustomer(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidCustomer(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kodePelanggan', 'nik', 'nama', 'noHp', 'noWa',
+            'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'alamatKtp', 'rtRw',
+            'kelurahanDesa', 'kecamatan', 'kabupatenKota', 'provinsi', 'agama',
+            'statusPerkawinan', 'pekerjaan', 'kewarganegaraan', 'berlakuHingga',
+            'lokasiPenggunaanDefault', 'namaUsaha', 'gpsLat', 'gpsLng', 'gpsAccuracy',
+            'googleMapsUrl', 'fotoKtpDepan', 'fotoKtpBelakang', 'fotoPelanggan',
+            'fotoLokasiFreezer', 'fotoLokasiDepan', 'catatan', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /freezer_units/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidFreezerUnit(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidFreezerUnit(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kodeUnit', 'namaUnit', 'jenisUnit', 'merek', 'model',
+            'nomorSeri', 'kapasitasLiter', 'owner', 'hargaPembelian', 'cicilanPerBulan',
+            'jumlahCicilanTotal', 'totalPembayaranCicilan', 'statusInvestasi',
+            'kategoriSheet', 'statusUnit', 'lokasiUnit', 'kondisiUnit',
+            'gpsLat', 'gpsLng', 'gpsAccuracy', 'fotoSlots', 'fotoLokasi',
+            'priceList', 'maintenanceLogs', 'catatan', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /transactions/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidTransaction(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidTransaction(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && existing().statusPenyewaan != 'Dibatalkan'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerNama', 'customerNik', 'customerWa', 'lokasiPenggunaan',
+            'gpsLat', 'gpsLng', 'tanggalMulai', 'tanggalAkhir', 'tanggalJatuhTempo',
+            'durasiHari', 'subtotalSewa', 'ongkir', 'deposit', 'diskon',
+            'totalTagihan', 'totalDibayar', 'sisaTagihan', 'statusPembayaran',
+            'statusPenyewaan', 'namaPetugas', 'metodePembayaran',
+            'extensionHistory', 'officerAuditLogs', 'catatan', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /transaction_unit_items/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidTransactionUnitItem(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidTransactionUnitItem(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kodeUnit', 'namaUnit', 'programSewa', 'periodeHakMilikBulan',
+            'pembayaranKe', 'statusHakMilik', 'durasiHari', 'hargaSewa',
+            'dibayarAlokasi', 'catatan', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /payment_proofs/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidPaymentProof(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidPaymentProof(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'tanggalBayar', 'nominal', 'metode', 'buktiFoto', 'catatan', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /unit_payment_allocations/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidUnitPaymentAllocation(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidUnitPaymentAllocation(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nominalAlokasi', 'pembayaranKeSnapshot', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /transaction_signatures/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidTransactionSignature(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidTransactionSignature(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerSignature', 'officerSignature', 'ownerSignatureSnapshot',
+            'customerName', 'officerName', 'ownerName', 'signedAt', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /freezer_returns/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidFreezerReturn(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidFreezerReturn(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'tanggalPengembalian', 'kondisiKembali', 'statusUnitBaru', 'catatanKondisi',
+            'fotoSlots', 'customerSignature', 'officerSignature', 'namaPetugas',
+            'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /photo_metadata/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidPhotoMetadata(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidPhotoMetadata(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'slotName', 'mimeType', 'sizeBytes', 'width', 'height', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /company_settings/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidCompanySettings(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidCompanySettings(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'companyName', 'companyTagline', 'companyAddress',
+            'companyPhone', 'companyEmail', 'companyLogo', 'ownerName', 'ownerTitle',
+            'ownerSignature', 'ownerSigWidth', 'ownerSigHeight', 'ownerSigOffsetX',
+            'ownerSigOffsetY', 'themePreset', 'fontFamily', 'customBgColor',
+            'contractClauses', 'pdfTemplate', 'paymentMethods', 'notifications',
+            'photoCompression', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /migration_state/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidMigrationState(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidMigrationState(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'schemaVersion', 'lastMigratedAt', 'status', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /backup_metadata/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidBackupMetadata(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidBackupMetadata(incoming())
+          && hasValidBaseUpdate(incoming(), userId, docId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fileName', 'format', 'sha256', 'recordCount', 'sizeBytes', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+
+      match /backup_audit_logs/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) && isValidId(docId)
+          && isValidBackupAuditLog(incoming())
+          && hasValidBaseCreate(incoming(), userId, docId);
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(docId);
+      }
+    }
+  }
+}
