@@ -118,18 +118,36 @@ async function startServer() {
   app.post('/api/ocr-ktp', async (req, res) => {
     const startedAt = Date.now();
     try {
+      const ALLOWED_MIME_TYPES = new Set([
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/heic',
+        'image/heif',
+      ]);
+      const MAX_BASE64_LENGTH = 6 * 1024 * 1024;
+
       const { imageBase64, mimeType } = req.body ?? {};
       if (!imageBase64 || typeof imageBase64 !== 'string') {
         res.status(400).json({ error: 'Gambar KTP tidak ditemukan.' });
         return;
       }
 
+      if (imageBase64.length > MAX_BASE64_LENGTH) {
+        res.status(413).json({ error: 'Ukuran gambar KTP terlalu besar. Maksimal 6 MB.' });
+        return;
+      }
+
       const cleanedBase64 = imageBase64.includes(',')
-        ? imageBase64.split(',')[1]
-        : imageBase64;
+        ? imageBase64.split(',')[1].trim()
+        : imageBase64.trim();
+      if (!cleanedBase64) {
+        res.status(400).json({ error: 'Data base64 gambar KTP tidak valid.' });
+        return;
+      }
       const safeMime =
-        typeof mimeType === 'string' && mimeType.startsWith('image/')
-          ? mimeType
+        typeof mimeType === 'string' && ALLOWED_MIME_TYPES.has(mimeType.toLowerCase())
+          ? mimeType.toLowerCase()
           : 'image/jpeg';
 
       const ai = getGeminiClient();

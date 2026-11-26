@@ -300,9 +300,11 @@ export const CustomersView: React.FC = () => {
         json = rawBody ? JSON.parse(rawBody) : {};
       } catch {
         throw new Error(
-          res.status === 504 || res.status === 502
-            ? 'Server OCR sibuk atau waktu tunggu habis. Silakan coba lagi.'
-            : `Respon server tidak valid (HTTP ${res.status}).`
+          res.status === 404
+            ? 'Layanan OCR (/api/ocr-ktp) belum aktif (HTTP 404). Pastikan kode terbaru sudah di-deploy ulang beserta folder api/.'
+            : res.status === 504 || res.status === 502
+              ? 'Server OCR sibuk atau waktu tunggu habis. Silakan coba lagi.'
+              : `Respon server tidak valid (HTTP ${res.status}).`
         );
       }
 
