@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   FileText,
+  Loader2,
   Plus,
   Receipt,
   Save,
@@ -120,8 +121,29 @@ export const CustomersView: React.FC = () => {
 
   // OCR KTP state
   const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
+  const [ocrError, setOcrError] = useState<string | null>(null);
+  const [ocrElapsedSec, setOcrElapsedSec] = useState(0);
+  const [ocrLastDurationSec, setOcrLastDurationSec] = useState<number | null>(null);
   const [ocrConfidence, setOcrConfidence] = useState<OcrConfidenceMap>({});
   const [heldFields, setHeldFields] = useState<Array<{ label: string; custKey: keyof Customer; value: string; confidence: number }>>([]);
+  const ocrAbortRef = useRef<AbortController | null>(null);
+  const ocrAbortReasonRef = useRef<'user' | 'timeout' | null>(null);
+
+  useEffect(() => {
+    if (!ocrLoading) return;
+    setOcrElapsedSec(0);
+    const interval = window.setInterval(() => {
+      setOcrElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [ocrLoading]);
+
+  useEffect(() => {
+    return () => {
+      ocrAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!navIntent || navIntent.tab !== 'customers') return;
@@ -166,23 +188,33 @@ export const CustomersView: React.FC = () => {
     );
   }, [data.customers, search]);
 
+  const resetOcrState = () => {
+    ocrAbortReasonRef.current = 'user';
+    ocrAbortRef.current?.abort();
+    ocrAbortRef.current = null;
+    setOcrLoading(false);
+    setOcrStatus('');
+    setOcrError(null);
+    setOcrLastDurationSec(null);
+    setOcrConfidence({});
+    setHeldFields([]);
+  };
+
   const openCreate = () => {
+    resetOcrState();
     setEditing(
       EMPTY_CUSTOMER(
         user?.uid || '',
         data.customers.map((c) => c.kodePelanggan)
       )
     );
-    setOcrConfidence({});
-    setHeldFields([]);
     setIsNew(true);
     setActiveDraftId(null);
   };
 
   const openEdit = (c: Customer) => {
+    resetOcrState();
     setEditing({ ...c });
-    setOcrConfidence({});
-    setHeldFields([]);
     setIsNew(false);
     setActiveDraftId(null);
   };
@@ -212,18 +244,45 @@ export const CustomersView: React.FC = () => {
     }
   };
 
+  const handleCancelOcr = () => {
+    ocrAbortReasonRef.current = 'user';
+    ocrAbortRef.current?.abort();
+    ocrAbortRef.current = null;
+    setOcrLoading(false);
+    setOcrStatus('');
+    setOcrError('Pemindaian dibatalkan. Anda dapat mencoba foto ulang kapan saja.');
+  };
+
   const handleOcrKtpFile = async (file?: File) => {
     if (!file || !editing) return;
+    ocrAbortRef.current?.abort();
+    const controller = new AbortController();
+    ocrAbortRef.current = controller;
+    ocrAbortReasonRef.current = null;
+
+    const startedAt = Date.now();
     setOcrLoading(true);
+    setOcrError(null);
+    setOcrLastDurationSec(null);
+    setOcrStatus('Mengompresi foto KTP...');
     setHeldFields([]);
+
+    const timeoutId = window.setTimeout(() => {
+      ocrAbortReasonRef.current = 'timeout';
+      controller.abort();
+    }, 35000);
+
     try {
       const compressed = await compressImageFile(file, {
-        maxDimensionPx: 1200,
-        quality: 0.82,
+        maxDimensionPx: 960,
+        quality: 0.76,
       });
+
+      if (controller.signal.aborted) return;
 
       // Attach KTP front photo automatically
       setEditing((prev) => (prev ? { ...prev, fotoKtpDepan: compressed.dataUrl } : prev));
+      setOcrStatus('Memindai data e-KTP dengan Gemini Vision...');
 
       const res = await fetch('/api/ocr-ktp', {
         method: 'POST',
@@ -232,14 +291,28 @@ export const CustomersView: React.FC = () => {
           imageBase64: compressed.dataUrl,
           mimeType: compressed.mimeType,
         }),
+        signal: controller.signal,
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || 'Gagal memproses OCR KTP.');
+
+      const rawBody = await res.text();
+      let json: { success?: boolean; data?: KtpOcrResult; error?: string; elapsedMs?: number } = {};
+      try {
+        json = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        throw new Error(
+          res.status === 504 || res.status === 502
+            ? 'Server OCR sibuk atau waktu tunggu habis. Silakan coba lagi.'
+            : `Respon server tidak valid (HTTP ${res.status}).`
+        );
       }
 
-      const ocr = json.data as KtpOcrResult;
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || `Gagal memproses OCR KTP (HTTP ${res.status}).`);
+      }
+
+      const ocr = json.data;
       if (!ocr.isValidKtp) {
+        setOcrError('Gambar terdeteksi bukan e-KTP Indonesia yang jelas. Pastikan seluruh kartu KTP terlihat terang & tidak buram.');
         notify('Gambar terdeteksi bukan e-KTP Indonesia yang jelas. Silakan ulangi foto.', 'warning');
       }
 
@@ -278,18 +351,37 @@ export const CustomersView: React.FC = () => {
       setOcrConfidence(confMap);
       setHeldFields(nextHeld);
       setEditing((prev) => (prev ? { ...prev, ...updates } : prev));
+      const elapsedSec = Number(((Date.now() - startedAt) / 1000).toFixed(1));
+      setOcrLastDurationSec(elapsedSec);
 
       const lowCount = Object.values(confMap).filter((f) => f && f.confidence >= 50 && f.confidence < 80).length;
-      notify(
-        `OCR KTP selesai! ${lowCount > 0 ? `${lowCount} field ditandai kuning (<80%). ` : ''}${
-          nextHeld.length > 0 ? `${nextHeld.length} field ditahan (<50%).` : ''
-        }`,
-        'success'
-      );
+      if (ocr.isValidKtp) {
+        notify(
+          `OCR KTP selesai (${elapsedSec} dtk)! ${lowCount > 0 ? `${lowCount} field ditandai kuning (<80%). ` : ''}${
+            nextHeld.length > 0 ? `${nextHeld.length} field ditahan (<50%).` : ''
+          }`,
+          'success'
+        );
+      }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menjalankan OCR KTP.', 'error');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        if (ocrAbortReasonRef.current === 'timeout') {
+          const msg = 'Waktu pemindaian habis (35 dtk). Periksa koneksi internet dan ulangi foto KTP yang lebih jelas.';
+          setOcrError(msg);
+          notify(msg, 'error');
+        }
+      } else {
+        const msg = err instanceof Error ? err.message : 'Gagal menjalankan OCR KTP.';
+        setOcrError(msg);
+        notify(msg, 'error');
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (ocrAbortRef.current === controller) {
+        ocrAbortRef.current = null;
+      }
       setOcrLoading(false);
+      setOcrStatus('');
     }
   };
 
@@ -716,7 +808,10 @@ export const CustomersView: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  resetOcrState();
+                  setEditing(null);
+                }}
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
@@ -736,31 +831,84 @@ export const CustomersView: React.FC = () => {
                       Ekstraksi otomatis 16 field KTP + skor akurasi per field (kuning &lt;80%, ditahan &lt;50%).
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <label className="min-h-[42px] px-3.5 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0369A1]">
-                      <Camera className="w-4 h-4" />
-                      {ocrLoading ? 'Memindai...' : 'Kamera KTP'}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <label
+                      className={`min-h-[44px] px-3.5 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 ${
+                        ocrLoading ? 'opacity-80 pointer-events-none' : 'cursor-pointer hover:bg-[#0369A1]'
+                      }`}
+                    >
+                      {ocrLoading ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Camera className="w-4 h-4" />
+                      )}
+                      {ocrLoading ? `Memindai (${ocrElapsedSec} dtk)` : 'Kamera KTP'}
                       <input
                         type="file"
                         accept="image/*"
                         capture="environment"
                         disabled={ocrLoading}
                         className="hidden"
-                        onChange={(e) => handleOcrKtpFile(e.target.files?.[0])}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.currentTarget.value = '';
+                          handleOcrKtpFile(f);
+                        }}
                       />
                     </label>
-                    <label className="min-h-[42px] px-3.5 rounded-xl bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-white/25">
-                      Upload Foto
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={ocrLoading}
-                        className="hidden"
-                        onChange={(e) => handleOcrKtpFile(e.target.files?.[0])}
-                      />
-                    </label>
+                    {ocrLoading ? (
+                      <button
+                        type="button"
+                        onClick={handleCancelOcr}
+                        className="min-h-[44px] px-3.5 rounded-xl bg-red-500/25 border border-red-400/50 text-red-100 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-red-500/35"
+                      >
+                        <X className="w-4 h-4" />
+                        Batalkan
+                      </button>
+                    ) : (
+                      <label className="min-h-[44px] px-3.5 rounded-xl bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-white/25">
+                        Upload Foto
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={ocrLoading}
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.currentTarget.value = '';
+                            handleOcrKtpFile(f);
+                          }}
+                        />
+                      </label>
+                    )}
                   </div>
                 </div>
+
+                {ocrLoading && (
+                  <div className="rounded-xl bg-sky-500/15 border border-sky-400/30 px-3 py-2 text-xs text-sky-100 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#38BDF8] shrink-0" />
+                      {ocrStatus || 'Memindai e-KTP...'}
+                    </span>
+                    <span className="font-mono text-[#38BDF8] shrink-0">{ocrElapsedSec} dtk</span>
+                  </div>
+                )}
+
+                {!ocrLoading && ocrLastDurationSec !== null && !ocrError && (
+                  <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/35 px-3 py-2 text-xs text-emerald-100 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
+                    <span>
+                      Data KTP berhasil diekstrak dalam <strong className="font-mono">{ocrLastDurationSec} dtk</strong>. Silakan periksa field di bawah.
+                    </span>
+                  </div>
+                )}
+
+                {!ocrLoading && ocrError && (
+                  <div className="rounded-xl bg-red-500/20 border border-red-400/40 px-3 py-2.5 text-xs text-red-100 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-300 shrink-0 mt-0.5" />
+                    <span>{ocrError}</span>
+                  </div>
+                )}
 
                 {heldFields.length > 0 && (
                   <div className="rounded-xl bg-amber-500/20 border border-amber-400/40 p-3 text-xs space-y-2">
@@ -1137,7 +1285,10 @@ export const CustomersView: React.FC = () => {
             <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  resetOcrState();
+                  setEditing(null);
+                }}
                 className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700"
               >
                 Batal

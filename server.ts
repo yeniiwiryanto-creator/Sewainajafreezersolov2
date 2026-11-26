@@ -3,7 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,12 +31,81 @@ const ktpFieldSchema = {
   properties: {
     value: { type: Type.STRING },
     confidence: {
-      type: Type.NUMBER,
-      description: 'Skor keyakinan 0 sampai 100 berdasarkan keterbacaan visual field pada KTP.',
+      type: Type.INTEGER,
+      description: 'Skor akurasi 0-100',
     },
   },
   required: ['value', 'confidence'],
 };
+
+const ktpResponseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    isValidKtp: { type: Type.BOOLEAN },
+    nik: ktpFieldSchema,
+    nama: ktpFieldSchema,
+    tempatLahir: ktpFieldSchema,
+    tanggalLahir: ktpFieldSchema,
+    jenisKelamin: ktpFieldSchema,
+    alamat: ktpFieldSchema,
+    rtRw: ktpFieldSchema,
+    kelurahanDesa: ktpFieldSchema,
+    kecamatan: ktpFieldSchema,
+    kabupatenKota: ktpFieldSchema,
+    provinsi: ktpFieldSchema,
+    agama: ktpFieldSchema,
+    statusPerkawinan: ktpFieldSchema,
+    pekerjaan: ktpFieldSchema,
+    kewarganegaraan: ktpFieldSchema,
+    berlakuHingga: ktpFieldSchema,
+  },
+  required: [
+    'isValidKtp',
+    'nik',
+    'nama',
+    'tempatLahir',
+    'tanggalLahir',
+    'jenisKelamin',
+    'alamat',
+    'rtRw',
+    'kelurahanDesa',
+    'kecamatan',
+    'kabupatenKota',
+    'provinsi',
+    'agama',
+    'statusPerkawinan',
+    'pekerjaan',
+    'kewarganegaraan',
+    'berlakuHingga',
+  ],
+};
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Waktu tunggu habis (${Math.round(ms / 1000)} dtk) pada ${label}.`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function parseJsonSafely(raw: string): Record<string, unknown> {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned || '{}');
+}
 
 async function startServer() {
   const app = express();
@@ -47,6 +116,7 @@ async function startServer() {
   });
 
   app.post('/api/ocr-ktp', async (req, res) => {
+    const startedAt = Date.now();
     try {
       const { imageBase64, mimeType } = req.body ?? {};
       if (!imageBase64 || typeof imageBase64 !== 'string') {
@@ -63,9 +133,20 @@ async function startServer() {
           : 'image/jpeg';
 
       const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
+      const ocrPrompt = [
+        'Ekstrak data dari foto e-KTP Indonesia ini ke JSON terstruktur.',
+        'Aturan:',
+        '- NIK: 16 digit angka tanpa spasi.',
+        '- tanggalLahir: format DD-MM-YYYY (misal 17-08-1990).',
+        '- jenisKelamin: tepat "Laki-laki" atau "Perempuan".',
+        '- rtRw: format "001/002".',
+        '- confidence (0-100): >=85 jelas, 50-79 agak kabur, <50 tidak terbaca.',
+        '- Jika bukan e-KTP atau field kosong, isi value "" dan confidence 0.',
+      ].join('\n');
+
+      const contents = [
+        {
+          role: 'user' as const,
           parts: [
             {
               inlineData: {
@@ -73,73 +154,64 @@ async function startServer() {
                 data: cleanedBase64,
               },
             },
-            {
-              text: [
-                'Ekstrak seluruh data dari foto e-KTP Indonesia ini secara akurat ke dalam JSON terstruktur.',
-                'Aturan ketat:',
-                '1. NIK harus tepat 16 digit angka tanpa spasi jika terbaca jelas.',
-                '2. tanggalLahir harus berformat DD-MM-YYYY (contoh: 17-08-1990).',
-                '3. jenisKelamin harus dinormalisasi menjadi persis "Laki-laki" atau "Perempuan".',
-                '4. rtRw berformat "001/002" atau sesuai yang tertera pada KTP.',
-                '5. Berikan skor confidence 0-100 yang jujur per field: >=85 jika sangat jelas, 50-79 jika agak kabur/terpotong, <50 jika tidak terbaca atau tidak yakin.',
-                '6. Jika suatu field tidak terlihat atau bukan foto KTP, isi value "" dan confidence 0.',
-              ].join('\n'),
-            },
+            { text: ocrPrompt },
           ],
         },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              isValidKtp: { type: Type.BOOLEAN },
-              nik: ktpFieldSchema,
-              nama: ktpFieldSchema,
-              tempatLahir: ktpFieldSchema,
-              tanggalLahir: ktpFieldSchema,
-              jenisKelamin: ktpFieldSchema,
-              alamat: ktpFieldSchema,
-              rtRw: ktpFieldSchema,
-              kelurahanDesa: ktpFieldSchema,
-              kecamatan: ktpFieldSchema,
-              kabupatenKota: ktpFieldSchema,
-              provinsi: ktpFieldSchema,
-              agama: ktpFieldSchema,
-              statusPerkawinan: ktpFieldSchema,
-              pekerjaan: ktpFieldSchema,
-              kewarganegaraan: ktpFieldSchema,
-              berlakuHingga: ktpFieldSchema,
-            },
-            required: [
-              'isValidKtp',
-              'nik',
-              'nama',
-              'tempatLahir',
-              'tanggalLahir',
-              'jenisKelamin',
-              'alamat',
-              'rtRw',
-              'kelurahanDesa',
-              'kecamatan',
-              'kabupatenKota',
-              'provinsi',
-              'agama',
-              'statusPerkawinan',
-              'pekerjaan',
-              'kewarganegaraan',
-              'berlakuHingga',
-            ],
-          },
-        },
-      });
+      ];
 
-      const rawText = (response.text ?? '{}').trim();
-      const parsed = JSON.parse(rawText);
-      res.json({ success: true, data: parsed });
+      let rawText = '';
+      let usedModel = 'gemini-3.1-flash-lite';
+
+      // Primary: ultra-fast gemini-3.1-flash-lite with MINIMAL thinking (2-4s typical)
+      try {
+        const fastResp = await withTimeout(
+          ai.models.generateContent({
+            model: 'gemini-3.1-flash-lite',
+            contents,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: ktpResponseSchema,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          }),
+          18000,
+          'OCR cepat'
+        );
+        rawText = (fastResp.text ?? '').trim();
+      } catch (fastErr) {
+        console.warn(
+          'Primary OCR (gemini-3.1-flash-lite) fallback triggered:',
+          fastErr instanceof Error ? fastErr.message : fastErr
+        );
+        usedModel = 'gemini-4-hydrogen';
+        const fallbackResp = await withTimeout(
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: ktpResponseSchema,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          }),
+          20000,
+          'OCR cadangan'
+        );
+        rawText = (fallbackResp.text ?? '').trim();
+      }
+
+      const parsed = parseJsonSafely(rawText);
+      res.json({
+        success: true,
+        model: usedModel,
+        elapsedMs: Date.now() - startedAt,
+        data: parsed,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Gagal memproses OCR KTP.';
       console.error('OCR KTP Error:', message);
-      res.status(500).json({ error: message });
+      const statusCode = message.includes('Waktu tunggu habis') ? 504 : 500;
+      res.status(statusCode).json({ error: message, elapsedMs: Date.now() - startedAt });
     }
   });
 
