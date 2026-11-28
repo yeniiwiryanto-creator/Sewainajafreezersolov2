@@ -59,6 +59,59 @@ const AppShell: React.FC = () => {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
+  // Automatically convert all form text inputs & textareas to UPPERCASE while preserving cursor position
+  useEffect(() => {
+    const SKIP_TYPES = new Set([
+      'email',
+      'url',
+      'password',
+      'number',
+      'date',
+      'datetime-local',
+      'time',
+      'month',
+      'week',
+      'color',
+      'range',
+      'file',
+      'checkbox',
+      'radio',
+      'hidden',
+    ]);
+
+    const enforceUppercase = (evt: Event) => {
+      if ((evt as InputEvent).isComposing) return;
+      const target = evt.target;
+      if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+      if (target.dataset.preserveCase === 'true') return;
+      if (target instanceof HTMLInputElement && SKIP_TYPES.has((target.type || 'text').toLowerCase())) {
+        return;
+      }
+
+      const raw = target.value;
+      const upper = raw.toUpperCase();
+      if (raw !== upper) {
+        const start = target.selectionStart;
+        const end = target.selectionEnd;
+        target.value = upper;
+        if (start !== null && end !== null) {
+          try {
+            target.setSelectionRange(start, end);
+          } catch {
+            // Ignore selection errors on unsupported input types
+          }
+        }
+      }
+    };
+
+    document.addEventListener('input', enforceUppercase, true);
+    document.addEventListener('compositionend', enforceUppercase, true);
+    return () => {
+      document.removeEventListener('input', enforceUppercase, true);
+      document.removeEventListener('compositionend', enforceUppercase, true);
+    };
+  }, []);
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6">

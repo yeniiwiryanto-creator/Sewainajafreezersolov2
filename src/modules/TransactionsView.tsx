@@ -57,6 +57,7 @@ import {
   printPdfBlobViaHiddenIframe,
   usePdfAutoOpenPreference,
 } from '../utils/pdfAutoOpen';
+import { prepareTransparentPdfSignatures } from '../utils/signatureBgRemove';
 import {
   GoogleLocationsOverviewMap,
   GoogleMapPicker,
@@ -1109,27 +1110,36 @@ export const TransactionsView: React.FC = () => {
                         setPdfPreviewDoc({
                           title: `Invoice — ${txSnapshot.nomorInvoice}`,
                           fileName: `Invoice_${txSnapshot.nomorInvoice.replace(/\//g, '-')}.pdf`,
-                          generate: () =>
-                            generateInvoicePdfPreview({
+                          generate: async () => {
+                            const clean = await prepareTransparentPdfSignatures({
+                              signature: sigSnapshot,
+                              settings,
+                            });
+                            return generateInvoicePdfPreview({
                               transaction: txSnapshot,
                               items: itemsSnapshot,
                               customer: customerSnapshot,
-                              signature: sigSnapshot,
-                              settings,
-                            }),
+                              signature: clean.signature,
+                              settings: clean.settings,
+                            });
+                          },
                         });
                         return;
                       }
                       setPdfDownloading('invoice');
                       requestAnimationFrame(() => {
-                        setTimeout(() => {
+                        setTimeout(async () => {
                           try {
+                            const clean = await prepareTransparentPdfSignatures({
+                              signature: sigSnapshot,
+                              settings,
+                            });
                             generateInvoicePdf({
                               transaction: txSnapshot,
                               items: itemsSnapshot,
                               customer: customerSnapshot,
-                              signature: sigSnapshot,
-                              settings,
+                              signature: clean.signature,
+                              settings: clean.settings,
                               mode: 'download',
                             });
                             notify('PDF Invoice berhasil dibuat dan diunduh.', 'success');
@@ -1168,27 +1178,36 @@ export const TransactionsView: React.FC = () => {
                         setPdfPreviewDoc({
                           title: `Surat Perjanjian — ${txSnapshot.nomorInvoice}`,
                           fileName: `Perjanjian_Sewa_${txSnapshot.nomorInvoice.replace(/\//g, '-')}.pdf`,
-                          generate: () =>
-                            generateContractPdfPreview({
+                          generate: async () => {
+                            const clean = await prepareTransparentPdfSignatures({
+                              signature: sigSnapshot,
+                              settings,
+                            });
+                            return generateContractPdfPreview({
                               transaction: txSnapshot,
                               items: itemsSnapshot,
                               customer: customerSnapshot,
-                              signature: sigSnapshot,
-                              settings,
-                            }),
+                              signature: clean.signature,
+                              settings: clean.settings,
+                            });
+                          },
                         });
                         return;
                       }
                       setPdfDownloading('contract');
                       requestAnimationFrame(() => {
-                        setTimeout(() => {
+                        setTimeout(async () => {
                           try {
+                            const clean = await prepareTransparentPdfSignatures({
+                              signature: sigSnapshot,
+                              settings,
+                            });
                             generateContractPdf({
                               transaction: txSnapshot,
                               items: itemsSnapshot,
                               customer: customerSnapshot,
-                              signature: sigSnapshot,
-                              settings,
+                              signature: clean.signature,
+                              settings: clean.settings,
                               mode: 'download',
                             });
                             notify('PDF Surat Perjanjian berhasil dibuat dan diunduh.', 'success');
@@ -1226,12 +1245,16 @@ export const TransactionsView: React.FC = () => {
                         setTimeout(async () => {
                           let blobUrl: string | null = null;
                           try {
+                            const clean = await prepareTransparentPdfSignatures({
+                              signature: sigSnapshot,
+                              settings,
+                            });
                             const preview = generateInvoicePdfPreview({
                               transaction: txSnapshot,
                               items: itemsSnapshot,
                               customer: customerSnapshot,
-                              signature: sigSnapshot,
-                              settings,
+                              signature: clean.signature,
+                              settings: clean.settings,
                             });
                             blobUrl = createPdfBlobUrl(preview.data);
                             const ok = await printPdfBlobViaHiddenIframe(blobUrl);

@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  Sparkles,
   Trash2,
   Type,
   Upload,
@@ -26,7 +27,11 @@ import {
 import { useApp } from '../context/AppContext';
 import type { BankAccountInfo, CompanySettings } from '../types';
 import { createDefaultSettings } from '../services/syncEngine';
-import { generateSamplePdf, generateSamplePdfPreview } from '../utils/pdfGenerator';
+import {
+  generateSamplePdf,
+  generateSamplePdfPreview,
+  type SamplePaymentStatus,
+} from '../utils/pdfGenerator';
 import {
   createBackupArchive,
   detectCustomerDuplicates,
@@ -46,6 +51,21 @@ import { PhotoUploader } from '../components/PhotoUploader';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewModal';
 import { usePdfAutoOpenPreference } from '../utils/pdfAutoOpen';
+import { prepareTransparentPdfSignatures } from '../utils/signatureBgRemove';
+import {
+  compressPdfAssetDataUrl,
+  readFileAsDataUrl,
+  removeImageBackgroundFromDataUrl,
+  type BgRemoveMode,
+} from '../utils/imageBgRemove';
+
+const CHECKERBOARD_BG_STYLE: React.CSSProperties = {
+  backgroundImage:
+    'linear-gradient(45deg, #e2e8f0 25%, transparent 25%), linear-gradient(-45deg, #e2e8f0 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e2e8f0 75%), linear-gradient(-45deg, transparent 75%, #e2e8f0 75%)',
+  backgroundSize: '14px 14px',
+  backgroundPosition: '0 0, 0 7px, 7px -7px, -7px 0',
+  backgroundColor: '#ffffff',
+};
 
 export const SettingsView: React.FC = () => {
   const {
@@ -66,9 +86,25 @@ export const SettingsView: React.FC = () => {
 
   const [form, setForm] = useState<CompanySettings>(settings);
   const [previewDocType, setPreviewDocType] = useState<'invoice' | 'contract'>('invoice');
+  const [previewPayStatus, setPreviewPayStatus] = useState<SamplePaymentStatus>('Lunas');
   const [pdfPreviewDoc, setPdfPreviewDoc] = useState<PdfPreviewDoc | null>(null);
   const [downloadingSample, setDownloadingSample] = useState<'invoice' | 'contract' | null>(null);
   const [autoOpenPdf, setAutoOpenPdf] = usePdfAutoOpenPreference();
+
+  // PDF Page Background Upload + Auto Remove Background state
+  const [pageBgAutoRemove, setPageBgAutoRemove] = useState(true);
+  const [pageBgRemoveMode, setPageBgRemoveMode] = useState<BgRemoveMode>('smart-edge');
+  const [pageBgTolerance, setPageBgTolerance] = useState(38);
+  const [processingPageBg, setProcessingPageBg] = useState(false);
+  const [pageBgRawSource, setPageBgRawSource] = useState('');
+
+  // PDF Header Background Upload (Galeri) + Optional Remove Background state
+  const [headerBgAutoRemove, setHeaderBgAutoRemove] = useState(false);
+  const [headerBgRemoveMode, setHeaderBgRemoveMode] = useState<BgRemoveMode>('smart-edge');
+  const [headerBgTolerance, setHeaderBgTolerance] = useState(38);
+  const [processingHeaderBg, setProcessingHeaderBg] = useState(false);
+  const [headerBgRawSource, setHeaderBgRawSource] = useState('');
+
   const [newClause, setNewClause] = useState('');
   const [newBank, setNewBank] = useState<BankAccountInfo>({
     bankName: '',
@@ -111,7 +147,155 @@ export const SettingsView: React.FC = () => {
         headerTitle: prev.companyName || defaults.headerTitle,
       },
     }));
+    setPageBgRawSource('');
+    setHeaderBgRawSource('');
     notify('Template PDF dikembalikan ke pengaturan default. Klik "Simpan Pengaturan" untuk menerapkan.', 'info');
+  };
+
+  const handleUploadPageBg = async (file?: File) => {
+    if (!file) return;
+    setProcessingPageBg(true);
+    try {
+      const rawDataUrl = await readFileAsDataUrl(file);
+      setPageBgRawSource(rawDataUrl);
+      const processed = pageBgAutoRemove
+        ? await removeImageBackgroundFromDataUrl(rawDataUrl, {
+            mode: pageBgRemoveMode,
+            tolerance: pageBgTolerance,
+            maxWidth: 760,
+            maxHeight: 760,
+            maxChars: 140000,
+          })
+        : await compressPdfAssetDataUrl(rawDataUrl, {
+            maxWidth: 900,
+            maxHeight: 900,
+            maxChars: 140000,
+          });
+      updatePdfTemplate({ backgroundImage: processed });
+      notify(
+        pageBgAutoRemove
+          ? 'Background PDF diunggah & latar belakang otomatis dihapus (PNG transparan).'
+          : 'Background PDF berhasil diunggah dari galeri.',
+        'success'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memproses gambar background PDF.', 'error');
+    } finally {
+      setProcessingPageBg(false);
+    }
+  };
+
+  const handleRemovePageBgNow = async (
+    nextMode: BgRemoveMode = pageBgRemoveMode,
+    nextTolerance: number = pageBgTolerance
+  ) => {
+    const source = pageBgRawSource || form.pdfTemplate.backgroundImage;
+    if (!source) return;
+    setProcessingPageBg(true);
+    try {
+      const cleaned = await removeImageBackgroundFromDataUrl(source, {
+        mode: nextMode,
+        tolerance: nextTolerance,
+        maxWidth: 760,
+        maxHeight: 760,
+        maxChars: 140000,
+      });
+      updatePdfTemplate({ backgroundImage: cleaned });
+      notify('Background gambar PDF berhasil dihapus menjadi PNG transparan.', 'success');
+    } catch {
+      notify('Gagal menghapus background gambar PDF.', 'error');
+    } finally {
+      setProcessingPageBg(false);
+    }
+  };
+
+  const handleRestorePageBgRaw = async () => {
+    if (!pageBgRawSource) return;
+    setProcessingPageBg(true);
+    try {
+      const restored = await compressPdfAssetDataUrl(pageBgRawSource, {
+        maxWidth: 900,
+        maxHeight: 900,
+        maxChars: 140000,
+      });
+      updatePdfTemplate({ backgroundImage: restored });
+      notify('Gambar background PDF dikembalikan ke gambar asli.', 'info');
+    } finally {
+      setProcessingPageBg(false);
+    }
+  };
+
+  const handleUploadHeaderBg = async (file?: File) => {
+    if (!file) return;
+    setProcessingHeaderBg(true);
+    try {
+      const rawDataUrl = await readFileAsDataUrl(file);
+      setHeaderBgRawSource(rawDataUrl);
+      const processed = headerBgAutoRemove
+        ? await removeImageBackgroundFromDataUrl(rawDataUrl, {
+            mode: headerBgRemoveMode,
+            tolerance: headerBgTolerance,
+            maxWidth: 820,
+            maxHeight: 360,
+            maxChars: 110000,
+          })
+        : await compressPdfAssetDataUrl(rawDataUrl, {
+            maxWidth: 920,
+            maxHeight: 380,
+            maxChars: 110000,
+          });
+      updatePdfTemplate({ headerBackgroundImage: processed });
+      notify(
+        headerBgAutoRemove
+          ? 'Background header PDF diunggah & latar belakang otomatis dihapus.'
+          : 'Background header PDF berhasil diunggah dari galeri.',
+        'success'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memproses gambar background header PDF.', 'error');
+    } finally {
+      setProcessingHeaderBg(false);
+    }
+  };
+
+  const handleRemoveHeaderBgNow = async (
+    nextMode: BgRemoveMode = headerBgRemoveMode,
+    nextTolerance: number = headerBgTolerance
+  ) => {
+    const source = headerBgRawSource || form.pdfTemplate.headerBackgroundImage;
+    if (!source) return;
+    setProcessingHeaderBg(true);
+    try {
+      const cleaned = await removeImageBackgroundFromDataUrl(source, {
+        mode: nextMode,
+        tolerance: nextTolerance,
+        maxWidth: 820,
+        maxHeight: 360,
+        maxChars: 110000,
+      });
+      updatePdfTemplate({ headerBackgroundImage: cleaned });
+      notify('Background gambar header PDF berhasil dihapus menjadi transparan.', 'success');
+    } catch {
+      notify('Gagal menghapus background gambar header PDF.', 'error');
+    } finally {
+      setProcessingHeaderBg(false);
+    }
+  };
+
+  const handleRestoreHeaderBgRaw = async () => {
+    if (!headerBgRawSource) return;
+    setProcessingHeaderBg(true);
+    try {
+      const restored = await compressPdfAssetDataUrl(headerBgRawSource, {
+        maxWidth: 920,
+        maxHeight: 380,
+        maxChars: 110000,
+      });
+      updatePdfTemplate({ headerBackgroundImage: restored });
+      notify('Gambar background header dikembalikan ke gambar asli.', 'info');
+    } finally {
+      setProcessingHeaderBg(false);
+    }
   };
 
   // Smart Excel/CSV Import Preview state
@@ -345,6 +529,7 @@ export const SettingsView: React.FC = () => {
           <div>
             <label className="block text-xs font-semibold mb-1">Email Kantor</label>
             <input
+              type="email"
               value={form.companyEmail}
               onChange={(e) => setForm({ ...form, companyEmail: e.target.value })}
               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
@@ -892,15 +1077,172 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
-        {/* E. Customize Background PDF */}
-        <div className="pt-3 border-t border-slate-100 space-y-3">
+        {/* E. Customize Header Background & Page Background PDF (with Remove Background) */}
+        <div className="pt-3 border-t border-slate-100 space-y-4">
           <div>
-            <h4 className="text-xs font-bold text-[#0A2540]">Kustomisasi Background &amp; Watermark PDF</h4>
+            <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
+              <ImageIcon className="w-3.5 h-3.5 text-[#0284C7]" />
+              Kustomisasi Background Header &amp; Halaman PDF (Upload Galeri + Remove Background)
+            </h4>
             <p className="text-[11px] text-slate-500">
-              Pilih warna kertas latar belakang atau unggah gambar kop / watermark untuk seluruh halaman PDF A4.
+              Unggah background khusus untuk Header PDF maupun Background/Watermark halaman A4 dari galeri dengan fitur hapus background otomatis.
             </p>
           </div>
 
+          {/* E1. Background Header PDF (Upload Galeri) */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-[#0A2540]">Background Header PDF (Upload Galeri)</p>
+                <p className="text-[11px] text-slate-500">
+                  Tampil di belakang kop/banner Header Invoice, Surat Perjanjian, Bukti Pengembalian &amp; Lampiran Foto.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="min-h-[38px] px-3 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0369A1]">
+                  {processingHeaderBg ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{processingHeaderBg ? 'Memproses...' : 'Pilih dari Galeri'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={processingHeaderBg}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadHeaderBg(f);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                {form.pdfTemplate.headerBackgroundImage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updatePdfTemplate({ headerBackgroundImage: '' });
+                      setHeaderBgRawSource('');
+                    }}
+                    className="min-h-[38px] px-2.5 rounded-xl border border-red-200 bg-white text-red-600 text-xs font-semibold inline-flex items-center gap-1 hover:bg-red-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={headerBgAutoRemove}
+                  onChange={(e) => setHeaderBgAutoRemove(e.target.checked)}
+                  className="w-4 h-4 accent-[#0284C7]"
+                />
+                Auto Remove Background saat Upload
+              </label>
+              {form.pdfTemplate.headerBackgroundImage && (
+                <>
+                  <button
+                    type="button"
+                    disabled={processingHeaderBg}
+                    onClick={() => void handleRemoveHeaderBgNow()}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-sky-300 bg-sky-50 text-[#0369A1] font-semibold inline-flex items-center gap-1 hover:bg-sky-100 disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Hapus BG Sekarang
+                  </button>
+                  {headerBgRawSource && (
+                    <button
+                      type="button"
+                      disabled={processingHeaderBg}
+                      onClick={() => void handleRestoreHeaderBgRaw()}
+                      className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold inline-flex items-center gap-1 hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Gambar Asli
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
+            {form.pdfTemplate.headerBackgroundImage && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div
+                  className="h-24 rounded-xl border border-slate-300 overflow-hidden flex items-center justify-center relative"
+                  style={CHECKERBOARD_BG_STYLE}
+                >
+                  <img
+                    src={form.pdfTemplate.headerBackgroundImage}
+                    alt="Preview Background Header PDF"
+                    className="w-full h-full object-cover"
+                    style={{ opacity: form.pdfTemplate.headerBackgroundOpacity ?? 0.4 }}
+                  />
+                  <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
+                    Header BG ({Math.round((form.pdfTemplate.headerBackgroundOpacity ?? 0.4) * 100)}%)
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                      Opasitas Background Header ({Math.round((form.pdfTemplate.headerBackgroundOpacity ?? 0.4) * 100)}%)
+                    </label>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={form.pdfTemplate.headerBackgroundOpacity ?? 0.4}
+                      onChange={(e) => updatePdfTemplate({ headerBackgroundOpacity: Number(e.target.value) })}
+                      className="w-full accent-[#0284C7]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { id: 'smart-edge' as const, label: 'BG: Tepi Cerdas' },
+                      { id: 'white-all' as const, label: 'BG: Hapus Putih' },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setHeaderBgRemoveMode(m.id);
+                          void handleRemoveHeaderBgNow(m.id, headerBgTolerance);
+                        }}
+                        className={`min-h-[32px] px-2 rounded-lg border text-[10px] font-semibold ${
+                          headerBgRemoveMode === m.id
+                            ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                            : 'border-slate-200 bg-white text-slate-600'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600">
+                      Sensitivitas Remove BG ({headerBgTolerance})
+                    </label>
+                    <input
+                      type="range"
+                      min={15}
+                      max={80}
+                      step={2}
+                      value={headerBgTolerance}
+                      onChange={(e) => setHeaderBgTolerance(Number(e.target.value))}
+                      className="w-full accent-[#0284C7]"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* E2. Warna & Gambar Background Halaman PDF (with Remove Background) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-2">
               <label className="block text-xs font-semibold">Warna Background Halaman PDF</label>
@@ -942,21 +1284,171 @@ export const SettingsView: React.FC = () => {
                   </button>
                 ))}
               </div>
+
+              {/* Info Aturan Watermark Status Pembayaran Invoice */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 mt-2">
+                <p className="text-[11px] font-bold text-[#0A2540]">
+                  Watermark Status Pembayaran Invoice (Otomatis · Setengah Halaman A4)
+                </p>
+                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-bold text-center">
+                  <span className="py-1 px-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700">
+                    HIJAU = LUNAS
+                  </span>
+                  <span className="py-1 px-1.5 rounded-lg border border-yellow-400 bg-yellow-50 text-yellow-700">
+                    KUNING = SEBAGIAN
+                  </span>
+                  <span className="py-1 px-1.5 rounded-lg border border-red-300 bg-red-50 text-red-700">
+                    MERAH = BELUM BAYAR
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <div className="space-y-2.5">
-              <PhotoUploader
-                labels={['Gambar Background / Watermark PDF (Opsional)']}
-                values={[form.pdfTemplate.backgroundImage || '']}
-                onChange={([img]) => updatePdfTemplate({ backgroundImage: img || '' })}
-                entityType="company_settings"
-                entityId="pdf_bg"
-                maxBytes={150000}
-              />
-              {form.pdfTemplate.backgroundImage && (
-                <div className="space-y-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3">
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#0A2540]">
+                  Background / Watermark Halaman PDF
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <label className="min-h-[36px] px-3 rounded-xl bg-[#0A2540] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#172B4D]">
+                    {processingPageBg ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>{processingPageBg ? 'Memproses...' : 'Upload Galeri'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={processingPageBg}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        void handleUploadPageBg(f);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  {form.pdfTemplate.backgroundImage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updatePdfTemplate({ backgroundImage: '' });
+                        setPageBgRawSource('');
+                      }}
+                      className="min-h-[36px] px-2 rounded-xl border border-red-200 bg-white text-red-600 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-red-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pageBgAutoRemove}
+                  onChange={(e) => setPageBgAutoRemove(e.target.checked)}
+                  className="w-4 h-4 accent-[#0284C7]"
+                />
+                Auto Remove Background saat Upload Gambar
+              </label>
+
+              {form.pdfTemplate.backgroundImage ? (
+                <div className="space-y-2.5">
+                  <div
+                    className="h-28 rounded-xl border border-slate-300 overflow-hidden flex items-center justify-center relative"
+                    style={CHECKERBOARD_BG_STYLE}
+                  >
+                    <img
+                      src={form.pdfTemplate.backgroundImage}
+                      alt="Preview Background Halaman PDF"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
+                      Transparan Siap PDF
+                    </span>
+                  </div>
+
+                  {/* Remove Background controls */}
+                  <div className="rounded-lg bg-white border border-slate-200 p-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-bold text-[#0A2540] flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5 text-[#0284C7]" />
+                        Remove Background
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={processingPageBg}
+                          onClick={() => void handleRemovePageBgNow()}
+                          className="min-h-[32px] px-2.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0369A1] disabled:opacity-50"
+                        >
+                          {processingPageBg ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3 h-3" />
+                          )}
+                          Hapus BG
+                        </button>
+                        {pageBgRawSource && (
+                          <button
+                            type="button"
+                            disabled={processingPageBg}
+                            onClick={() => void handleRestorePageBgRaw()}
+                            className="min-h-[32px] px-2 rounded-lg border border-slate-300 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            Asli
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { id: 'smart-edge' as const, label: 'Tepi Cerdas (Logo)' },
+                        { id: 'white-all' as const, label: 'Hapus Putih Global' },
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={processingPageBg}
+                          onClick={() => {
+                            setPageBgRemoveMode(m.id);
+                            void handleRemovePageBgNow(m.id, pageBgTolerance);
+                          }}
+                          className={`min-h-[34px] px-2 rounded-lg border text-[10px] font-semibold ${
+                            pageBgRemoveMode === m.id
+                              ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                              : 'border-slate-200 bg-white text-slate-600'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+                        <span>Sensitivitas Hapus Background</span>
+                        <span className="font-mono text-[#0284C7]">{pageBgTolerance}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={15}
+                        max={80}
+                        step={2}
+                        value={pageBgTolerance}
+                        onChange={(e) => setPageBgTolerance(Number(e.target.value))}
+                        className="w-full accent-[#0284C7]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Background Fit & Opacity */}
                   <div>
-                    <label className="block text-[11px] font-semibold mb-1.5 text-slate-700">Mode Gambar Background</label>
+                    <label className="block text-[11px] font-semibold mb-1.5 text-slate-700">
+                      Mode Gambar Background
+                    </label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
                         { id: 'cover' as const, label: 'Penuh Halaman' },
@@ -968,7 +1460,7 @@ export const SettingsView: React.FC = () => {
                             key={modeOpt.id}
                             type="button"
                             onClick={() => updatePdfTemplate({ backgroundFit: modeOpt.id })}
-                            className={`min-h-[38px] px-2.5 rounded-lg border text-[11px] font-semibold ${
+                            className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-semibold ${
                               active
                                 ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
                                 : 'border-slate-200 bg-white text-slate-600'
@@ -995,6 +1487,10 @@ export const SettingsView: React.FC = () => {
                     />
                   </div>
                 </div>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  Belum ada gambar background halaman. Unggah logo/ornamen dari galeri — latar belakang akan otomatis dihapus jika opsi di atas aktif.
+                </p>
               )}
             </div>
           </div>
@@ -1035,6 +1531,49 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
 
+          {previewDocType === 'invoice' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2">
+              <span className="text-[11px] font-semibold text-slate-600">
+                Uji Watermark Status Bayar (Setengah Halaman):
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'Lunas',
+                      label: 'LUNAS (Hijau)',
+                      activeCls: 'border-emerald-600 bg-emerald-600 text-white',
+                      idleCls: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                    },
+                    {
+                      id: 'Dibayar Sebagian',
+                      label: 'DIBAYAR SEBAGIAN (Kuning)',
+                      activeCls: 'border-yellow-500 bg-yellow-500 text-white',
+                      idleCls: 'border-yellow-300 bg-yellow-50 text-yellow-700',
+                    },
+                    {
+                      id: 'Belum Bayar',
+                      label: 'BELUM BAYAR (Merah)',
+                      activeCls: 'border-red-600 bg-red-600 text-white',
+                      idleCls: 'border-red-200 bg-red-50 text-red-700',
+                    },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setPreviewPayStatus(st.id)}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[10px] font-bold transition-colors ${
+                      previewPayStatus === st.id ? st.activeCls : st.idleCls
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {(() => {
             const tpl = form.pdfTemplate;
             const previewFontClass =
@@ -1053,6 +1592,28 @@ export const SettingsView: React.FC = () => {
             const bodyText = tpl.textColor || '#172B4D';
             const mutedText = tpl.mutedTextColor || '#64748B';
             const fontScale = Math.max(9, Math.min(13, tpl.fontSizePt || 10));
+
+            const wmStyle =
+              previewPayStatus === 'Lunas'
+                ? {
+                    text: 'LUNAS',
+                    border: 'rgba(22, 163, 74, 0.34)',
+                    color: 'rgba(22, 163, 74, 0.28)',
+                    bg: 'rgba(34, 197, 94, 0.06)',
+                  }
+                : previewPayStatus === 'Dibayar Sebagian'
+                  ? {
+                      text: 'DIBAYAR SEBAGIAN',
+                      border: 'rgba(202, 138, 4, 0.42)',
+                      color: 'rgba(202, 138, 4, 0.36)',
+                      bg: 'rgba(250, 204, 21, 0.11)',
+                    }
+                  : {
+                      text: 'BELUM BAYAR',
+                      border: 'rgba(220, 38, 38, 0.34)',
+                      color: 'rgba(220, 38, 38, 0.28)',
+                      bg: 'rgba(239, 68, 68, 0.06)',
+                    };
 
             return (
               <div
@@ -1080,14 +1641,41 @@ export const SettingsView: React.FC = () => {
                   />
                 )}
 
+                {previewDocType === 'invoice' && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[5] overflow-hidden">
+                    <div
+                      className="px-6 py-4 rounded-2xl border-4 text-center font-black tracking-widest uppercase select-none"
+                      style={{
+                        transform: 'rotate(-25deg)',
+                        width: '78%',
+                        borderColor: wmStyle.border,
+                        color: wmStyle.color,
+                        backgroundColor: wmStyle.bg,
+                        fontSize: previewPayStatus === 'Dibayar Sebagian' ? '22px' : '30px',
+                        lineHeight: 1.1,
+                      }}
+                    >
+                      {wmStyle.text}
+                    </div>
+                  </div>
+                )}
+
                 <div className="relative z-10 space-y-3">
                   {previewDocType === 'invoice' ? (
                     <>
                       <div
-                        className="rounded overflow-hidden"
+                        className="relative rounded overflow-hidden"
                         style={{ backgroundColor: headerBg, color: headerText }}
                       >
-                        <div className="p-3 flex items-center justify-between gap-2">
+                        {tpl.headerBackgroundImage && (
+                          <img
+                            src={tpl.headerBackgroundImage}
+                            alt="Header Background PDF"
+                            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                            style={{ opacity: tpl.headerBackgroundOpacity ?? 0.4 }}
+                          />
+                        )}
+                        <div className="relative z-10 p-3 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             {tpl.showLogo && form.companyLogo && (
                               <img
@@ -1096,15 +1684,21 @@ export const SettingsView: React.FC = () => {
                                 className="w-9 h-9 rounded object-cover bg-white shrink-0"
                               />
                             )}
-                            <div className="min-w-0">
+                            <div className="min-w-0 space-y-0.5">
                               <p
                                 className="font-bold truncate"
                                 style={{ fontSize: `${fontScale + 2.5}px` }}
                               >
                                 {tpl.headerTitle || form.companyName}
                               </p>
-                              <p className="text-[10px] opacity-85 truncate">
-                                {form.companyAddress} | {form.companyPhone}
+                              <p className="text-[10px] font-bold opacity-95 truncate">
+                                {form.companyTagline || 'Freezer Rental Management — Solo Raya'}
+                              </p>
+                              <p className="text-[10px] font-bold opacity-90 leading-snug">
+                                {form.companyAddress || '-'}
+                              </p>
+                              <p className="text-[10px] font-bold opacity-95">
+                                Telp/WA: {form.companyPhone || '-'}
                               </p>
                             </div>
                           </div>
@@ -1112,10 +1706,10 @@ export const SettingsView: React.FC = () => {
                             <p className="font-bold" style={{ fontSize: `${fontScale + 1.5}px` }}>
                               INVOICE SEWA
                             </p>
-                            <p className="text-[10px] opacity-90">INV/SAF/2026/0001</p>
+                            <p className="text-[10px] font-bold opacity-95">INV/SAF/2026/0001</p>
                           </div>
                         </div>
-                        <div className="h-1 w-full" style={{ backgroundColor: accent }} />
+                        <div className="relative z-10 h-1 w-full" style={{ backgroundColor: accent }} />
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-[10px]">
@@ -1127,20 +1721,20 @@ export const SettingsView: React.FC = () => {
                         <div>
                           <p className="font-bold" style={{ color: headerBg }}>Detail Transaksi:</p>
                           <p>Periode: 30 Hari</p>
-                          <p>Status Bayar: Lunas</p>
+                          <p>Status Bayar: {previewPayStatus}</p>
                         </div>
                       </div>
 
                       <div className="rounded border overflow-hidden" style={{ borderColor: accent }}>
                         <div
-                          className="grid grid-cols-4 px-2 py-1.5 font-bold bg-slate-100/90 text-[10px]"
+                          className="grid grid-cols-4 px-2 py-1.5 font-bold bg-slate-100/80 text-[10px]"
                           style={{ color: headerBg }}
                         >
                           <span className="col-span-2">Unit Freezer</span>
                           <span>Durasi</span>
                           <span className="text-right">Harga</span>
                         </div>
-                        <div className="grid grid-cols-4 px-2 py-1.5 border-t border-slate-200 bg-white/75 text-[10px]">
+                        <div className="grid grid-cols-4 px-2 py-1.5 border-t border-slate-200 bg-white/60 text-[10px]">
                           <span className="col-span-2 truncate">FRZ-CF-001 · Chest Freezer 300L</span>
                           <span>30 hr</span>
                           <span className="text-right font-semibold">Rp 350.000</span>
@@ -1165,8 +1759,16 @@ export const SettingsView: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      <div className="text-center space-y-1">
-                        <div className="flex items-center justify-center gap-2">
+                      <div className="relative rounded overflow-hidden text-center space-y-1 p-2">
+                        {tpl.headerBackgroundImage && (
+                          <img
+                            src={tpl.headerBackgroundImage}
+                            alt="Header Background Surat Perjanjian"
+                            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                            style={{ opacity: tpl.headerBackgroundOpacity ?? 0.4 }}
+                          />
+                        )}
+                        <div className="relative z-10 flex items-center justify-center gap-2">
                           {tpl.showLogo && form.companyLogo && (
                             <img
                               src={form.companyLogo}
@@ -1174,19 +1776,25 @@ export const SettingsView: React.FC = () => {
                               className="w-8 h-8 rounded object-cover border border-slate-200 bg-white"
                             />
                           )}
-                          <div>
+                          <div className="space-y-0.5">
                             <p
                               className="font-bold tracking-wide"
                               style={{ color: headerBg, fontSize: `${fontScale + 2.5}px` }}
                             >
                               {tpl.contractTitle || 'SURAT PERJANJIAN SEWA FREEZER'}
                             </p>
-                            <p className="text-[10px]" style={{ color: mutedText }}>
+                            <p className="text-[10px] font-bold" style={{ color: mutedText }}>
                               {tpl.headerTitle || form.companyName} — No. Ref: INV/SAF/2026/0001
+                            </p>
+                            <p className="text-[10px] font-bold" style={{ color: mutedText }}>
+                              {form.companyAddress || '-'}
+                            </p>
+                            <p className="text-[10px] font-bold" style={{ color: mutedText }}>
+                              Telp/WA: {form.companyPhone || '-'}
                             </p>
                           </div>
                         </div>
-                        <div className="pt-1 space-y-0.5">
+                        <div className="relative z-10 pt-1 space-y-0.5">
                           <div className="h-[2px] w-full" style={{ backgroundColor: accent }} />
                           <div className="h-[1px] w-full" style={{ backgroundColor: headerBg }} />
                         </div>
@@ -1247,17 +1855,21 @@ export const SettingsView: React.FC = () => {
                 disabled={downloadingSample !== null}
                 onClick={() => {
                   const docKind = previewDocType;
+                  const statusSnapshot = previewPayStatus;
                   const formSnapshot = form;
                   setPdfPreviewDoc({
                     title:
                       docKind === 'invoice'
-                        ? 'Pratinjau Contoh PDF Invoice (A4)'
+                        ? `Pratinjau Contoh PDF Invoice — ${statusSnapshot}`
                         : 'Pratinjau Contoh Surat Perjanjian (A4)',
                     fileName:
                       docKind === 'invoice'
-                        ? 'Contoh_Invoice_A4.pdf'
+                        ? `Contoh_Invoice_${statusSnapshot.replace(/\s+/g, '_')}_A4.pdf`
                         : 'Contoh_Perjanjian_Sewa_A4.pdf',
-                    generate: () => generateSamplePdfPreview(docKind, formSnapshot),
+                    generate: async () => {
+                      const clean = await prepareTransparentPdfSignatures({ settings: formSnapshot });
+                      return generateSamplePdfPreview(docKind, clean.settings, statusSnapshot);
+                    },
                   });
                 }}
                 className="min-h-[40px] px-3 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1] disabled:opacity-60"
@@ -1269,12 +1881,14 @@ export const SettingsView: React.FC = () => {
                 type="button"
                 disabled={downloadingSample !== null}
                 onClick={() => {
+                  const statusSnapshot = previewPayStatus;
                   setDownloadingSample('invoice');
                   requestAnimationFrame(() => {
-                    setTimeout(() => {
+                    setTimeout(async () => {
                       try {
-                        generateSamplePdf('invoice', form, 'download');
-                        notify('Contoh PDF Invoice berhasil diunduh.', 'success');
+                        const clean = await prepareTransparentPdfSignatures({ settings: form });
+                        generateSamplePdf('invoice', clean.settings, 'download', statusSnapshot);
+                        notify(`Contoh PDF Invoice (${statusSnapshot}) berhasil diunduh.`, 'success');
                       } catch {
                         notify('Gagal membuat contoh PDF Invoice.', 'error');
                       } finally {
@@ -1298,9 +1912,10 @@ export const SettingsView: React.FC = () => {
                 onClick={() => {
                   setDownloadingSample('contract');
                   requestAnimationFrame(() => {
-                    setTimeout(() => {
+                    setTimeout(async () => {
                       try {
-                        generateSamplePdf('contract', form, 'download');
+                        const clean = await prepareTransparentPdfSignatures({ settings: form });
+                        generateSamplePdf('contract', clean.settings, 'download');
                         notify('Contoh PDF Surat Perjanjian berhasil diunduh.', 'success');
                       } catch {
                         notify('Gagal membuat contoh PDF Surat Perjanjian.', 'error');

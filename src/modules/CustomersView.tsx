@@ -38,6 +38,7 @@ import { generateContractPdfPreview } from '../utils/pdfGenerator';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewModal';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
+import { prepareTransparentPdfSignatures } from '../utils/signatureBgRemove';
 import {
   GoogleLocationsOverviewMap,
   GoogleMapPicker,
@@ -920,14 +921,19 @@ export const CustomersView: React.FC = () => {
                     setPdfPreviewDoc({
                       title: `Pratinjau Surat Perjanjian — ${latestTx.nomorInvoice}`,
                       fileName: `Perjanjian_Sewa_${latestTx.nomorInvoice.replace(/\//g, '-')}.pdf`,
-                      generate: () =>
-                        generateContractPdfPreview({
+                      generate: async () => {
+                        const clean = await prepareTransparentPdfSignatures({
+                          signature: sig,
+                          settings,
+                        });
+                        return generateContractPdfPreview({
                           transaction: latestTx,
                           items,
                           customer: customerSnapshot,
-                          signature: sig,
-                          settings,
-                        }),
+                          signature: clean.signature,
+                          settings: clean.settings,
+                        });
+                      },
                     });
                   }}
                   className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-[#172B4D] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50"
@@ -1645,6 +1651,7 @@ export const CustomersView: React.FC = () => {
                   <div>
                     <label className="block text-xs font-semibold text-[#172B4D] mb-1">Link Google Maps</label>
                     <input
+                      type="url"
                       value={editing.googleMapsUrl}
                       onChange={(e) => setEditing({ ...editing, googleMapsUrl: e.target.value })}
                       placeholder="https://www.google.com/maps?q=..."

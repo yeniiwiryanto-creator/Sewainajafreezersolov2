@@ -76,6 +76,8 @@ export function createDefaultSettings(userId: string): CompanySettings {
       mutedTextColor: '#64748B',
       headerBgColor: '#0A2540',
       headerTextColor: '#FFFFFF',
+      headerBackgroundImage: '',
+      headerBackgroundOpacity: 0.4,
       accentColor: '#0284C7',
       showLogo: true,
       showQris: true,

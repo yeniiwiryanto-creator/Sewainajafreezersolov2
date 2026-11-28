@@ -8,6 +8,7 @@ import { PhotoUploader } from '../components/PhotoUploader';
 import { SignaturePad } from '../components/SignaturePad';
 import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewModal';
 import { usePdfAutoOpenPreference } from '../utils/pdfAutoOpen';
+import { prepareTransparentReturnSignatures } from '../utils/signatureBgRemove';
 
 export const ReturnsView: React.FC = () => {
   const { user, data, settings, upsertRecord, notify } = useApp();
@@ -312,15 +313,19 @@ export const ReturnsView: React.FC = () => {
                         setPdfPreviewDoc({
                           title: `Bukti Pengembalian — ${r.nomorDokumen}`,
                           fileName: `Bukti_Pengembalian_${r.nomorDokumen.replace(/\//g, '-')}.pdf`,
-                          generate: () => generateReturnPdfPreview({ ret: r, settings }),
+                          generate: async () => {
+                            const cleanRet = await prepareTransparentReturnSignatures(r);
+                            return generateReturnPdfPreview({ ret: cleanRet, settings });
+                          },
                         });
                         return;
                       }
                       setDownloadingReturnId(r.id);
                       requestAnimationFrame(() => {
-                        setTimeout(() => {
+                        setTimeout(async () => {
                           try {
-                            generateReturnPdf({ ret: r, settings, mode: 'download' });
+                            const cleanRet = await prepareTransparentReturnSignatures(r);
+                            generateReturnPdf({ ret: cleanRet, settings, mode: 'download' });
                             notify('PDF Bukti Pengembalian berhasil diunduh.', 'success');
                           } catch {
                             notify('Gagal membuat PDF Bukti Pengembalian.', 'error');
@@ -352,9 +357,10 @@ export const ReturnsView: React.FC = () => {
                       onClick={() => {
                         setDownloadingReturnId(r.id);
                         requestAnimationFrame(() => {
-                          setTimeout(() => {
+                          setTimeout(async () => {
                             try {
-                              generateReturnPdf({ ret: r, settings, mode: 'download' });
+                              const cleanRet = await prepareTransparentReturnSignatures(r);
+                              generateReturnPdf({ ret: cleanRet, settings, mode: 'download' });
                               notify('PDF Bukti Pengembalian berhasil diunduh.', 'success');
                             } catch {
                               notify('Gagal membuat PDF Bukti Pengembalian.', 'error');

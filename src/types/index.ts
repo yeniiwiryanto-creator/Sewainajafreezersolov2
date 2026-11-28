@@ -401,6 +401,8 @@ export interface CompanySettings extends BaseEntity {
     mutedTextColor?: string;
     headerBgColor?: string;
     headerTextColor?: string;
+    headerBackgroundImage?: string;
+    headerBackgroundOpacity?: number;
     accentColor?: string;
     showLogo: boolean;
     showQris: boolean;

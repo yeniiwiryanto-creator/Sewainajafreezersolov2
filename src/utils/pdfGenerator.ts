@@ -145,6 +145,215 @@ function applyPdfPageBackground(pdf: jsPDF, settings: CompanySettings, style: Re
   }
 }
 
+function drawHeaderBackgroundImage(
+  pdf: jsPDF,
+  settings: CompanySettings,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  const headerBgImg = settings.pdfTemplate?.headerBackgroundImage;
+  if (!headerBgImg || !headerBgImg.startsWith('data:image/')) return;
+  if (w <= 0 || h <= 0) return;
+
+  const rawOpacity = settings.pdfTemplate?.headerBackgroundOpacity;
+  const opacity =
+    typeof rawOpacity === 'number' && Number.isFinite(rawOpacity)
+      ? clamp(rawOpacity, 0.05, 1)
+      : 0.4;
+
+  try {
+    const pdfAny = pdf as unknown as {
+      saveGraphicsState?: () => void;
+      restoreGraphicsState?: () => void;
+      setGState?: (gState: unknown) => void;
+      GState?: new (opts: { opacity: number }) => unknown;
+    };
+    if (pdfAny.saveGraphicsState && pdfAny.setGState && pdfAny.GState && pdfAny.restoreGraphicsState) {
+      pdfAny.saveGraphicsState();
+      pdfAny.setGState(new pdfAny.GState({ opacity }));
+      tryAddImage(pdf, headerBgImg, x, y, w, h);
+      pdfAny.restoreGraphicsState();
+    } else {
+      tryAddImage(pdf, headerBgImg, x, y, w, h);
+    }
+  } catch (err) {
+    console.warn('Skipped PDF header background image:', err);
+  }
+}
+
+export type SamplePaymentStatus = 'Lunas' | 'Dibayar Sebagian' | 'Belum Bayar';
+
+interface InvoiceWatermarkSpec {
+  lines: string[];
+  strokeRgba: string;
+  textRgba: string;
+  tintRgba: string;
+  fallbackRgb: Rgb;
+}
+
+function resolveInvoiceWatermarkSpec(transaction: Transaction): InvoiceWatermarkSpec {
+  const status = transaction.statusPembayaran;
+
+  if (status === 'Lunas') {
+    // Hijau = Lunas
+    return {
+      lines: ['LUNAS'],
+      strokeRgba: 'rgba(22, 163, 74, 0.24)',
+      textRgba: 'rgba(22, 163, 74, 0.22)',
+      tintRgba: 'rgba(34, 197, 94, 0.05)',
+      fallbackRgb: [22, 163, 74],
+    };
+  }
+
+  const isPartial =
+    status === 'Dibayar Sebagian' ||
+    status === 'DP / Uang Muka' ||
+    ((status === 'Jatuh Tempo' || status === 'Terlambat') &&
+      Number(transaction.totalDibayar || 0) > 0 &&
+      Number(transaction.sisaTagihan || 0) > 0);
+
+  if (isPartial) {
+    // Kuning = Dibayar Sebagian
+    return {
+      lines: ['DIBAYAR', 'SEBAGIAN'],
+      strokeRgba: 'rgba(202, 138, 4, 0.30)',
+      textRgba: 'rgba(202, 138, 4, 0.28)',
+      tintRgba: 'rgba(250, 204, 21, 0.09)',
+      fallbackRgb: [234, 179, 8],
+    };
+  }
+
+  // Merah = Belum Bayar (termasuk Jatuh Tempo / Terlambat yang belum dibayar)
+  return {
+    lines: ['BELUM BAYAR'],
+    strokeRgba: 'rgba(220, 38, 38, 0.24)',
+    textRgba: 'rgba(220, 38, 38, 0.22)',
+    tintRgba: 'rgba(239, 68, 68, 0.05)',
+    fallbackRgb: [220, 38, 38],
+  };
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function drawInvoicePaymentStatusWatermark(pdf: jsPDF, transaction: Transaction) {
+  const spec = resolveInvoiceWatermarkSpec(transaction);
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+
+  // Half-page A4 watermark dimensions (~172mm x 148.5mm, centered on 210x297mm A4)
+  const wmW = pageWidth * 0.82;
+  const wmH = pageHeight * 0.5;
+  const wmX = (pageWidth - wmW) / 2;
+  const wmY = (pageHeight - wmH) / 2;
+
+  if (typeof document !== 'undefined') {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1040;
+      canvas.height = 900;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate((-27 * Math.PI) / 180);
+
+        const isTwoLines = spec.lines.length > 1;
+        const boxW = 860;
+        const boxH = isTwoLines ? 340 : 255;
+        const bx = -boxW / 2;
+        const by = -boxH / 2;
+
+        // Soft tint background inside stamp
+        drawRoundedRectPath(ctx, bx, by, boxW, boxH, 32);
+        ctx.fillStyle = spec.tintRgba;
+        ctx.fill();
+
+        // Thick outer double border
+        ctx.lineWidth = 16;
+        ctx.strokeStyle = spec.strokeRgba;
+        ctx.stroke();
+
+        // Inner crisp border
+        drawRoundedRectPath(ctx, bx + 20, by + 20, boxW - 40, boxH - 40, 20);
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = spec.strokeRgba;
+        ctx.stroke();
+
+        // Main bold uppercase status label
+        ctx.fillStyle = spec.textRgba;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        if (isTwoLines) {
+          ctx.font = '900 106px "Arial Black", "Helvetica Neue", Arial, sans-serif';
+          ctx.fillText(spec.lines[0], 0, -56, boxW - 96);
+          ctx.fillText(spec.lines[1], 0, 56, boxW - 96);
+        } else {
+          const singleFontSize = spec.lines[0].length > 8 ? 104 : 148;
+          ctx.font = `900 ${singleFontSize}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+          ctx.fillText(spec.lines[0], 0, 4, boxW - 96);
+        }
+
+        ctx.restore();
+        const pngDataUrl = canvas.toDataURL('image/png');
+        tryAddImage(pdf, pngDataUrl, wmX, wmY, wmW, wmH);
+        return;
+      }
+    } catch (err) {
+      console.warn('Canvas invoice watermark fallback triggered:', err);
+    }
+  }
+
+  // Vector fallback for non-DOM environments
+  try {
+    const pdfAny = pdf as unknown as {
+      saveGraphicsState?: () => void;
+      restoreGraphicsState?: () => void;
+      setGState?: (gState: unknown) => void;
+      GState?: new (opts: { opacity: number }) => unknown;
+    };
+    if (pdfAny.saveGraphicsState && pdfAny.setGState && pdfAny.GState && pdfAny.restoreGraphicsState) {
+      pdfAny.saveGraphicsState();
+      pdfAny.setGState(new pdfAny.GState({ opacity: 0.2 }));
+    }
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(46);
+    pdf.setTextColor(...spec.fallbackRgb);
+    pdf.text(spec.lines.join(' '), pageWidth / 2, pageHeight / 2, {
+      align: 'center',
+      angle: 27,
+    });
+    if (pdfAny.restoreGraphicsState) {
+      pdfAny.restoreGraphicsState();
+    }
+  } catch (err) {
+    console.warn('Skipped vector invoice watermark:', err);
+  }
+}
+
 function drawFooter(pdf: jsPDF, style: ResolvedPdfStyle) {
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
@@ -202,6 +411,7 @@ function appendDocumentationPhotosPage(params: {
 
   pdf.setFillColor(...style.headerBgRgb);
   pdf.rect(left, y, contentWidth, 16, 'F');
+  drawHeaderBackgroundImage(pdf, settings, left, y, contentWidth, 16);
   pdf.setFillColor(...style.accentRgb);
   pdf.rect(left, y + 16, contentWidth, 1.2, 'F');
 
@@ -209,7 +419,7 @@ function appendDocumentationPhotosPage(params: {
   pdf.setFont(style.font, 'bold');
   pdf.setFontSize(style.baseFont + 1.5);
   pdf.text('LAMPIRAN DOKUMENTASI FOTO', left + 5, y + 7);
-  pdf.setFont(style.font, 'normal');
+  pdf.setFont(style.font, 'bold');
   pdf.setFontSize(Math.max(7.5, style.baseFont - 2));
   pdf.text(
     `${docTitle} · ${transaction.nomorInvoice} · ${transaction.customerNama || customer?.nama || '-'}`,
@@ -270,6 +480,7 @@ function buildInvoicePdfDoc(params: {
     format: 'a4',
   });
   applyPdfPageBackground(pdf, settings, style);
+  drawInvoicePaymentStatusWatermark(pdf, transaction);
 
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
@@ -278,34 +489,59 @@ function buildInvoicePdfDoc(params: {
   const safeBottomLimit = pageHeight - bottom - 42;
   let y = top;
 
-  // Header Banner
-  pdf.setFillColor(...style.headerBgRgb);
-  pdf.rect(left, y, contentWidth, 24, 'F');
-  pdf.setFillColor(...style.accentRgb);
-  pdf.rect(left, y + 24, contentWidth, 1.5, 'F');
+  // Header Banner (all header text bold; Telp/WA strictly on its own line below address)
+  const hasLogo = Boolean(settings.pdfTemplate?.showLogo && settings.companyLogo);
+  const textStartX = hasLogo ? left + 26 : left + 6;
+  const rightColReserve = 46;
+  const leftTextMaxW = Math.max(55, contentWidth - (textStartX - left) - rightColReserve);
+  const headerSubFont = Math.max(7.5, baseFont - 2);
+  const subLineHeight = 4.2;
 
-  if (settings.pdfTemplate?.showLogo && settings.companyLogo) {
-    tryAddImage(pdf, settings.companyLogo, left + 4, y + 3, 18, 18);
+  pdf.setFont(style.font, 'bold');
+  pdf.setFontSize(headerSubFont);
+  const taglineText = (settings.companyTagline || 'Freezer Rental Management — Solo Raya').trim();
+  const addressText = (settings.companyAddress || '-').trim();
+  const phoneText = `Telp/WA: ${(settings.companyPhone || '-').trim()}`;
+
+  const taglineLines = taglineText ? (pdf.splitTextToSize(taglineText, leftTextMaxW) as string[]) : [];
+  const addressLines = pdf.splitTextToSize(addressText, leftTextMaxW) as string[];
+
+  const taglineStartY = y + 13.5;
+  const addressStartY = taglineStartY + taglineLines.length * subLineHeight + 0.5;
+  const phoneStartY = addressStartY + addressLines.length * subLineHeight + 0.5;
+  const headerBannerH = Math.max(29, phoneStartY - y + 4.5);
+
+  pdf.setFillColor(...style.headerBgRgb);
+  pdf.rect(left, y, contentWidth, headerBannerH, 'F');
+  drawHeaderBackgroundImage(pdf, settings, left, y, contentWidth, headerBannerH);
+  pdf.setFillColor(...style.accentRgb);
+  pdf.rect(left, y + headerBannerH, contentWidth, 1.5, 'F');
+
+  if (hasLogo) {
+    tryAddImage(pdf, settings.companyLogo, left + 4, y + Math.max(3, (headerBannerH - 18) / 2), 18, 18);
   }
 
-  const textStartX = settings.pdfTemplate?.showLogo && settings.companyLogo ? left + 26 : left + 6;
   pdf.setTextColor(...style.headerTextRgb);
   pdf.setFont(style.font, 'bold');
   pdf.setFontSize(baseFont + 4);
-  pdf.text(settings.pdfTemplate?.headerTitle || settings.companyName, textStartX, y + 9);
+  pdf.text(settings.pdfTemplate?.headerTitle || settings.companyName, textStartX, y + 8.5);
 
-  pdf.setFont(style.font, 'normal');
-  pdf.setFontSize(Math.max(7.5, baseFont - 2));
-  pdf.text(settings.companyTagline || 'Freezer Rental Management — Solo Raya', textStartX, y + 14.5);
-  pdf.text(`${settings.companyAddress || ''} | Telp/WA: ${settings.companyPhone || '-'}`, textStartX, y + 19.5);
+  pdf.setFont(style.font, 'bold');
+  pdf.setFontSize(headerSubFont);
+  if (taglineLines.length > 0) {
+    pdf.text(taglineLines, textStartX, taglineStartY);
+  }
+  pdf.text(addressLines, textStartX, addressStartY);
+  pdf.text(phoneText, textStartX, phoneStartY);
 
   pdf.setFont(style.font, 'bold');
   pdf.setFontSize(baseFont + 3);
   pdf.text('INVOICE SEWA', rightEdge - 5, y + 10, { align: 'right' });
+  pdf.setFont(style.font, 'bold');
   pdf.setFontSize(Math.max(8, baseFont - 1));
   pdf.text(transaction.nomorInvoice, rightEdge - 5, y + 16.5, { align: 'right' });
 
-  y += 31;
+  y += headerBannerH + 7;
   pdf.setTextColor(...style.textRgb);
 
   // Customer & Invoice Info 2-column
@@ -534,43 +770,59 @@ function buildContractPdfDoc(params: {
   const sigBreakLimit = pageHeight - bottom - 42;
   let y = top;
 
-  // Formal Letterhead / Contract Header
+  // Formal Letterhead / Contract Header (all header text bold; Telp/WA strictly below address)
   const hasLogo = Boolean(settings.pdfTemplate?.showLogo && settings.companyLogo);
+  const contractHeading = settings.pdfTemplate?.contractTitle || 'SURAT PERJANJIAN SEWA FREEZER';
+  const centerMaxW = hasLogo ? Math.max(80, contentWidth - 40) : contentWidth;
+
+  pdf.setFont(style.font, 'bold');
+  pdf.setFontSize(Math.max(7.5, baseFont - 2));
+  const contractAddrLines = pdf.splitTextToSize(
+    (settings.companyAddress || '-').trim(),
+    centerMaxW
+  ) as string[];
+  const addrY = y + 14.6;
+  const phoneY = addrY + contractAddrLines.length * 4.1 + 0.4;
+  const dividerY = Math.max(y + 19, phoneY + 3.2);
+
+  // Optional custom header background image behind letterhead
+  drawHeaderBackgroundImage(pdf, settings, left, y - 1, contentWidth, dividerY - y + 1);
+
   if (hasLogo) {
-    tryAddImage(pdf, settings.companyLogo, left, y, 16, 16);
+    tryAddImage(pdf, settings.companyLogo, left + 2, y + 1, 16, 16);
   }
 
-  const contractHeading = settings.pdfTemplate?.contractTitle || 'SURAT PERJANJIAN SEWA FREEZER';
   pdf.setFont(style.font, 'bold');
   pdf.setFontSize(baseFont + 3);
   pdf.setTextColor(...style.headerBgRgb);
   pdf.text(contractHeading, pageWidth / 2, y + 5, { align: 'center' });
 
+  pdf.setFont(style.font, 'bold');
   pdf.setFontSize(Math.max(8, baseFont - 1));
-  pdf.setFont(style.font, 'normal');
   pdf.setTextColor(...style.mutedRgb);
   pdf.text(
     `${settings.pdfTemplate?.headerTitle || settings.companyName} — Nomor Ref: ${transaction.nomorInvoice}`,
     pageWidth / 2,
-    y + 10.5,
+    y + 10.2,
     { align: 'center' }
   );
+
+  pdf.setFont(style.font, 'bold');
   pdf.setFontSize(Math.max(7.5, baseFont - 2));
-  pdf.text(
-    `${settings.companyAddress || ''} | Telp/WA: ${settings.companyPhone || '-'}`,
-    pageWidth / 2,
-    y + 14.8,
-    { align: 'center' }
-  );
+  pdf.text(contractAddrLines, pageWidth / 2, addrY, { align: 'center' });
+  pdf.text(`Telp/WA: ${(settings.companyPhone || '-').trim()}`, pageWidth / 2, phoneY, {
+    align: 'center',
+  });
 
   pdf.setDrawColor(...style.accentRgb);
   pdf.setLineWidth(0.8);
-  pdf.line(left, y + 18, rightEdge, y + 18);
+  pdf.line(left, dividerY, rightEdge, dividerY);
   pdf.setDrawColor(...style.headerBgRgb);
   pdf.setLineWidth(0.25);
-  pdf.line(left, y + 19.3, rightEdge, y + 19.3);
+  pdf.line(left, dividerY + 1.3, rightEdge, dividerY + 1.3);
 
-  y += 26;
+  y = dividerY + 7.5;
+  pdf.setFont(style.font, 'normal');
   pdf.setTextColor(...style.textRgb);
   pdf.setFontSize(Math.max(8, baseFont - 0.5));
 
@@ -768,20 +1020,41 @@ function buildReturnPdfDoc(params: {
   const sigBreakLimit = pageHeight - bottom - 42;
   let y = top;
 
+  // Return Receipt Header (all bold; Telp/WA strictly below address)
+  const retHeaderSubFont = Math.max(7.5, baseFont - 2);
+  pdf.setFont(style.font, 'bold');
+  pdf.setFontSize(retHeaderSubFont);
+  const retAddrLines = pdf.splitTextToSize(
+    (settings.companyAddress || '-').trim(),
+    contentWidth - 12
+  ) as string[];
+  const retAddrY = y + 19.5;
+  const retPhoneY = retAddrY + retAddrLines.length * 4 + 0.4;
+  const retBannerH = Math.max(28, retPhoneY - y + 4);
+
   pdf.setFillColor(...style.headerBgRgb);
-  pdf.rect(left, y, contentWidth, 22, 'F');
+  pdf.rect(left, y, contentWidth, retBannerH, 'F');
+  drawHeaderBackgroundImage(pdf, settings, left, y, contentWidth, retBannerH);
   pdf.setFillColor(...style.accentRgb);
-  pdf.rect(left, y + 22, contentWidth, 1.5, 'F');
+  pdf.rect(left, y + retBannerH, contentWidth, 1.5, 'F');
 
   pdf.setTextColor(...style.headerTextRgb);
   pdf.setFont(style.font, 'bold');
   pdf.setFontSize(baseFont + 3);
-  pdf.text('BUKTI SERAH TERIMA PENGEMBALIAN FREEZER', left + 6, y + 9);
+  pdf.text('BUKTI SERAH TERIMA PENGEMBALIAN FREEZER', left + 6, y + 8.5);
+  pdf.setFont(style.font, 'bold');
   pdf.setFontSize(Math.max(8, baseFont - 0.5));
-  pdf.setFont(style.font, 'normal');
-  pdf.text(`${settings.pdfTemplate?.headerTitle || settings.companyName} | No. Dokumen: ${ret.nomorDokumen}`, left + 6, y + 16);
+  pdf.text(
+    `${settings.pdfTemplate?.headerTitle || settings.companyName} · No. Dokumen: ${ret.nomorDokumen}`,
+    left + 6,
+    y + 14.5
+  );
+  pdf.setFont(style.font, 'bold');
+  pdf.setFontSize(retHeaderSubFont);
+  pdf.text(retAddrLines, left + 6, retAddrY);
+  pdf.text(`Telp/WA: ${(settings.companyPhone || '-').trim()}`, left + 6, retPhoneY);
 
-  y += 31;
+  y += retBannerH + 7;
   pdf.setTextColor(...style.textRgb);
   pdf.setFontSize(baseFont);
 
@@ -877,7 +1150,10 @@ export function generateReturnPdfPreview(params: {
   };
 }
 
-function getSamplePdfParams(settings: CompanySettings) {
+function getSamplePdfParams(
+  settings: CompanySettings,
+  sampleStatus: SamplePaymentStatus = 'Lunas'
+) {
   const today = new Date().toISOString().slice(0, 10);
   const nextMonth = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 
@@ -914,6 +1190,11 @@ function getSamplePdfParams(settings: CompanySettings) {
     catatan: '',
   };
 
+  const totalTagihan = 475000;
+  const totalDibayar =
+    sampleStatus === 'Lunas' ? totalTagihan : sampleStatus === 'Dibayar Sebagian' ? 200000 : 0;
+  const sisaTagihan = totalTagihan - totalDibayar;
+
   const sampleTx: Transaction = {
     id: 'sample-tx',
     userId: settings.userId || 'sample',
@@ -931,10 +1212,10 @@ function getSamplePdfParams(settings: CompanySettings) {
     ongkir: 25000,
     deposit: 100000,
     diskon: 0,
-    totalTagihan: 475000,
-    totalDibayar: 475000,
-    sisaTagihan: 0,
-    statusPembayaran: 'Lunas',
+    totalTagihan,
+    totalDibayar,
+    sisaTagihan,
+    statusPembayaran: sampleStatus,
     statusPenyewaan: 'Dalam Penyewaan',
     namaPetugas: 'Andi Pratama',
     metodePembayaran: 'Transfer Bank',
@@ -959,7 +1240,7 @@ function getSamplePdfParams(settings: CompanySettings) {
       statusHakMilik: '',
       durasiHari: 30,
       hargaSewa: 350000,
-      dibayarAlokasi: 350000,
+      dibayarAlokasi: totalDibayar,
       catatan: '',
     },
   ];
@@ -975,9 +1256,10 @@ function getSamplePdfParams(settings: CompanySettings) {
 export function generateSamplePdf(
   docType: 'invoice' | 'contract',
   settings: CompanySettings,
-  mode: 'download' | 'bloburl' = 'download'
+  mode: 'download' | 'bloburl' = 'download',
+  sampleStatus: SamplePaymentStatus = 'Lunas'
 ): string | void {
-  const sample = getSamplePdfParams(settings);
+  const sample = getSamplePdfParams(settings, sampleStatus);
   if (docType === 'contract') {
     return generateContractPdf({
       ...sample,
@@ -993,9 +1275,10 @@ export function generateSamplePdf(
 
 export function generateSamplePdfPreview(
   docType: 'invoice' | 'contract',
-  settings: CompanySettings
+  settings: CompanySettings,
+  sampleStatus: SamplePaymentStatus = 'Lunas'
 ): PdfPreviewResult {
-  const sample = getSamplePdfParams(settings);
+  const sample = getSamplePdfParams(settings, sampleStatus);
   if (docType === 'contract') {
     return generateContractPdfPreview(sample);
   }

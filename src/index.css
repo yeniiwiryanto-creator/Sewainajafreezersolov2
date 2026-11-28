@@ -26,6 +26,17 @@
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  /* Enforce uppercase visual styling on all form text inputs and textareas */
+  input:not([type='email']):not([type='url']):not([type='password']):not([type='number']):not([type='date']):not([type='datetime-local']):not([type='time']):not([type='month']):not([type='week']):not([type='color']):not([type='range']):not([type='file']):not([type='checkbox']):not([type='radio']):not([type='hidden']):not([data-preserve-case='true']),
+  textarea:not([data-preserve-case='true']) {
+    text-transform: uppercase;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    text-transform: none;
+  }
 }
 
 .pb-safe {
