@@ -8,6 +8,7 @@ import {
   type CollectionName,
   type CompanySettings,
   type MainTab,
+  type SyncQueueItem,
 } from '../types';
 import {
   clearLocalCollections,
@@ -64,6 +65,8 @@ interface AppContextValue {
   settings: CompanySettings;
   syncStatus: SyncStatus;
   pendingSyncCount: number;
+  pendingSyncItems: SyncQueueItem[];
+  lastSyncedAt: string | null;
   isOnline: boolean;
   activeTab: MainTab;
   setActiveTab: (tab: MainTab) => void;
@@ -103,10 +106,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('synced');
-  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [pendingSyncItems, setPendingSyncItems] = useState<SyncQueueItem[]>([]);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MainTab>('dashboard');
   const [navIntent, setNavIntent] = useState<NavigationIntent | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const pendingSyncCount = pendingSyncItems.length;
 
   const notify = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
     let displayText = text;
@@ -134,9 +139,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const recordSuccessfulSync = useCallback((uid?: string | null) => {
+    const nowIso = new Date().toISOString();
+    setLastSyncedAt(nowIso);
+    if (uid && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(`sewain_last_synced_at_${uid}`, nowIso);
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, []);
+
   const refreshQueueCount = useCallback(async () => {
     const q = await getPendingSyncQueue();
-    setPendingSyncCount(q.length);
+    setPendingSyncItems(q);
+    return q;
   }, []);
 
   // Online/Offline listener + Firestore startup test
@@ -148,11 +166,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const handleOnline = () => {
       setIsOnline(true);
       if (auth.currentUser) {
+        const uid = auth.currentUser.uid;
         setSyncStatus('syncing');
-        flushSyncQueue(auth.currentUser.uid)
-          .then((count) => {
-            refreshQueueCount();
-            setSyncStatus('synced');
+        flushSyncQueue(uid)
+          .then(async (count) => {
+            const remaining = await refreshQueueCount();
+            if (remaining.length === 0) {
+              setSyncStatus('synced');
+              recordSuccessfulSync(uid);
+            } else {
+              setSyncStatus('error');
+            }
             if (count > 0) notify(`${count} perubahan offline tersinkronkan ke cloud.`, 'success');
           })
           .catch(() => setSyncStatus('error'));
@@ -169,7 +193,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [notify, refreshQueueCount]);
+  }, [notify, refreshQueueCount, recordSuccessfulSync]);
 
   // Auth state listener
   useEffect(() => {
@@ -184,11 +208,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!user) {
       setData(EMPTY_DATA);
+      setLastSyncedAt(null);
+      setPendingSyncItems([]);
       return;
     }
 
     let active = true;
     setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+
+    if (typeof window !== 'undefined') {
+      try {
+        const savedTs = window.localStorage.getItem(`sewain_last_synced_at_${user.uid}`);
+        if (savedTs) setLastSyncedAt(savedTs);
+      } catch {
+        // Ignore storage errors
+      }
+    }
 
     loadAllLocalData(user.uid)
       .then((local) => {
@@ -196,10 +231,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch((e) => console.warn('Local IndexedDB load error:', e));
 
-    refreshQueueCount();
+    void refreshQueueCount();
 
     if (navigator.onLine) {
-      flushSyncQueue(user.uid).then(() => refreshQueueCount());
+      flushSyncQueue(user.uid).then(async (flushed) => {
+        if (!active) return;
+        const remaining = await refreshQueueCount();
+        if (flushed > 0 && remaining.length === 0) {
+          recordSuccessfulSync(user.uid);
+        }
+      });
     }
 
     const unsubCloud = subscribeUserCollections(
@@ -207,7 +248,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (colName, records) => {
         if (!active) return;
         setData((prev) => ({ ...prev, [colName]: records }));
-        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+        if (navigator.onLine) {
+          setSyncStatus('synced');
+          recordSuccessfulSync(user.uid);
+        } else {
+          setSyncStatus('offline');
+        }
       },
       (err) => {
         console.error('Firestore listener error:', err);
@@ -219,7 +265,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       active = false;
       unsubCloud();
     };
-  }, [user, refreshQueueCount]);
+  }, [user, refreshQueueCount, recordSuccessfulSync]);
 
   const settings = useMemo<CompanySettings>(() => {
     const uid = user?.uid || 'local';
@@ -295,11 +341,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           idx >= 0 ? [...list.slice(0, idx), saved, ...list.slice(idx + 1)] : [saved, ...list];
         return { ...prev, [col]: nextList };
       });
-      await refreshQueueCount();
-      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+      const remaining = await refreshQueueCount();
+      if (navigator.onLine) {
+        if (remaining.length === 0) {
+          setSyncStatus('synced');
+          recordSuccessfulSync(user.uid);
+        } else {
+          setSyncStatus('synced');
+        }
+      } else {
+        setSyncStatus('offline');
+      }
       return saved;
     },
-    [user, refreshQueueCount]
+    [user, refreshQueueCount, recordSuccessfulSync]
   );
 
   const deleteRecord = useCallback(
@@ -312,14 +367,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev,
           [col]: (prev[col] as unknown as BaseEntity[]).filter((i) => i.id !== id),
         }));
-        await refreshQueueCount();
-        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+        const remaining = await refreshQueueCount();
+        if (navigator.onLine) {
+          setSyncStatus('synced');
+          if (remaining.length === 0) {
+            recordSuccessfulSync(user.uid);
+          }
+        } else {
+          setSyncStatus('offline');
+        }
       } catch (err) {
         setSyncStatus(navigator.onLine ? 'error' : 'offline');
         throw err;
       }
     },
-    [user, refreshQueueCount]
+    [user, refreshQueueCount, recordSuccessfulSync]
   );
 
   const saveSettings = useCallback(
@@ -347,19 +409,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSyncStatus('syncing');
     try {
       const flushed = await flushSyncQueue(user.uid);
-      await refreshQueueCount();
-      setSyncStatus('synced');
-      notify(
-        flushed > 0
-          ? `Sinkronisasi selesai (${flushed} antrean terkirim).`
-          : 'Semua data sudah sinkron dengan Firestore.',
-        'success'
-      );
+      const remaining = await refreshQueueCount();
+      if (remaining.length === 0) {
+        setSyncStatus('synced');
+        recordSuccessfulSync(user.uid);
+        notify(
+          flushed > 0
+            ? `Sinkronisasi selesai (${flushed} antrean terkirim).`
+            : 'Semua data sudah sinkron dengan Firestore.',
+          'success'
+        );
+      } else {
+        setSyncStatus('error');
+        notify(
+          `${remaining.length} tugas masih tertunda karena kendala jaringan. Coba lagi nanti.`,
+          'warning'
+        );
+      }
     } catch {
       setSyncStatus('error');
       notify('Gagal menyinkronkan beberapa item.', 'error');
     }
-  }, [user, refreshQueueCount, notify]);
+  }, [user, refreshQueueCount, recordSuccessfulSync, notify]);
 
   const logAudit = useCallback(
     async (
@@ -457,6 +528,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     settings,
     syncStatus,
     pendingSyncCount,
+    pendingSyncItems,
+    lastSyncedAt,
     isOnline,
     activeTab,
     setActiveTab,

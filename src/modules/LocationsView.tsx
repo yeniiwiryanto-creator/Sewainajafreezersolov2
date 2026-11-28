@@ -222,7 +222,7 @@ export const LocationsView: React.FC = () => {
                 rel="noopener noreferrer"
                 className="min-h-[44px] px-3.5 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 whitespace-nowrap"
               >
-                Google Maps
+                OpenStreetMap
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             )}

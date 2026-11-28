@@ -274,7 +274,7 @@ export const CustomersView: React.FC = () => {
         notify('Koordinat peta diperbarui sesuai alamat KTP.', 'success');
       } else {
         setGeoStatus(res.error || 'Alamat tidak ditemukan. Silakan klik peta secara manual.');
-        notify(res.error || 'Alamat KTP tidak ditemukan di Google Maps.', 'warning');
+        notify(res.error || 'Alamat KTP tidak ditemukan di OpenStreetMap.', 'warning');
       }
     } catch {
       setGeoStatus('Gagal menyelaraskan koordinat.');
@@ -314,7 +314,7 @@ export const CustomersView: React.FC = () => {
         notify('Titik peta lokasi penggunaan freezer berhasil ditemukan.', 'success');
       } else {
         setUsageGeoStatus(res.error || 'Alamat lokasi tidak ditemukan. Silakan cari lewat kolom peta atau klik peta manual.');
-        notify(res.error || 'Alamat lokasi penggunaan tidak ditemukan di Google Maps.', 'warning');
+        notify(res.error || 'Alamat lokasi penggunaan tidak ditemukan di OpenStreetMap.', 'warning');
       }
     } catch {
       setUsageGeoStatus('Gagal mencari koordinat lokasi penggunaan.');
@@ -840,7 +840,7 @@ export const CustomersView: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-[#0A2540] flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-[#0284C7]" />
-                Peta Interaktif Lokasi Pelanggan (Google Maps)
+                Peta Interaktif Lokasi Pelanggan (OpenStreetMap)
               </h3>
               <p className="text-[11px] text-slate-500">
                 Klik marker untuk detail pelanggan, atau tahan &amp; geser marker langsung untuk koreksi koordinat.
@@ -1125,7 +1125,7 @@ export const CustomersView: React.FC = () => {
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-[#0284C7] font-semibold underline"
                         >
-                          Buka Lokasi di Google Maps <ExternalLink className="w-3 h-3" />
+                          Buka Lokasi di OpenStreetMap <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
                     </div>
@@ -1742,7 +1742,7 @@ export const CustomersView: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-bold text-[#0A2540]">
-                        Koordinat &amp; Peta Alamat KTP (Google Maps)
+                        Koordinat &amp; Peta Alamat KTP (OpenStreetMap)
                       </p>
                       <p className="text-[11px] text-slate-500">
                         {geoLoading
@@ -1902,7 +1902,7 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#172B4D] mb-1">
-                      Link Google Maps Lokasi Penggunaan
+                      Link Peta Lokasi Penggunaan (OpenStreetMap)
                     </label>
                     <div className="flex items-center gap-1.5">
                       <input
@@ -1918,7 +1918,7 @@ export const CustomersView: React.FC = () => {
                             googleMapsUrl: e.target.value || editing.googleMapsUrl,
                           })
                         }
-                        placeholder="https://www.google.com/maps?q=..."
+                        placeholder="https://www.openstreetmap.org/?mlat=..."
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
                       {(editing.lokasiPenggunaanMapsUrl ||
@@ -1930,7 +1930,7 @@ export const CustomersView: React.FC = () => {
                           }
                           target="_blank"
                           rel="noopener noreferrer"
-                          title="Buka di Google Maps"
+                          title="Buka di OpenStreetMap"
                           className="min-h-[44px] px-3 rounded-xl border border-[#0284C7] bg-sky-50 text-[#0284C7] inline-flex items-center justify-center hover:bg-sky-100 shrink-0"
                         >
                           <ExternalLink className="w-4 h-4" />
@@ -2062,7 +2062,7 @@ export const CustomersView: React.FC = () => {
                           : source === 'gps'
                             ? 'Titik lokasi penggunaan diambil dari GPS perangkat.'
                             : source === 'search'
-                              ? 'Titik & alamat lokasi penggunaan dipilih dari pencarian Google Maps.'
+                              ? 'Titik & alamat lokasi penggunaan dipilih dari pencarian OpenStreetMap.'
                               : 'Titik lokasi penggunaan dipilih manual di peta.'
                       );
                       setEditing((prev) => {

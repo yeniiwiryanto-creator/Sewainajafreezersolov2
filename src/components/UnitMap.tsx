@@ -20,6 +20,18 @@ interface UnitMapProps {
   height?: number;
 }
 
+function safeInvalidateSize(map: L.Map | null) {
+  if (!map) return;
+  try {
+    const container = map.getContainer();
+    if (!container || !container.isConnected) return;
+    if (!(map as unknown as { _mapPane?: HTMLElement })._mapPane) return;
+    map.invalidateSize({ animate: false });
+  } catch {
+    // Ignore invalidateSize errors on unmounted/detached Leaflet map
+  }
+}
+
 export const UnitMap: React.FC<UnitMapProps> = ({ points, height = 280 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -42,6 +54,7 @@ export const UnitMap: React.FC<UnitMapProps> = ({ points, height = 280 }) => {
     }
 
     const map = mapRef.current;
+    if (!(map as unknown as { _mapPane?: HTMLElement })._mapPane) return;
 
     // Clear existing markers
     map.eachLayer((layer) => {
@@ -50,9 +63,13 @@ export const UnitMap: React.FC<UnitMapProps> = ({ points, height = 280 }) => {
       }
     });
 
-    if (points.length > 0) {
+    const validPoints = points.filter(
+      (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng)
+    );
+
+    if (validPoints.length > 0) {
       const bounds = L.latLngBounds([]);
-      for (const p of points) {
+      for (const p of validPoints) {
         const marker = L.circleMarker([p.lat, p.lng], {
           radius: 9,
           color: '#0A2540',
@@ -85,15 +102,15 @@ export const UnitMap: React.FC<UnitMapProps> = ({ points, height = 280 }) => {
         linkEl.target = '_blank';
         linkEl.rel = 'noopener noreferrer';
         linkEl.className = 'inline-block mt-1 font-semibold text-[#0284C7] underline';
-        linkEl.textContent = 'Buka di Google Maps →';
+        linkEl.textContent = 'Buka di OpenStreetMap →';
         safePopup.appendChild(linkEl);
 
         marker.bindPopup(safePopup);
         bounds.extend([p.lat, p.lng]);
       }
 
-      if (points.length === 1) {
-        map.setView([points[0].lat, points[0].lng], 15);
+      if (validPoints.length === 1) {
+        map.setView([validPoints[0].lat, validPoints[0].lng], 15);
       } else {
         map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 });
       }
@@ -101,13 +118,25 @@ export const UnitMap: React.FC<UnitMapProps> = ({ points, height = 280 }) => {
       map.setView([-7.5666, 110.8167], 12);
     }
 
-    setTimeout(() => map.invalidateSize(), 150);
+    const timer = window.setTimeout(() => {
+      if (mapRef.current === map) {
+        safeInvalidateSize(map);
+      }
+    }, 150);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [points]);
 
   useEffect(() => {
     return () => {
       if (mapRef.current) {
-        mapRef.current.remove();
+        try {
+          mapRef.current.remove();
+        } catch {
+          // Ignore cleanup errors if map already removed
+        }
         mapRef.current = null;
       }
     };

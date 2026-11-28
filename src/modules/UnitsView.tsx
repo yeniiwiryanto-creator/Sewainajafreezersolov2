@@ -382,7 +382,7 @@ export const UnitsView: React.FC = () => {
                         target="_blank"
                         rel="noopener noreferrer"
                         className="min-h-[40px] min-w-[40px] rounded-lg border border-slate-200 text-[#0284C7] hover:bg-sky-50 flex items-center justify-center"
-                        aria-label="Buka Google Maps"
+                        aria-label="Buka OpenStreetMap"
                       >
                         <ExternalLink className="w-4 h-4" />
                       </a>

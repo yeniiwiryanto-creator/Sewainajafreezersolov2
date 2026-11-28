@@ -1,14 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  APIProvider,
-  AdvancedMarker,
-  InfoWindow,
-  Map as GoogleMap,
-  Pin,
-  useMap,
-  useMapsLibrary,
-  type MapMouseEvent,
-} from '@vis.gl/react-google-maps';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
   Crosshair,
   ExternalLink,
@@ -17,94 +9,21 @@ import {
   MapPin,
   Move,
   Navigation,
-  RefreshCw,
   Search,
   X,
 } from 'lucide-react';
 import { buildGoogleMapsUrl } from '../utils/format';
 
 export const SOLO_DEFAULT_CENTER = { lat: -7.5666, lng: 110.8167 };
-const BUILD_TIME_MAPS_API_KEY = ((import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '') as string).trim();
 
-let cachedRuntimeMapsKey: string | null =
-  BUILD_TIME_MAPS_API_KEY.length >= 20 ? BUILD_TIME_MAPS_API_KEY : null;
-let runtimeMapsKeyPromise: Promise<string> | null = null;
+const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 
-async function fetchMapsKeyOnce(): Promise<string> {
-  try {
-    const res = await fetch('/api/maps-config', { cache: 'no-store' });
-    if (!res.ok) return '';
-    const data = (await res.json().catch(() => ({}))) as { apiKey?: string };
-    const key = typeof data.apiKey === 'string' ? data.apiKey.trim() : '';
-    return key.length >= 20 ? key : '';
-  } catch {
-    return '';
-  }
-}
-
-async function fetchRuntimeMapsApiKey(forceRefresh = false): Promise<string> {
-  if (!forceRefresh && cachedRuntimeMapsKey) return cachedRuntimeMapsKey;
-  if (!runtimeMapsKeyPromise || forceRefresh) {
-    runtimeMapsKeyPromise = (async () => {
-      const retryDelaysMs = [0, 500, 1200, 2200];
-      for (let i = 0; i < retryDelaysMs.length; i += 1) {
-        if (retryDelaysMs[i] > 0) {
-          await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[i]));
-        }
-        const key = await fetchMapsKeyOnce();
-        if (key) {
-          cachedRuntimeMapsKey = key;
-          return key;
-        }
-      }
-      return '';
-    })().finally(() => {
-      // Never lock a failed/empty fetch forever; allow subsequent retries
-      if (!cachedRuntimeMapsKey) {
-        runtimeMapsKeyPromise = null;
-      }
-    });
-  }
-  return runtimeMapsKeyPromise;
-}
-
-function useGoogleMapsApiKey(): { apiKey: string; loading: boolean; retry: () => void } {
-  const [apiKey, setApiKey] = useState<string>(cachedRuntimeMapsKey ?? '');
-  const [loading, setLoading] = useState<boolean>(!cachedRuntimeMapsKey);
-  const [attempt, setAttempt] = useState<number>(0);
-
-  useEffect(() => {
-    if (cachedRuntimeMapsKey) {
-      setApiKey(cachedRuntimeMapsKey);
-      setLoading(false);
-      return;
-    }
-    let active = true;
-    setLoading(true);
-    void fetchRuntimeMapsApiKey(attempt > 0).then((resolved) => {
-      if (!active) return;
-      setApiKey(resolved);
-      setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
-
-  const retry = useCallback(() => {
-    cachedRuntimeMapsKey = null;
-    runtimeMapsKeyPromise = null;
-    setAttempt((prev) => prev + 1);
-  }, []);
-
-  return { apiKey, loading, retry };
-}
-
-function dispatchGmpQuotaExceeded() {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-  }
-}
+const SATELLITE_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const SATELLITE_ATTRIBUTION =
+  'Tiles &copy; Esri &middot; &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 
 function isValidCoord(lat?: number | null, lng?: number | null): boolean {
   return (
@@ -115,6 +34,41 @@ function isValidCoord(lat?: number | null, lng?: number | null): boolean {
   );
 }
 
+function safeInvalidateSize(map: L.Map | null) {
+  if (!map) return;
+  try {
+    const container = map.getContainer();
+    if (!container || !container.isConnected) return;
+    if (!(map as unknown as { _mapPane?: HTMLElement })._mapPane) return;
+    map.invalidateSize({ animate: false });
+  } catch {
+    // Ignore invalidateSize errors on detached/unmounting Leaflet instances
+  }
+}
+
+function createPinIcon(variant: 'primary' | 'pending' | 'selected'): L.DivIcon {
+  const fill =
+    variant === 'selected' ? '#0F172A' : variant === 'pending' ? '#F59E0B' : '#0284C7';
+  const stroke =
+    variant === 'selected' ? '#38BDF8' : variant === 'pending' ? '#92400E' : '#0A2540';
+  const size = variant === 'selected' ? 38 : 34;
+
+  return L.divIcon({
+    className: 'sewain-leaflet-pin',
+    html: `
+      <div style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 3px 5px rgba(15,23,42,0.35));cursor:grab;">
+        <svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${fill}" stroke="${stroke}" stroke-width="1.6">
+          <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+          <circle cx="12" cy="9" r="3" fill="#FFFFFF" stroke="none"/>
+        </svg>
+      </div>
+    `,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size - 2],
+    popupAnchor: [0, -(size - 4)],
+  });
+}
+
 export interface GeocodeProxyResult {
   lat: number;
   lng: number;
@@ -122,35 +76,43 @@ export interface GeocodeProxyResult {
   placeId?: string;
 }
 
+interface SuggestItem {
+  placeId: string;
+  mainText: string;
+  secondaryText: string;
+  fullText: string;
+  lat: number;
+  lng: number;
+}
+
 export async function geocodeAddressViaProxy(
   address: string,
   signal?: AbortSignal
 ): Promise<{ found: boolean; result: GeocodeProxyResult | null; error?: string }> {
   const clean = address.trim();
-  if (clean.length < 4) return { found: false, result: null };
+  if (clean.length < 3) return { found: false, result: null };
 
-  const res = await fetch(`/api/geocode?address=${encodeURIComponent(clean)}`, { signal });
-  if (res.status === 429) {
-    dispatchGmpQuotaExceeded();
-    return { found: false, result: null, error: 'Kuota Google Maps Geocoding terlampaui.' };
+  try {
+    const res = await fetch(`/api/geocode?address=${encodeURIComponent(clean)}`, { signal });
+    const payload = (await res.json().catch(() => ({}))) as {
+      found?: boolean;
+      result?: GeocodeProxyResult | null;
+      error?: string;
+    };
+    if (!res.ok) {
+      return {
+        found: false,
+        result: null,
+        error: typeof payload.error === 'string' ? payload.error : 'Gagal mencari koordinat alamat.',
+      };
+    }
+    return { found: Boolean(payload.found && payload.result), result: payload.result || null };
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw err;
+    }
+    return { found: false, result: null, error: 'Gagal menghubungi layanan pencarian alamat OpenStreetMap.' };
   }
-  const payload = (await res.json().catch(() => ({}))) as {
-    found?: boolean;
-    result?: GeocodeProxyResult | null;
-    error?: string | { status?: string; message?: string };
-  };
-  if (
-    typeof payload.error === 'object' &&
-    payload.error?.status === 'RESOURCE_EXHAUSTED'
-  ) {
-    dispatchGmpQuotaExceeded();
-    return { found: false, result: null, error: payload.error.message || 'Kuota Google Maps terlampaui.' };
-  }
-  if (!res.ok) {
-    const msg = typeof payload.error === 'string' ? payload.error : 'Gagal mencari koordinat alamat.';
-    return { found: false, result: null, error: msg };
-  }
-  return { found: Boolean(payload.found && payload.result), result: payload.result || null };
 }
 
 export async function reverseGeocodeViaProxy(
@@ -159,22 +121,45 @@ export async function reverseGeocodeViaProxy(
 ): Promise<string | null> {
   try {
     const res = await fetch(`/api/geocode?latlng=${encodeURIComponent(`${lat},${lng}`)}`);
-    if (res.status === 429) {
-      dispatchGmpQuotaExceeded();
-      return null;
-    }
+    if (!res.ok) return null;
     const payload = (await res.json().catch(() => ({}))) as {
       found?: boolean;
       result?: GeocodeProxyResult | null;
-      error?: string | { status?: string };
     };
-    if (typeof payload.error === 'object' && payload.error?.status === 'RESOURCE_EXHAUSTED') {
-      dispatchGmpQuotaExceeded();
-      return null;
-    }
     return payload.found && payload.result?.formattedAddress ? payload.result.formattedAddress : null;
   } catch {
     return null;
+  }
+}
+
+async function fetchOsmSuggestions(query: string, signal?: AbortSignal): Promise<SuggestItem[]> {
+  const clean = query.trim();
+  if (clean.length < 3) return [];
+  try {
+    const res = await fetch(`/api/geocode?suggest=${encodeURIComponent(clean)}`, { signal });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as {
+      suggestions?: Array<{
+        placeId?: string;
+        mainText?: string;
+        secondaryText?: string;
+        formattedAddress?: string;
+        lat?: number;
+        lng?: number;
+      }>;
+    };
+    return (payload.suggestions || [])
+      .filter((s) => typeof s.lat === 'number' && typeof s.lng === 'number' && s.formattedAddress)
+      .map((s, idx) => ({
+        placeId: s.placeId || `osm-${idx}`,
+        mainText: s.mainText || s.formattedAddress || '',
+        secondaryText: s.secondaryText || '',
+        fullText: s.formattedAddress || s.mainText || '',
+        lat: s.lat as number,
+        lng: s.lng as number,
+      }));
+  } catch {
+    return [];
   }
 }
 
@@ -198,380 +183,365 @@ interface GoogleMapPickerProps {
   onAddressInputChange?: (value: string) => void;
 }
 
-interface InnerMapProps extends GoogleMapPickerProps {
-  center: { lat: number; lng: number };
-  hasPin: boolean;
-}
-
-const MapCameraSync: React.FC<{
-  lat?: number | null;
-  lng?: number | null;
-  skipNextPanRef: React.MutableRefObject<boolean>;
-  recenterSignal: number;
-}> = ({ lat, lng, skipNextPanRef, recenterSignal }) => {
-  const map = useMap();
-  const lastCoordsRef = useRef<string>('');
-  const lastSignalRef = useRef<number>(0);
-
-  useEffect(() => {
-    if (!map || !isValidCoord(lat, lng)) return;
-    const key = `${(lat as number).toFixed(6)},${(lng as number).toFixed(6)}`;
-    const signalTriggered = recenterSignal !== lastSignalRef.current;
-
-    if (!signalTriggered && lastCoordsRef.current === key) return;
-    lastCoordsRef.current = key;
-    lastSignalRef.current = recenterSignal;
-
-    if (!signalTriggered && skipNextPanRef.current) {
-      skipNextPanRef.current = false;
-      return;
-    }
-
-    map.panTo({ lat: lat as number, lng: lng as number });
-    const z = map.getZoom();
-    if (typeof z === 'number' && z < 16) {
-      map.setZoom(17);
-    }
-  }, [map, lat, lng, skipNextPanRef, recenterSignal]);
-
-  return null;
-};
-
-interface PlacePredictionLike {
-  placeId?: string;
-  text?: { text?: string };
-  mainText?: { text?: string };
-  secondaryText?: { text?: string };
-  toPlace: () => {
-    location?: { lat: () => number; lng: () => number } | null;
-    formattedAddress?: string | null;
-    displayName?: string | null;
-    fetchFields: (opts: { fields: string[] }) => Promise<unknown>;
-  };
-}
-
-interface AutocompleteSuggestionLike {
-  placePrediction?: PlacePredictionLike | null;
-}
-
-interface PlacesLibraryLike {
-  AutocompleteSessionToken: new () => unknown;
-  AutocompleteSuggestion: {
-    fetchAutocompleteSuggestions: (req: {
-      input: string;
-      sessionToken?: unknown;
-      includedRegionCodes?: string[];
-      locationBias?: { center: { lat: number; lng: number }; radius: number };
-    }) => Promise<{ suggestions?: AutocompleteSuggestionLike[] }>;
-  };
-}
-
-const PlacesAddressSearch: React.FC<{
-  value: string;
-  placeholder: string;
-  externalSyncSignal?: number;
-  onInputChange: (val: string) => void;
-  onPlacePicked: (res: { lat: number; lng: number; formattedAddress: string }) => void;
-}> = ({ value, placeholder, externalSyncSignal = 0, onInputChange, onPlacePicked }) => {
-  const placesLib = useMapsLibrary('places') as unknown as PlacesLibraryLike | null;
-  const sessionTokenRef = useRef<unknown>(null);
-  const [suggestions, setSuggestions] = useState<AutocompleteSuggestionLike[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [open, setOpen] = useState(false);
-  const skipNextFetchRef = useRef(false);
-  const userTypedRef = useRef(false);
-
-  useEffect(() => {
-    if (externalSyncSignal > 0) {
-      userTypedRef.current = false;
-      skipNextFetchRef.current = true;
-      setOpen(false);
-      setSuggestions([]);
-    }
-  }, [externalSyncSignal]);
-
-  useEffect(() => {
-    if (!placesLib) return;
-    if (!userTypedRef.current) return;
-    if (skipNextFetchRef.current) {
-      skipNextFetchRef.current = false;
-      return;
-    }
-    const trimmed = value.trim();
-    if (trimmed.length < 3) {
-      setSuggestions([]);
-      setOpen(false);
-      return;
-    }
-
-    const timer = window.setTimeout(async () => {
-      try {
-        setLoading(true);
-        const { AutocompleteSessionToken, AutocompleteSuggestion } = placesLib;
-        if (!sessionTokenRef.current) {
-          sessionTokenRef.current = new AutocompleteSessionToken();
-        }
-        const response = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
-          input: trimmed,
-          sessionToken: sessionTokenRef.current,
-          includedRegionCodes: ['id'],
-          locationBias: {
-            center: SOLO_DEFAULT_CENTER,
-            radius: 50000,
-          },
-        });
-        const list = response?.suggestions || [];
-        setSuggestions(list);
-        setOpen(list.length > 0);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (
-          msg.includes('RESOURCE_EXHAUSTED') ||
-          msg.includes('OVER_QUERY_LIMIT') ||
-          msg.includes('Quota') ||
-          msg.includes('429')
-        ) {
-          dispatchGmpQuotaExceeded();
-        }
-        setSuggestions([]);
-      } finally {
-        setLoading(false);
-      }
-    }, 320);
-
-    return () => window.clearTimeout(timer);
-  }, [placesLib, value]);
-
-  const handleSelectSuggestion = useCallback(
-    async (suggestion: AutocompleteSuggestionLike) => {
-      if (!suggestion.placePrediction) return;
-      try {
-        setLoading(true);
-        const place = suggestion.placePrediction.toPlace();
-        await place.fetchFields({
-          fields: ['location', 'formattedAddress', 'displayName'],
-        });
-        const loc = place.location;
-        const formatted =
-          place.formattedAddress ||
-          suggestion.placePrediction.text?.text ||
-          place.displayName ||
-          value;
-
-        skipNextFetchRef.current = true;
-        userTypedRef.current = false;
-        onInputChange(formatted);
-        setOpen(false);
-        setSuggestions([]);
-        sessionTokenRef.current = null;
-
-        if (loc) {
-          onPlacePicked({
-            lat: loc.lat(),
-            lng: loc.lng(),
-            formattedAddress: formatted,
-          });
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (
-          msg.includes('RESOURCE_EXHAUSTED') ||
-          msg.includes('OVER_QUERY_LIMIT') ||
-          msg.includes('Quota') ||
-          msg.includes('429')
-        ) {
-          dispatchGmpQuotaExceeded();
-        }
-      } finally {
-        setLoading(false);
-      }
-    },
-    [onInputChange, onPlacePicked, value]
-  );
-
-  return (
-    <div className="relative">
-      <div className="relative">
-        <Search className="w-4 h-4 text-[#0284C7] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={value}
-          onChange={(e) => {
-            userTypedRef.current = true;
-            onInputChange(e.target.value);
-          }}
-          onFocus={() => {
-            if (suggestions.length > 0) setOpen(true);
-          }}
-          placeholder={placeholder}
-          className="w-full min-h-[44px] pl-9 pr-10 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:border-[#0284C7]"
-        />
-        {loading ? (
-          <Loader2 className="w-4 h-4 text-[#0284C7] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
-        ) : value ? (
-          <button
-            type="button"
-            onClick={() => {
-              userTypedRef.current = false;
-              onInputChange('');
-              setSuggestions([]);
-              setOpen(false);
-            }}
-            aria-label="Hapus pencarian alamat"
-            className="p-1 text-slate-400 hover:text-slate-600 absolute right-2 top-1/2 -translate-y-1/2"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        ) : null}
-      </div>
-
-      {open && suggestions.length > 0 && (
-        <ul className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
-          {suggestions.map((s, idx) => {
-            const mainText = s.placePrediction?.mainText?.text || s.placePrediction?.text?.text || '';
-            const secondaryText = s.placePrediction?.secondaryText?.text || '';
-            return (
-              <li key={s.placePrediction?.placeId || idx}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => handleSelectSuggestion(s)}
-                  className="w-full px-3.5 py-2.5 text-left hover:bg-sky-50 flex items-start gap-2.5 transition-colors"
-                >
-                  <MapPin className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#172B4D] truncate">{mainText}</p>
-                    {secondaryText && (
-                      <p className="text-[11px] text-slate-500 truncate">{secondaryText}</p>
-                    )}
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-};
-
-const InnerInteractiveMap: React.FC<InnerMapProps> = ({
+export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
   lat,
   lng,
   addressText = '',
-  showSearch = false,
-  reverseGeocodeOnMove = false,
-  searchPlaceholder = 'Cari alamat di Google Maps (contoh: Jl. Slamet Riyadi, Solo)...',
+  showSearch = true,
+  reverseGeocodeOnMove = true,
+  searchPlaceholder = 'Cari alamat di OpenStreetMap (contoh: Jl. Slamet Riyadi, Solo)...',
   helperText,
-  heightClass = 'h-[240px] sm:h-[260px]',
-  markerLabel,
-  center,
-  hasPin,
+  heightClass = 'h-[260px] sm:h-[300px]',
+  markerLabel = 'Lokasi',
   onSelectLocation,
   onAddressInputChange,
 }) => {
-  const [gpsBusy, setGpsBusy] = useState(false);
-  const [reverseGeoBusy, setReverseGeoBusy] = useState(false);
-  const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
-  const [isDragging, setIsDragging] = useState(false);
-  const [liveDragPos, setLiveDragPos] = useState<{ lat: number; lng: number } | null>(null);
-  const [recenterSignal, setRecenterSignal] = useState(0);
-  const [externalSyncSignal, setExternalSyncSignal] = useState(0);
+  const hasPin = isValidCoord(lat, lng);
+  const center = useMemo(
+    () => (hasPin ? { lat: lat as number, lng: lng as number } : SOLO_DEFAULT_CENTER),
+    [hasPin, lat, lng]
+  );
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const markerRef = useRef<L.Marker | null>(null);
   const skipNextPanRef = useRef(false);
-  const reverseGeoReqIdRef = useRef(0);
+  const lastCoordsKeyRef = useRef('');
+  const onSelectLocationRef = useRef(onSelectLocation);
+  const reverseGeocodeOnMoveRef = useRef(reverseGeocodeOnMove);
+  const markerLabelRef = useRef(markerLabel);
 
-  const shouldReverseGeocode = showSearch || reverseGeocodeOnMove;
-  const activeMarkerPosition = liveDragPos || center;
+  useEffect(() => {
+    onSelectLocationRef.current = onSelectLocation;
+  }, [onSelectLocation]);
 
-  const commitLocation = useCallback(
+  useEffect(() => {
+    reverseGeocodeOnMoveRef.current = reverseGeocodeOnMove;
+  }, [reverseGeocodeOnMove]);
+
+  useEffect(() => {
+    markerLabelRef.current = markerLabel;
+  }, [markerLabel]);
+
+  const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
+  const [searchValue, setSearchValue] = useState(addressText);
+  const [suggestions, setSuggestions] = useState<SuggestItem[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [resolvingAddress, setResolvingAddress] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [localPin, setLocalPin] = useState<{ lat: number; lng: number } | null>(
+    hasPin ? { lat: lat as number, lng: lng as number } : null
+  );
+
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const skipNextFetchRef = useRef(false);
+  const suggestAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setSearchValue((prev) => (prev === addressText ? prev : addressText));
+  }, [addressText]);
+
+  useEffect(() => {
+    if (isValidCoord(lat, lng)) {
+      setLocalPin({ lat: lat as number, lng: lng as number });
+    } else {
+      setLocalPin(null);
+    }
+  }, [lat, lng]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const handlePinMoved = useCallback(
     async (nextLat: number, nextLng: number, source: 'map-click' | 'marker-drag') => {
       const mapsUrl = buildGoogleMapsUrl(nextLat, nextLng);
-      skipNextPanRef.current = source === 'marker-drag';
-      onSelectLocation({
+      skipNextPanRef.current = true;
+      setLocalPin({ lat: nextLat, lng: nextLng });
+
+      onSelectLocationRef.current({
         lat: nextLat,
         lng: nextLng,
         googleMapsUrl: mapsUrl,
         source,
       });
 
-      if (shouldReverseGeocode) {
-        const reqId = ++reverseGeoReqIdRef.current;
-        setReverseGeoBusy(true);
+      if (reverseGeocodeOnMoveRef.current) {
+        setResolvingAddress(true);
+        setStatusMessage('Memperbarui alamat dari titik peta OpenStreetMap...');
         try {
           const rev = await reverseGeocodeViaProxy(nextLat, nextLng);
-          if (reqId !== reverseGeoReqIdRef.current) return;
           if (rev) {
-            skipNextPanRef.current = true;
-            setExternalSyncSignal((n) => n + 1);
-            onSelectLocation({
+            skipNextFetchRef.current = true;
+            setSearchValue(rev);
+            onSelectLocationRef.current({
               lat: nextLat,
               lng: nextLng,
               googleMapsUrl: mapsUrl,
               formattedAddress: rev,
               source,
             });
+            setStatusMessage('Alamat otomatis diperbarui sesuai posisi pin.');
+          } else {
+            setStatusMessage('Koordinat diperbarui. Alamat detail bisa disempurnakan manual.');
           }
         } finally {
-          if (reqId === reverseGeoReqIdRef.current) {
-            setReverseGeoBusy(false);
-          }
+          setResolvingAddress(false);
         }
+      } else {
+        setStatusMessage('Koordinat pin diperbarui.');
       }
-    },
-    [onSelectLocation, shouldReverseGeocode]
-  );
-
-  const handleMapClick = useCallback(
-    (ev: MapMouseEvent) => {
-      const ll = ev.detail?.latLng;
-      if (!ll) return;
-      const nextLat = Number(ll.lat.toFixed(6));
-      const nextLng = Number(ll.lng.toFixed(6));
-      setLiveDragPos(null);
-      void commitLocation(nextLat, nextLng, 'map-click');
-    },
-    [commitLocation]
-  );
-
-  const handleMarkerDrag = useCallback(
-    (ev: { latLng?: { lat: () => number; lng: () => number } | null }) => {
-      const pos = ev.latLng;
-      if (!pos) return;
-      setIsDragging(true);
-      setLiveDragPos({
-        lat: Number(pos.lat().toFixed(6)),
-        lng: Number(pos.lng().toFixed(6)),
-      });
     },
     []
   );
 
-  const handleMarkerDragEnd = useCallback(
-    (ev: { latLng?: { lat: () => number; lng: () => number } | null }) => {
-      const pos = ev.latLng;
-      setIsDragging(false);
-      setLiveDragPos(null);
-      if (!pos) return;
-      const nextLat = Number(pos.lat().toFixed(6));
-      const nextLng = Number(pos.lng().toFixed(6));
-      void commitLocation(nextLat, nextLng, 'marker-drag');
-    },
-    [commitLocation]
-  );
+  // Initialize Leaflet map once
+  useEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) return;
 
-  const handleGpsButton = () => {
-    if (!navigator.geolocation) return;
-    setGpsBusy(true);
+    const map = L.map(mapContainerRef.current, {
+      center: [center.lat, center.lng],
+      zoom: hasPin ? 17 : 13,
+      zoomControl: true,
+    });
+
+    const initialLayer = L.tileLayer(OSM_TILE_URL, {
+      attribution: OSM_ATTRIBUTION,
+      maxZoom: 19,
+    }).addTo(map);
+    tileLayerRef.current = initialLayer;
+
+    const marker = L.marker([center.lat, center.lng], {
+      draggable: true,
+      icon: createPinIcon(hasPin ? 'primary' : 'pending'),
+      title: markerLabelRef.current,
+    }).addTo(map);
+
+    marker.on('dragend', () => {
+      const pos = marker.getLatLng();
+      void handlePinMoved(pos.lat, pos.lng, 'marker-drag');
+    });
+
+    map.on('click', (evt: L.LeafletMouseEvent) => {
+      const { lat: nextLat, lng: nextLng } = evt.latlng;
+      marker.setLatLng([nextLat, nextLng]);
+      marker.setIcon(createPinIcon('primary'));
+      void handlePinMoved(nextLat, nextLng, 'map-click');
+    });
+
+    mapRef.current = map;
+    markerRef.current = marker;
+
+    let disposed = false;
+    // Ensure crisp rendering inside modals / dynamic containers
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (!disposed && mapRef.current === map) {
+              safeInvalidateSize(map);
+            }
+          })
+        : null;
+    if (resizeObserver && mapContainerRef.current) {
+      resizeObserver.observe(mapContainerRef.current);
+    }
+    const t1 = window.setTimeout(() => {
+      if (!disposed && mapRef.current === map) safeInvalidateSize(map);
+    }, 120);
+    const t2 = window.setTimeout(() => {
+      if (!disposed && mapRef.current === map) safeInvalidateSize(map);
+    }, 400);
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      resizeObserver?.disconnect();
+      try {
+        map.remove();
+      } catch {
+        // Ignore cleanup errors
+      }
+      mapRef.current = null;
+      tileLayerRef.current = null;
+      markerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Switch between OpenStreetMap standard and Satellite tiles
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+    const nextLayer = L.tileLayer(
+      mapType === 'hybrid' ? SATELLITE_TILE_URL : OSM_TILE_URL,
+      {
+        attribution: mapType === 'hybrid' ? SATELLITE_ATTRIBUTION : OSM_ATTRIBUTION,
+        maxZoom: 19,
+      }
+    ).addTo(map);
+    tileLayerRef.current = nextLayer;
+  }, [mapType]);
+
+  // Sync external lat/lng updates to Leaflet marker & camera
+  useEffect(() => {
+    const map = mapRef.current;
+    const marker = markerRef.current;
+    if (!map || !marker) return;
+
+    const effLat = localPin?.lat ?? center.lat;
+    const effLng = localPin?.lng ?? center.lng;
+    const confirmed = hasPin || localPin !== null;
+
+    marker.setLatLng([effLat, effLng]);
+    marker.setIcon(createPinIcon(confirmed ? 'primary' : 'pending'));
+
+    if (!confirmed) return;
+    const key = `${effLat.toFixed(6)},${effLng.toFixed(6)}`;
+    if (lastCoordsKeyRef.current === key) return;
+    lastCoordsKeyRef.current = key;
+
+    if (skipNextPanRef.current) {
+      skipNextPanRef.current = false;
+      return;
+    }
+
+    const currentZoom = map.getZoom();
+    map.setView([effLat, effLng], currentZoom < 16 ? 17 : currentZoom, { animate: true });
+  }, [center.lat, center.lng, hasPin, localPin]);
+
+  // Debounced OpenStreetMap autocomplete suggestions
+  useEffect(() => {
+    if (!showSearch) return;
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
+      return;
+    }
+    const q = searchValue.trim();
+    if (q.length < 3) {
+      setSuggestions([]);
+      setSearching(false);
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      suggestAbortRef.current?.abort();
+      const controller = new AbortController();
+      suggestAbortRef.current = controller;
+      setSearching(true);
+      try {
+        const list = await fetchOsmSuggestions(q, controller.signal);
+        setSuggestions(list);
+      } finally {
+        setSearching(false);
+      }
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [searchValue, showSearch]);
+
+  const handleSelectSuggestion = (item: SuggestItem) => {
+    skipNextFetchRef.current = true;
+    setDropdownOpen(false);
+    setSuggestions([]);
+    setSearchValue(item.fullText);
+    setLocalPin({ lat: item.lat, lng: item.lng });
+    setStatusMessage('Lokasi dipilih dari OpenStreetMap.');
+
+    if (mapRef.current && markerRef.current) {
+      markerRef.current.setLatLng([item.lat, item.lng]);
+      markerRef.current.setIcon(createPinIcon('primary'));
+      mapRef.current.setView([item.lat, item.lng], 17, { animate: true });
+    }
+
+    onSelectLocation({
+      lat: item.lat,
+      lng: item.lng,
+      googleMapsUrl: buildGoogleMapsUrl(item.lat, item.lng),
+      formattedAddress: item.fullText,
+      source: 'search',
+    });
+  };
+
+  const handleManualGeocodeSearch = async () => {
+    const q = searchValue.trim();
+    if (q.length < 3) return;
+    setSearching(true);
+    setDropdownOpen(false);
+    setStatusMessage('');
+    try {
+      const res = await geocodeAddressViaProxy(q);
+      if (res.found && res.result) {
+        const { lat: nextLat, lng: nextLng, formattedAddress } = res.result;
+        skipNextFetchRef.current = true;
+        const resolved = formattedAddress || q;
+        setSearchValue(resolved);
+        setLocalPin({ lat: nextLat, lng: nextLng });
+        if (mapRef.current && markerRef.current) {
+          markerRef.current.setLatLng([nextLat, nextLng]);
+          markerRef.current.setIcon(createPinIcon('primary'));
+          mapRef.current.setView([nextLat, nextLng], 17, { animate: true });
+        }
+        onSelectLocation({
+          lat: nextLat,
+          lng: nextLng,
+          googleMapsUrl: buildGoogleMapsUrl(nextLat, nextLng),
+          formattedAddress: resolved,
+          source: 'search',
+        });
+        setStatusMessage('Alamat ditemukan pada peta OpenStreetMap.');
+      } else {
+        setStatusMessage(
+          res.error || 'Alamat tidak ditemukan di OpenStreetMap. Coba geser pin secara manual.'
+        );
+      }
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleLocateMyGps = () => {
+    if (!navigator.geolocation) {
+      setStatusMessage('Browser tidak mendukung GPS perangkat.');
+      return;
+    }
+    setLocatingGps(true);
+    setStatusMessage('Mengambil posisi GPS perangkat...');
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const nextLat = Number(pos.coords.latitude.toFixed(6));
-        const nextLng = Number(pos.coords.longitude.toFixed(6));
+        const nextLat = pos.coords.latitude;
+        const nextLng = pos.coords.longitude;
         const mapsUrl = buildGoogleMapsUrl(nextLat, nextLng);
-        let formattedAddress: string | undefined;
-        if (shouldReverseGeocode) {
-          formattedAddress = (await reverseGeocodeViaProxy(nextLat, nextLng)) || undefined;
+        setLocalPin({ lat: nextLat, lng: nextLng });
+
+        if (mapRef.current && markerRef.current) {
+          markerRef.current.setLatLng([nextLat, nextLng]);
+          markerRef.current.setIcon(createPinIcon('primary'));
+          mapRef.current.setView([nextLat, nextLng], 17, { animate: true });
         }
-        skipNextPanRef.current = false;
+
+        let formattedAddress: string | undefined;
+        if (reverseGeocodeOnMove) {
+          formattedAddress = (await reverseGeocodeViaProxy(nextLat, nextLng)) || undefined;
+          if (formattedAddress) {
+            skipNextFetchRef.current = true;
+            setSearchValue(formattedAddress);
+          }
+        }
         onSelectLocation({
           lat: nextLat,
           lng: nextLng,
@@ -579,177 +549,190 @@ const InnerInteractiveMap: React.FC<InnerMapProps> = ({
           formattedAddress,
           source: 'gps',
         });
-        setRecenterSignal((n) => n + 1);
-        setGpsBusy(false);
+        setStatusMessage(`GPS akurat (±${Math.round(pos.coords.accuracy)} m).`);
+        setLocatingGps(false);
       },
-      () => setGpsBusy(false),
-      { enableHighAccuracy: true, timeout: 12000 }
+      (err) => {
+        setStatusMessage(`Gagal mengakses GPS: ${err.message}`);
+        setLocatingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   };
 
-  const displayedLat = liveDragPos ? liveDragPos.lat : hasPin ? (lat as number) : null;
-  const displayedLng = liveDragPos ? liveDragPos.lng : hasPin ? (lng as number) : null;
-  const mapsLink = isValidCoord(displayedLat, displayedLng)
+  const handleFocusPin = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const effLat = localPin?.lat ?? (hasPin ? (lat as number) : SOLO_DEFAULT_CENTER.lat);
+    const effLng = localPin?.lng ?? (hasPin ? (lng as number) : SOLO_DEFAULT_CENTER.lng);
+    map.setView([effLat, effLng], 17, { animate: true });
+    safeInvalidateSize(map);
+  };
+
+  const displayedLat = localPin?.lat ?? (hasPin ? (lat as number) : null);
+  const displayedLng = localPin?.lng ?? (hasPin ? (lng as number) : null);
+  const mapsUrl = isValidCoord(displayedLat, displayedLng)
     ? buildGoogleMapsUrl(displayedLat, displayedLng)
     : '';
 
   return (
     <div className="space-y-2.5">
-      {showSearch && onAddressInputChange && (
-        <PlacesAddressSearch
-          value={addressText}
-          placeholder={searchPlaceholder}
-          externalSyncSignal={externalSyncSignal}
-          onInputChange={onAddressInputChange}
-          onPlacePicked={({ lat: pLat, lng: pLng, formattedAddress }) => {
-            skipNextPanRef.current = false;
-            onSelectLocation({
-              lat: Number(pLat.toFixed(6)),
-              lng: Number(pLng.toFixed(6)),
-              googleMapsUrl: buildGoogleMapsUrl(pLat, pLng),
-              formattedAddress,
-              source: 'search',
-            });
-            setRecenterSignal((n) => n + 1);
-          }}
-        />
-      )}
-
-      {/* Explicit sized container prevents 0x0 map collapse (CF2) */}
-      <div className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-300 bg-slate-100`}>
-        <GoogleMap
-          mapId="DEMO_MAP_ID"
-          mapTypeId={mapType}
-          defaultCenter={center}
-          defaultZoom={hasPin ? 16 : 13}
-          gestureHandling="greedy"
-          streetViewControl={false}
-          mapTypeControl={false}
-          fullscreenControl={false}
-          onClick={handleMapClick}
-          internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-          style={{ width: '100%', height: '100%' }}
-        >
-          <MapCameraSync
-            lat={lat}
-            lng={lng}
-            skipNextPanRef={skipNextPanRef}
-            recenterSignal={recenterSignal}
-          />
-          <AdvancedMarker
-            position={activeMarkerPosition}
-            draggable
-            onDrag={handleMarkerDrag}
-            onDragEnd={handleMarkerDragEnd}
-            title={markerLabel || 'Tahan dan geser pin ini untuk menentukan koordinat akurat'}
-          >
-            <Pin
-              background={isDragging ? '#0EA5E9' : hasPin ? '#0284C7' : '#F59E0B'}
-              borderColor="#0A2540"
-              glyphColor="#FFFFFF"
-              scale={isDragging ? 1.2 : 1.05}
-            />
-          </AdvancedMarker>
-        </GoogleMap>
-
-        {/* Top-left Map Layer Toggle & Drag Status */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
-          <div className="pointer-events-auto inline-flex rounded-lg bg-white/95 border border-slate-200 shadow-sm overflow-hidden">
+      {showSearch && (
+        <div ref={wrapperRef} className="relative">
+          <div className="relative flex items-center gap-1.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchValue}
+                onFocus={() => setDropdownOpen(true)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchValue(val);
+                  setDropdownOpen(true);
+                  onAddressInputChange?.(val);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleManualGeocodeSearch();
+                  }
+                }}
+                placeholder={searchPlaceholder}
+                className="w-full min-h-[42px] pl-9 pr-9 rounded-lg border border-slate-300 bg-white text-sm text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+              />
+              {searching ? (
+                <Loader2 className="w-4 h-4 text-[#0284C7] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+              ) : searchValue ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchValue('');
+                    setSuggestions([]);
+                    onAddressInputChange?.('');
+                  }}
+                  className="p-1 text-slate-400 hover:text-slate-600 absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                  aria-label="Hapus pencarian alamat"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              ) : null}
+            </div>
             <button
               type="button"
-              onClick={() => setMapType('roadmap')}
-              className={`min-h-[34px] px-2.5 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
-                mapType === 'roadmap'
-                  ? 'bg-[#0A2540] text-white'
-                  : 'text-slate-600 hover:bg-slate-50'
-              }`}
+              onClick={() => void handleManualGeocodeSearch()}
+              disabled={searching || searchValue.trim().length < 3}
+              className="min-h-[42px] px-3 rounded-lg bg-[#0A2540] text-white text-xs font-semibold hover:bg-[#13385f] disabled:opacity-50 shrink-0 cursor-pointer"
             >
-              Peta
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapType('hybrid')}
-              className={`min-h-[34px] px-2.5 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
-                mapType === 'hybrid'
-                  ? 'bg-[#0A2540] text-white'
-                  : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <Layers className="w-3 h-3" />
-              Satelit
+              Cari
             </button>
           </div>
 
-          <div
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shadow-sm inline-flex items-center gap-1.5 ${
-              isDragging || reverseGeoBusy
-                ? 'bg-[#0284C7] text-white'
-                : hasPin
-                  ? 'bg-white/95 text-[#0A2540] border border-slate-200'
-                  : 'bg-amber-50/95 text-amber-800 border border-amber-300'
-            }`}
-          >
-            {reverseGeoBusy ? (
-              <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
-            ) : (
-              <Move className="w-3 h-3 shrink-0" />
-            )}
-            {isDragging
-              ? 'Geser ke titik tepat...'
-              : reverseGeoBusy
-                ? 'Memperbarui alamat...'
-                : hasPin
-                  ? 'Pin bisa digeser'
-                  : 'Geser pin / klik peta'}
-          </div>
-        </div>
-
-        {/* Bottom Map Actions */}
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
-          <div className="flex items-center gap-1.5 pointer-events-auto">
-            <button
-              type="button"
-              onClick={handleGpsButton}
-              disabled={gpsBusy}
-              className="min-h-[36px] px-3 rounded-lg bg-[#0A2540]/90 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shadow hover:bg-[#0284C7]"
-            >
-              {gpsBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Crosshair className="w-3.5 h-3.5" />}
-              GPS Saya
-            </button>
-
-            {hasPin && (
-              <button
-                type="button"
-                onClick={() => setRecenterSignal((n) => n + 1)}
-                title="Pusatkan peta ke pin"
-                className="min-h-[36px] px-2.5 rounded-lg bg-white/95 border border-slate-200 text-[#0A2540] text-[11px] font-semibold inline-flex items-center gap-1 shadow hover:bg-slate-50"
-              >
-                <Navigation className="w-3 h-3 text-[#0284C7]" />
-                Fokus Pin
-              </button>
-            )}
-          </div>
-
-          {mapsLink && (
-            <a
-              href={mapsLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="pointer-events-auto min-h-[36px] px-3 rounded-lg bg-white/95 border border-slate-200 text-[#0284C7] text-[11px] font-semibold inline-flex items-center gap-1 shadow hover:bg-sky-50"
-            >
-              Buka Maps
-              <ExternalLink className="w-3 h-3" />
-            </a>
+          {dropdownOpen && suggestions.length > 0 && (
+            <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-[1100] max-h-60 overflow-y-auto divide-y divide-slate-100">
+              {suggestions.map((item) => (
+                <button
+                  key={item.placeId}
+                  type="button"
+                  onClick={() => handleSelectSuggestion(item)}
+                  className="w-full text-left px-3 py-2.5 hover:bg-sky-50 flex items-start gap-2.5 transition-colors cursor-pointer"
+                >
+                  <MapPin className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#172B4D] truncate">
+                      {item.mainText}
+                    </div>
+                    {item.secondaryText && (
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {item.secondaryText}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
           )}
         </div>
+      )}
+
+      {/* Map Canvas Container */}
+      <div
+        className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-300 bg-slate-100 shadow-inner`}
+      >
+        <div ref={mapContainerRef} className="w-full h-full z-0" />
+
+        {/* Top-right Map Type Toggle */}
+        <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMapType((prev) => (prev === 'roadmap' ? 'hybrid' : 'roadmap'))}
+            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-sm text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+            title="Ganti tampilan peta"
+          >
+            <Layers className="w-3.5 h-3.5 text-[#0284C7]" />
+            {mapType === 'roadmap' ? 'Satelit' : 'Peta OSM'}
+          </button>
+        </div>
+
+        {/* Bottom-left Action Controls */}
+        <div className="absolute bottom-7 left-2.5 z-[400] flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleLocateMyGps}
+            disabled={locatingGps}
+            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0A2540]/95 text-white shadow-sm text-[11px] font-semibold hover:bg-[#13385f] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+          >
+            {locatingGps ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Crosshair className="w-3.5 h-3.5" />
+            )}
+            GPS Saya
+          </button>
+
+          {isValidCoord(displayedLat, displayedLng) && (
+            <button
+              type="button"
+              onClick={handleFocusPin}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-sm text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"
+              title="Pusatkan peta ke pin"
+            >
+              <Navigation className="w-3.5 h-3.5 text-[#0284C7]" />
+              Fokus Pin
+            </button>
+          )}
+        </div>
+
+        {/* Bottom-right Open in OpenStreetMap */}
+        {mapsUrl && (
+          <a
+            href={mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="absolute bottom-7 right-2.5 z-[400] min-h-[34px] px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-sm text-[11px] font-semibold text-[#0284C7] hover:bg-sky-50 inline-flex items-center gap-1"
+          >
+            Buka Peta
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-        <span>
-          {helperText || 'Tahan & geser marker di peta atau klik lokasi tujuan untuk memilih koordinat secara akurat.'}
-        </span>
+      {/* Footer helper & live coordinates */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {resolvingAddress ? (
+            <Loader2 className="w-3.5 h-3.5 text-[#0284C7] animate-spin shrink-0" />
+          ) : (
+            <Move className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+          )}
+          <span className="truncate">
+            {statusMessage ||
+              helperText ||
+              'Klik peta atau geser pin untuk menyesuaikan titik lokasi (OpenStreetMap).'}
+          </span>
+        </div>
         {isValidCoord(displayedLat, displayedLng) ? (
-          <span className="font-mono text-[#0A2540] font-semibold">
+          <span className="font-mono tabular-nums text-[#0A2540] font-semibold">
             {(displayedLat as number).toFixed(6)}, {(displayedLng as number).toFixed(6)}
           </span>
         ) : (
@@ -759,58 +742,6 @@ const InnerInteractiveMap: React.FC<InnerMapProps> = ({
         )}
       </div>
     </div>
-  );
-};
-
-export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = (props) => {
-  const { apiKey, loading, retry } = useGoogleMapsApiKey();
-  const hasPin = isValidCoord(props.lat, props.lng);
-  const center = hasPin
-    ? { lat: props.lat as number, lng: props.lng as number }
-    : SOLO_DEFAULT_CENTER;
-
-  if (loading) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 flex items-center gap-2">
-        <Loader2 className="w-4 h-4 text-[#0284C7] animate-spin shrink-0" />
-        <span>Memuat konfigurasi Google Maps dari server...</span>
-      </div>
-    );
-  }
-
-  if (!apiKey) {
-    return (
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold">
-            Google Maps API Key belum dikonfigurasi di server (GOOGLE_MAPS_API_KEY).
-          </p>
-          <button
-            type="button"
-            onClick={retry}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-700 text-white font-semibold hover:bg-amber-800 transition-colors cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Muat Ulang Peta
-          </button>
-        </div>
-        {props.showSearch && props.onAddressInputChange && (
-          <input
-            type="text"
-            value={props.addressText || ''}
-            onChange={(e) => props.onAddressInputChange?.(e.target.value)}
-            placeholder={props.searchPlaceholder || 'Masukkan alamat lokasi...'}
-            className="w-full min-h-[42px] px-3 rounded-lg border border-amber-300 bg-white text-sm text-[#172B4D]"
-          />
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <APIProvider apiKey={apiKey} language="id" region="ID" libraries={['places', 'marker']}>
-      <InnerInteractiveMap {...props} center={center} hasPin={hasPin} />
-    </APIProvider>
   );
 };
 
@@ -833,38 +764,6 @@ interface GoogleLocationsOverviewMapProps {
   actionLabel?: string;
 }
 
-const OverviewBoundsFitter: React.FC<{ points: OverviewMapPoint[] }> = ({ points }) => {
-  const map = useMap();
-  const prevKeyRef = useRef<string>('');
-
-  useEffect(() => {
-    if (!map || points.length === 0) return;
-    const key = points.map((p) => p.id).sort().join('|');
-    if (prevKeyRef.current === key) return;
-    prevKeyRef.current = key;
-
-    if (points.length === 1) {
-      map.panTo({ lat: points[0].lat, lng: points[0].lng });
-      map.setZoom(15);
-      return;
-    }
-
-    let north = -90;
-    let south = 90;
-    let east = -180;
-    let west = 180;
-    points.forEach((p) => {
-      if (p.lat > north) north = p.lat;
-      if (p.lat < south) south = p.lat;
-      if (p.lng > east) east = p.lng;
-      if (p.lng < west) west = p.lng;
-    });
-    map.fitBounds({ north, south, east, west }, 40);
-  }, [map, points]);
-
-  return null;
-};
-
 export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProps> = ({
   points,
   heightClass = 'h-[280px] sm:h-[320px]',
@@ -873,7 +772,17 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
   onSelectPoint,
   actionLabel = 'Buka Detail',
 }) => {
-  const { apiKey, loading, retry } = useGoogleMapsApiKey();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const prevPointsKeyRef = useRef<string>('');
+  const onMarkerDragEndRef = useRef(onMarkerDragEnd);
+
+  useEffect(() => {
+    onMarkerDragEndRef.current = onMarkerDragEnd;
+  }, [onMarkerDragEnd]);
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
 
@@ -882,169 +791,211 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
     [points, selectedId]
   );
 
-  const defaultCenter = useMemo(() => {
-    if (points.length === 0) return SOLO_DEFAULT_CENTER;
-    return { lat: points[0].lat, lng: points[0].lng };
-  }, [points]);
+  // Initialize Leaflet overview map once
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
 
-  if (loading) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 flex items-center gap-2">
-        <Loader2 className="w-4 h-4 text-[#0284C7] animate-spin shrink-0" />
-        <span>Memuat konfigurasi Google Maps dari server...</span>
-      </div>
-    );
-  }
+    const map = L.map(containerRef.current, {
+      center: [SOLO_DEFAULT_CENTER.lat, SOLO_DEFAULT_CENTER.lng],
+      zoom: 12,
+      zoomControl: true,
+    });
 
-  if (!apiKey) {
-    return (
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold">
-          Google Maps API Key belum dikonfigurasi di server (GOOGLE_MAPS_API_KEY).
-        </span>
-        <button
-          type="button"
-          onClick={retry}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-700 text-white font-semibold hover:bg-amber-800 transition-colors cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Muat Ulang Peta
-        </button>
-      </div>
-    );
-  }
+    const layer = L.tileLayer(OSM_TILE_URL, {
+      attribution: OSM_ATTRIBUTION,
+      maxZoom: 19,
+    }).addTo(map);
+    tileLayerRef.current = layer;
+
+    const group = L.layerGroup().addTo(map);
+    markersLayerRef.current = group;
+
+    map.on('click', () => setSelectedId(null));
+    mapRef.current = map;
+
+    let disposed = false;
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (!disposed && mapRef.current === map) {
+              safeInvalidateSize(map);
+            }
+          })
+        : null;
+    if (resizeObserver && containerRef.current) {
+      resizeObserver.observe(containerRef.current);
+    }
+    const t = window.setTimeout(() => {
+      if (!disposed && mapRef.current === map) safeInvalidateSize(map);
+    }, 150);
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(t);
+      resizeObserver?.disconnect();
+      try {
+        map.remove();
+      } catch {
+        // Ignore cleanup errors
+      }
+      mapRef.current = null;
+      tileLayerRef.current = null;
+      markersLayerRef.current = null;
+    };
+  }, []);
+
+  // Switch map tile layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+    tileLayerRef.current = L.tileLayer(
+      mapType === 'hybrid' ? SATELLITE_TILE_URL : OSM_TILE_URL,
+      {
+        attribution: mapType === 'hybrid' ? SATELLITE_ATTRIBUTION : OSM_ATTRIBUTION,
+        maxZoom: 19,
+      }
+    ).addTo(map);
+  }, [mapType]);
+
+  // Render markers & fit bounds
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = markersLayerRef.current;
+    if (!map || !group) return;
+
+    group.clearLayers();
+
+    for (const pt of points) {
+      const isSelected = pt.id === selectedId;
+      const marker = L.marker([pt.lat, pt.lng], {
+        draggable: Boolean(onMarkerDragEndRef.current),
+        icon: createPinIcon(isSelected ? 'selected' : 'primary'),
+        title: pt.title,
+      });
+
+      marker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        setSelectedId(pt.id);
+      });
+
+      if (onMarkerDragEndRef.current) {
+        marker.on('dragend', () => {
+          const pos = marker.getLatLng();
+          onMarkerDragEndRef.current?.(
+            pt.id,
+            pos.lat,
+            pos.lng,
+            buildGoogleMapsUrl(pos.lat, pos.lng)
+          );
+        });
+      }
+
+      marker.addTo(group);
+    }
+
+    const key = points
+      .map((p) => p.id)
+      .sort()
+      .join('|');
+    if (prevPointsKeyRef.current !== key) {
+      prevPointsKeyRef.current = key;
+      if (points.length === 1) {
+        map.setView([points[0].lat, points[0].lng], 15);
+      } else if (points.length > 1) {
+        const bounds = L.latLngBounds(points.map((p) => [p.lat, p.lng] as [number, number]));
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+      } else {
+        map.setView([SOLO_DEFAULT_CENTER.lat, SOLO_DEFAULT_CENTER.lng], 12);
+      }
+    }
+  }, [points, selectedId]);
 
   return (
     <div className="space-y-2.5">
-      <APIProvider apiKey={apiKey} language="id" region="ID" libraries={['marker']}>
-        <div className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-300 bg-slate-100`}>
-          <GoogleMap
-            mapId="DEMO_MAP_ID"
-            mapTypeId={mapType}
-            defaultCenter={defaultCenter}
-            defaultZoom={points.length > 0 ? 13 : 12}
-            gestureHandling="greedy"
-            streetViewControl={false}
-            mapTypeControl={false}
-            fullscreenControl={false}
-            onClick={() => setSelectedId(null)}
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            style={{ width: '100%', height: '100%' }}
+      <div
+        className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-300 bg-slate-100`}
+      >
+        <div ref={containerRef} className="w-full h-full z-0" />
+
+        {/* Map Type Switch */}
+        <div className="absolute top-2.5 right-2.5 z-[400]">
+          <button
+            type="button"
+            onClick={() => setMapType((prev) => (prev === 'roadmap' ? 'hybrid' : 'roadmap'))}
+            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-sm text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <OverviewBoundsFitter points={points} />
-            {points.map((pt) => {
-              const isSelected = pt.id === selectedId;
-              return (
-                <AdvancedMarker
-                  key={pt.id}
-                  position={{ lat: pt.lat, lng: pt.lng }}
-                  draggable={Boolean(onMarkerDragEnd)}
-                  onClick={() => setSelectedId(pt.id)}
-                  onDragEnd={(ev: { latLng?: { lat: () => number; lng: () => number } | null }) => {
-                    if (!onMarkerDragEnd || !ev.latLng) return;
-                    const nextLat = Number(ev.latLng.lat().toFixed(6));
-                    const nextLng = Number(ev.latLng.lng().toFixed(6));
-                    onMarkerDragEnd(pt.id, nextLat, nextLng, buildGoogleMapsUrl(nextLat, nextLng));
-                  }}
-                  title={
-                    onMarkerDragEnd
-                      ? `${pt.title} — klik untuk detail atau geser pin untuk koreksi lokasi`
-                      : pt.title
-                  }
-                >
-                  <Pin
-                    background={isSelected ? '#10B981' : '#0284C7'}
-                    borderColor="#0A2540"
-                    glyphColor="#FFFFFF"
-                    scale={isSelected ? 1.2 : 1}
-                  />
-                </AdvancedMarker>
-              );
-            })}
+            <Layers className="w-3.5 h-3.5 text-[#0284C7]" />
+            {mapType === 'roadmap' ? 'Satelit' : 'Peta OSM'}
+          </button>
+        </div>
 
-            {selectedPoint && (
-              <InfoWindow
-                position={{ lat: selectedPoint.lat, lng: selectedPoint.lng }}
-                onCloseClick={() => setSelectedId(null)}
-                maxWidth={250}
-              >
-                <div className="p-1 space-y-1.5 text-xs text-[#172B4D]">
-                  <p className="font-bold text-[#0A2540] leading-tight">{selectedPoint.title}</p>
-                  {selectedPoint.subtitle && (
-                    <p className="text-[11px] text-slate-600">{selectedPoint.subtitle}</p>
-                  )}
-                  {selectedPoint.address && (
-                    <p className="text-[11px] text-slate-500 line-clamp-2">{selectedPoint.address}</p>
-                  )}
-                  <p className="text-[10px] font-mono text-slate-400">
-                    {selectedPoint.lat.toFixed(6)}, {selectedPoint.lng.toFixed(6)}
-                  </p>
-                  <div className="flex items-center gap-2 pt-1">
-                    {onSelectPoint && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectPoint(selectedPoint.id)}
-                        className="px-2.5 py-1 rounded-md bg-[#0284C7] text-white text-[11px] font-semibold"
-                      >
-                        {actionLabel}
-                      </button>
-                    )}
-                    <a
-                      href={buildGoogleMapsUrl(selectedPoint.lat, selectedPoint.lng)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] font-semibold text-[#0284C7] underline inline-flex items-center gap-0.5"
-                    >
-                      Maps
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
+        {/* Selected Point Info Card Overlay */}
+        {selectedPoint && (
+          <div className="absolute bottom-7 left-2.5 right-2.5 sm:right-auto sm:max-w-[300px] z-[500] bg-white/98 backdrop-blur rounded-xl border border-slate-200 shadow-lg p-3 space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#0A2540] truncate">
+                  {selectedPoint.title}
                 </div>
-              </InfoWindow>
-            )}
-          </GoogleMap>
-
-          {/* Layer toggle */}
-          <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
-            <div className="pointer-events-auto inline-flex rounded-lg bg-white/95 border border-slate-200 shadow-sm overflow-hidden">
+                {selectedPoint.subtitle && (
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {selectedPoint.subtitle}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setMapType('roadmap')}
-                className={`min-h-[34px] px-2.5 text-[11px] font-semibold ${
-                  mapType === 'roadmap' ? 'bg-[#0A2540] text-white' : 'text-slate-600'
-                }`}
+                onClick={() => setSelectedId(null)}
+                className="p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Tutup info pin"
               >
-                Peta
-              </button>
-              <button
-                type="button"
-                onClick={() => setMapType('hybrid')}
-                className={`min-h-[34px] px-2.5 text-[11px] font-semibold inline-flex items-center gap-1 ${
-                  mapType === 'hybrid' ? 'bg-[#0A2540] text-white' : 'text-slate-600'
-                }`}
-              >
-                <Layers className="w-3 h-3" />
-                Satelit
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
-
-            {onMarkerDragEnd && points.length > 0 && (
-              <span className="px-2.5 py-1 rounded-lg bg-white/95 border border-slate-200 text-[#0A2540] text-[11px] font-semibold shadow-sm inline-flex items-center gap-1">
-                <Move className="w-3 h-3 text-[#0284C7]" />
-                Geser pin untuk koreksi titik
-              </span>
+            {selectedPoint.address && (
+              <div className="text-[11px] text-slate-700 leading-snug line-clamp-2">
+                {selectedPoint.address}
+              </div>
             )}
+            <div className="text-[10px] font-mono tabular-nums text-slate-500">
+              {selectedPoint.lat.toFixed(6)}, {selectedPoint.lng.toFixed(6)}
+            </div>
+            <div className="pt-1 flex flex-wrap items-center gap-2">
+              {onSelectPoint && (
+                <button
+                  type="button"
+                  onClick={() => onSelectPoint(selectedPoint.id)}
+                  className="px-2.5 py-1 rounded-md bg-[#0284C7] text-white text-[11px] font-semibold hover:bg-[#0369A1] cursor-pointer"
+                >
+                  {actionLabel}
+                </button>
+              )}
+              <a
+                href={buildGoogleMapsUrl(selectedPoint.lat, selectedPoint.lng)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] hover:underline"
+              >
+                Buka OSM
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
           </div>
-        </div>
-      </APIProvider>
+        )}
+      </div>
 
       {points.length === 0 ? (
         <p className="text-xs text-slate-500">{emptyText}</p>
       ) : (
-        <p className="text-[11px] text-slate-500">
-          Menampilkan <strong className="text-[#0A2540]">{points.length}</strong> titik lokasi. Klik pin untuk info detail
-          {onMarkerDragEnd ? ', atau tahan & geser pin langsung untuk memperbarui koordinat GPS.' : '.'}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>
+            Menampilkan <strong className="text-[#172B4D]">{points.length}</strong> titik lokasi pada OpenStreetMap.
+            {onMarkerDragEnd ? ' Geser pin untuk memperbarui koordinat.' : ''}
+          </span>
+        </div>
       )}
     </div>
   );

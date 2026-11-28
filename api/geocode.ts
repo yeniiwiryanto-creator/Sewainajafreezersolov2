@@ -9,44 +9,15 @@ interface VercelResponse extends ServerResponse {
   json?: (body: unknown) => void;
 }
 
-function sanitizeEnvKey(raw?: string): string {
-  const cleaned = (raw || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
-  if (!cleaned || cleaned.length < 20) return '';
-  if (/^(MY_|YOUR_|REPLACE_|CHANGE_ME|PLACEHOLDER)/i.test(cleaned)) return '';
-  return cleaned;
-}
+const OSM_USER_AGENT = 'SEWAinAjaFreezerSOC/1.0 (https://openstreetmap.org)';
 
-function getServerMapsApiKeys(): string[] {
-  const candidates = [
-    process.env.GOOGLE_MAPS_SERVER_API_KEY,
-    process.env.GOOGLE_MAPS_API_KEY,
-    process.env.GOOGLE_MAPS_PLATFORM_API_KEY,
-    process.env.GMP_API_KEY,
-    process.env.GMAPS_API_KEY,
-    process.env.MAPS_API_KEY,
-    process.env.VITE_GOOGLE_MAPS_API_KEY,
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
-  ];
-  const seen = new Set<string>();
-  const valid: string[] = [];
-  for (const raw of candidates) {
-    const key = sanitizeEnvKey(raw);
-    if (key && !seen.has(key)) {
-      seen.add(key);
-      valid.push(key);
-    }
-  }
-  return valid;
-}
-
-function parseValidLatLng(raw: string): string | null {
-  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (!match) return null;
-  const lat = Number(match[1]);
-  const lng = Number(match[2]);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-  return `${lat},${lng}`;
+interface OsmGeocodeItem {
+  lat: number;
+  lng: number;
+  formattedAddress: string;
+  mainText: string;
+  secondaryText: string;
+  placeId: string;
 }
 
 function sendJson(res: VercelResponse, statusCode: number, body: unknown) {
@@ -61,6 +32,206 @@ function sendJson(res: VercelResponse, statusCode: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
+function parseValidLatLng(raw: string): { lat: number; lng: number } | null {
+  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng };
+}
+
+function getQueryParam(req: VercelRequest, name: string): string {
+  const fromObj = req.query?.[name];
+  if (typeof fromObj === 'string') return fromObj.trim();
+  if (Array.isArray(fromObj) && typeof fromObj[0] === 'string') return fromObj[0].trim();
+  if (req.url) {
+    try {
+      const parsed = new URL(req.url, 'http://localhost');
+      return (parsed.searchParams.get(name) || '').trim();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function formatPhotonFeature(feature: {
+  geometry?: { coordinates?: [number, number] };
+  properties?: {
+    osm_id?: number | string;
+    name?: string;
+    street?: string;
+    housenumber?: string;
+    district?: string;
+    suburb?: string;
+    city?: string;
+    county?: string;
+    state?: string;
+    postcode?: string;
+    country?: string;
+  };
+}): OsmGeocodeItem | null {
+  const coords = feature.geometry?.coordinates;
+  if (!coords || coords.length < 2) return null;
+  const lng = Number(coords[0]);
+  const lat = Number(coords[1]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const p = feature.properties || {};
+  const streetLine = [p.street, p.housenumber].filter(Boolean).join(' ').trim();
+  const primary = (p.name || streetLine || p.suburb || p.district || p.city || '').trim();
+  const parts = [
+    p.name,
+    streetLine && streetLine !== p.name ? streetLine : '',
+    p.suburb,
+    p.district && p.district !== p.suburb ? p.district : '',
+    p.city || p.county,
+    p.state,
+    p.postcode,
+    p.country,
+  ].filter((x): x is string => Boolean(x && x.trim()));
+  const formattedAddress = parts.join(', ');
+  if (!formattedAddress) return null;
+  return {
+    lat,
+    lng,
+    formattedAddress,
+    mainText: primary || formattedAddress,
+    secondaryText: parts.slice(1).join(', '),
+    placeId: p.osm_id ? `osm-${p.osm_id}` : `photon-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+  };
+}
+
+async function searchOsmAddress(query: string, limit = 5): Promise<OsmGeocodeItem[]> {
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      format: 'jsonv2',
+      addressdetails: '1',
+      limit: String(limit),
+      countrycodes: 'id',
+      viewbox: '110.45,-7.85,111.15,-7.25',
+      'accept-language': 'id,en',
+    });
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+      headers: { 'User-Agent': OSM_USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const rows = (await res.json().catch(() => [])) as Array<{
+        place_id?: number | string;
+        lat?: string;
+        lon?: string;
+        name?: string;
+        display_name?: string;
+      }>;
+      const mapped: OsmGeocodeItem[] = [];
+      for (const r of rows) {
+        const lat = Number(r.lat);
+        const lng = Number(r.lon);
+        const display = (r.display_name || '').trim();
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || !display) continue;
+        const segments = display.split(',').map((s) => s.trim()).filter(Boolean);
+        mapped.push({
+          lat,
+          lng,
+          formattedAddress: display,
+          mainText: (r.name || segments[0] || display).trim(),
+          secondaryText: segments.slice(1).join(', '),
+          placeId: r.place_id ? `nom-${r.place_id}` : `nom-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+        });
+      }
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {
+    // Fallback below
+  }
+
+  try {
+    const photonParams = new URLSearchParams({
+      q: query,
+      limit: String(limit),
+      lat: '-7.5666',
+      lon: '110.8167',
+    });
+    const res = await fetch(`https://photon.komoot.io/api/?${photonParams.toString()}`, {
+      headers: { 'User-Agent': OSM_USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        features?: Array<Parameters<typeof formatPhotonFeature>[0]>;
+      };
+      return (data.features || [])
+        .map(formatPhotonFeature)
+        .filter((x): x is OsmGeocodeItem => x !== null);
+    }
+  } catch {
+    // Ignore
+  }
+  return [];
+}
+
+async function reverseOsmLatLng(lat: number, lng: number): Promise<OsmGeocodeItem | null> {
+  try {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lng),
+      format: 'jsonv2',
+      addressdetails: '1',
+      zoom: '18',
+      'accept-language': 'id,en',
+    });
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
+      headers: { 'User-Agent': OSM_USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        place_id?: number | string;
+        display_name?: string;
+        name?: string;
+        error?: string;
+      };
+      const display = (data.display_name || '').trim();
+      if (display && !data.error) {
+        const segments = display.split(',').map((s) => s.trim()).filter(Boolean);
+        return {
+          lat,
+          lng,
+          formattedAddress: display,
+          mainText: (data.name || segments[0] || display).trim(),
+          secondaryText: segments.slice(1).join(', '),
+          placeId: data.place_id ? `nom-${data.place_id}` : `nom-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+        };
+      }
+    }
+  } catch {
+    // Fallback below
+  }
+
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/reverse?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`,
+      {
+        headers: { 'User-Agent': OSM_USER_AGENT, Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        features?: Array<Parameters<typeof formatPhotonFeature>[0]>;
+      };
+      const first = data.features?.[0] ? formatPhotonFeature(data.features[0]) : null;
+      if (first) return { ...first, lat, lng };
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
@@ -69,250 +240,75 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const apiKeys = getServerMapsApiKeys();
-    if (apiKeys.length === 0) {
-      sendJson(res, 503, {
-        error:
-          'Google Maps API key belum dikonfigurasi di server. Tambahkan GOOGLE_MAPS_API_KEY pada Environment Variables server.',
-      });
+    const suggest = getQueryParam(req, 'suggest');
+    const address = getQueryParam(req, 'address');
+    const rawLatLng = getQueryParam(req, 'latlng');
+
+    if (!suggest && !address && !rawLatLng) {
+      sendJson(res, 400, { error: 'Parameter suggest, address, atau latlng wajib diisi.' });
       return;
     }
 
-    const parsedUrl = new URL(req.url || '/', 'http://localhost');
-    const rawAddress = req.query?.address ?? parsedUrl.searchParams.get('address') ?? '';
-    const rawLatLng = req.query?.latlng ?? parsedUrl.searchParams.get('latlng') ?? '';
-    const address = String(Array.isArray(rawAddress) ? rawAddress[0] : rawAddress).trim();
-    const latlngInput = String(Array.isArray(rawLatLng) ? rawLatLng[0] : rawLatLng).trim();
-
-    if (!address && !latlngInput) {
-      sendJson(res, 400, { error: 'Parameter address atau latlng wajib diisi.' });
-      return;
-    }
-    if (address.length > 300) {
-      sendJson(res, 400, { error: 'Panjang parameter alamat maksimal 300 karakter.' });
+    if (suggest) {
+      if (suggest.length > 300) {
+        sendJson(res, 400, { error: 'Panjang parameter pencarian maksimal 300 karakter.' });
+        return;
+      }
+      const suggestions = await searchOsmAddress(suggest, 5);
+      sendJson(res, 200, { ok: true, suggestions });
       return;
     }
 
-    let normalizedLatLng = '';
-    if (!address) {
-      const parsed = parseValidLatLng(latlngInput);
-      if (!parsed) {
-        sendJson(res, 400, { error: 'Format koordinat latlng tidak valid.' });
+    if (address) {
+      if (address.length > 300) {
+        sendJson(res, 400, { error: 'Panjang parameter alamat maksimal 300 karakter.' });
         return;
       }
-      normalizedLatLng = parsed;
-    }
-
-    const refererHeader =
-      (typeof req.headers.origin === 'string' && req.headers.origin) ||
-      (typeof req.headers.referer === 'string' && req.headers.referer) ||
-      process.env.APP_URL ||
-      '';
-
-    let lastStatus = 'UNKNOWN';
-    let lastErrorMessage = '';
-
-    for (const apiKey of apiKeys) {
-      const params = new URLSearchParams({
-        key: apiKey,
-        language: 'id',
-        region: 'id',
-      });
-      if (address) {
-        params.set('address', address);
-      } else {
-        params.set('latlng', normalizedLatLng);
-      }
-
-      const response = await fetch(
-        `https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`,
-        { signal: AbortSignal.timeout(10000) }
-      );
-      const data = (await response.json().catch(() => ({}))) as {
-        status?: string;
-        error_message?: string;
-        results?: Array<{
-          formatted_address?: string;
-          place_id?: string;
-          geometry?: { location?: { lat?: number; lng?: number } };
-        }>;
-      };
-
-      if (
-        data.status === 'OVER_QUERY_LIMIT' ||
-        data.status === 'OVER_DAILY_LIMIT' ||
-        response.status === 429
-      ) {
-        sendJson(res, 429, {
-          error: {
-            status: 'RESOURCE_EXHAUSTED',
-            message: data.error_message || 'Kuota Google Maps Geocoding terlampaui.',
-          },
-        });
-        return;
-      }
-
-      if (data.status === 'OK' && data.results?.length) {
-        const top = data.results[0];
-        const lat = top.geometry?.location?.lat;
-        const lng = top.geometry?.location?.lng;
-        if (typeof lat === 'number' && typeof lng === 'number') {
-          sendJson(res, 200, {
-            ok: true,
-            found: true,
-            result: {
-              lat,
-              lng,
-              formattedAddress: top.formatted_address || '',
-              placeId: top.place_id || '',
-            },
-          });
-          return;
-        }
-      }
-
-      if (data.status === 'ZERO_RESULTS') {
-        sendJson(res, 200, { ok: true, found: false, result: null });
-        return;
-      }
-
-      if (address) {
-        const placesHeaders: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location',
-        };
-        if (refererHeader) {
-          placesHeaders.Referer = refererHeader;
-        }
-
-        const placesRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
-          method: 'POST',
-          headers: placesHeaders,
-          body: JSON.stringify({
-            textQuery: address,
-            languageCode: 'id',
-            regionCode: 'ID',
-            maxResultCount: 1,
-          }),
-          signal: AbortSignal.timeout(10000),
-        });
-        const placesData = (await placesRes.json().catch(() => ({}))) as {
-          places?: Array<{
-            id?: string;
-            formattedAddress?: string;
-            location?: { latitude?: number; longitude?: number };
-          }>;
-          error?: { status?: string; message?: string };
-        };
-
-        if (placesRes.status === 429 || placesData.error?.status === 'RESOURCE_EXHAUSTED') {
-          sendJson(res, 429, {
-            error: {
-              status: 'RESOURCE_EXHAUSTED',
-              message: placesData.error?.message || 'Kuota Google Maps Places terlampaui.',
-            },
-          });
-          return;
-        }
-
-        const firstPlace = placesData.places?.[0];
-        if (
-          placesRes.ok &&
-          typeof firstPlace?.location?.latitude === 'number' &&
-          typeof firstPlace?.location?.longitude === 'number'
-        ) {
-          sendJson(res, 200, {
-            ok: true,
-            found: true,
-            result: {
-              lat: firstPlace.location.latitude,
-              lng: firstPlace.location.longitude,
-              formattedAddress: firstPlace.formattedAddress || address,
-              placeId: firstPlace.id || '',
-            },
-          });
-          return;
-        }
-      } else if (normalizedLatLng) {
-        const [latNum, lngNum] = normalizedLatLng.split(',').map(Number);
-        const placesHeaders: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location',
-        };
-        if (refererHeader) {
-          placesHeaders.Referer = refererHeader;
-        }
-
-        for (const radius of [150, 600]) {
-          const nearbyRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
-            method: 'POST',
-            headers: placesHeaders,
-            body: JSON.stringify({
-              locationRestriction: {
-                circle: {
-                  center: { latitude: latNum, longitude: lngNum },
-                  radius,
-                },
-              },
-              rankPreference: 'DISTANCE',
-              languageCode: 'id',
-              regionCode: 'ID',
-              maxResultCount: 1,
-            }),
-            signal: AbortSignal.timeout(10000),
-          });
-          const nearbyData = (await nearbyRes.json().catch(() => ({}))) as {
-            places?: Array<{
-              id?: string;
-              displayName?: { text?: string };
-              formattedAddress?: string;
-              location?: { latitude?: number; longitude?: number };
-            }>;
-            error?: { status?: string; message?: string };
-          };
-
-          if (nearbyRes.status === 429 || nearbyData.error?.status === 'RESOURCE_EXHAUSTED') {
-            sendJson(res, 429, {
-              error: {
-                status: 'RESOURCE_EXHAUSTED',
-                message: nearbyData.error?.message || 'Kuota Google Maps Places terlampaui.',
-              },
-            });
-            return;
-          }
-
-          const nearest = nearbyData.places?.[0];
-          if (nearbyRes.ok && nearest && (nearest.formattedAddress || nearest.displayName?.text)) {
-            sendJson(res, 200, {
+      const matches = await searchOsmAddress(address, 1);
+      const top = matches[0] || null;
+      sendJson(
+        res,
+        200,
+        top
+          ? {
               ok: true,
               found: true,
               result: {
-                lat: latNum,
-                lng: lngNum,
-                formattedAddress: nearest.formattedAddress || nearest.displayName?.text || '',
-                placeId: nearest.id || '',
+                lat: top.lat,
+                lng: top.lng,
+                formattedAddress: top.formattedAddress,
+                placeId: top.placeId,
               },
-            });
-            return;
-          }
-        }
-      }
-
-      lastStatus = data.status || 'UNKNOWN';
-      lastErrorMessage = data.error_message || '';
-      if (data.status !== 'REQUEST_DENIED') {
-        break;
-      }
+            }
+          : { ok: true, found: false, result: null }
+      );
+      return;
     }
 
-    sendJson(res, 502, {
-      error: lastErrorMessage || `Geocoding gagal (${lastStatus}).`,
-      status: lastStatus,
-    });
+    const parsed = parseValidLatLng(rawLatLng);
+    if (!parsed) {
+      sendJson(res, 400, { error: 'Format koordinat latlng tidak valid.' });
+      return;
+    }
+    const rev = await reverseOsmLatLng(parsed.lat, parsed.lng);
+    sendJson(
+      res,
+      200,
+      rev
+        ? {
+            ok: true,
+            found: true,
+            result: {
+              lat: parsed.lat,
+              lng: parsed.lng,
+              formattedAddress: rev.formattedAddress,
+              placeId: rev.placeId,
+            },
+          }
+        : { ok: true, found: false, result: null }
+    );
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Gagal menghubungi layanan Geocoding.';
-    sendJson(res, 500, { error: message });
+    const msg = error instanceof Error ? error.message : 'Gagal menghubungi layanan OpenStreetMap.';
+    sendJson(res, 500, { error: msg });
   }
 }

@@ -146,7 +146,9 @@ export function buildGoogleMapsUrl(lat?: number | null, lng?: number | null): st
   if (typeof lat !== 'number' || typeof lng !== 'number' || Number.isNaN(lat) || Number.isNaN(lng)) {
     return '';
   }
-  return `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  const latStr = lat.toFixed(6);
+  const lngStr = lng.toFixed(6);
+  return `https://www.openstreetmap.org/?mlat=${latStr}&mlon=${lngStr}#map=17/${latStr}/${lngStr}`;
 }
 
 export function buildWhatsAppLink(phone: string, text: string): string {

@@ -5,31 +5,6 @@ interface VercelResponse extends ServerResponse {
   json?: (body: unknown) => void;
 }
 
-function sanitizeEnvKey(raw?: string): string {
-  const cleaned = (raw || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
-  if (!cleaned || cleaned.length < 20) return '';
-  if (/^(MY_|YOUR_|REPLACE_|CHANGE_ME|PLACEHOLDER)/i.test(cleaned)) return '';
-  return cleaned;
-}
-
-function resolveBrowserMapsApiKey(): string {
-  const candidates = [
-    process.env.VITE_GOOGLE_MAPS_API_KEY,
-    process.env.GOOGLE_MAPS_BROWSER_API_KEY,
-    process.env.GOOGLE_MAPS_API_KEY,
-    process.env.GOOGLE_MAPS_PLATFORM_API_KEY,
-    process.env.GMP_API_KEY,
-    process.env.GMAPS_API_KEY,
-    process.env.MAPS_API_KEY,
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
-  ];
-  for (const raw of candidates) {
-    const key = sanitizeEnvKey(raw);
-    if (key) return key;
-  }
-  return '';
-}
-
 function sendJson(res: VercelResponse, statusCode: number, body: unknown) {
   res.setHeader('Cache-Control', 'no-store');
   if (typeof res.status === 'function' && typeof res.json === 'function') {
@@ -49,10 +24,9 @@ export default function handler(req: IncomingMessage, res: VercelResponse) {
     return;
   }
 
-  const apiKey = resolveBrowserMapsApiKey();
   sendJson(res, 200, {
     ok: true,
-    configured: Boolean(apiKey),
-    apiKey,
+    provider: 'openstreetmap-leaflet',
+    configured: true,
   });
 }

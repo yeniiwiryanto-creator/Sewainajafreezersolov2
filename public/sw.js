@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sewain-freezer-soc-v6';
+const CACHE_NAME = 'sewain-freezer-soc-v7';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -18,8 +18,10 @@ const BYPASS_HOST_PATTERNS = [
   'firebasestorage.googleapis.com',
   'www.googleapis.com',
   'oauth2.googleapis.com',
-  'maps.googleapis.com',
-  'maps.gstatic.com'
+  'tile.openstreetmap.org',
+  'nominatim.openstreetmap.org',
+  'photon.komoot.io',
+  'server.arcgisonline.com'
 ];
 
 const DEV_BYPASS_PREFIXES = [

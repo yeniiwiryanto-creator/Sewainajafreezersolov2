@@ -927,10 +927,10 @@ export const TransactionsView: React.FC = () => {
         setTxGpsLng(lng);
         setTxGoogleMapsUrl(buildGoogleMapsUrl(lat, lng));
         setTxPinStatus('Marker peta berhasil disinkronkan dengan alamat. Geser marker jika perlu presisi.');
-        notify('Koordinat lokasi ditemukan di Google Maps.', 'success');
+        notify('Koordinat lokasi ditemukan di OpenStreetMap.', 'success');
       } else {
         setTxPinStatus(res.error || 'Alamat belum ditemukan. Geser marker langsung di peta.');
-        notify(res.error || 'Alamat tidak ditemukan di Google Maps.', 'warning');
+        notify(res.error || 'Alamat tidak ditemukan di OpenStreetMap.', 'warning');
       }
     } catch {
       setTxPinStatus('Gagal mencari koordinat. Anda bisa langsung geser marker di peta.');
@@ -981,7 +981,7 @@ export const TransactionsView: React.FC = () => {
           <div>
             <h3 className="text-sm font-bold text-[#0A2540] flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-[#0284C7]" />
-              Peta Interaktif Lokasi Transaksi Sewa (Google Maps)
+              Peta Interaktif Lokasi Transaksi Sewa (OpenStreetMap)
             </h3>
             <p className="text-[11px] text-slate-500">
               Klik marker untuk info invoice, atau tahan &amp; geser marker untuk koreksi titik pemasangan unit secara langsung.
@@ -1444,7 +1444,7 @@ export const TransactionsView: React.FC = () => {
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] underline mt-0.5"
                           >
-                            Buka di Google Maps <ExternalLink className="w-3 h-3" />
+                            Buka di OpenStreetMap <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
                       </div>
@@ -1725,7 +1725,7 @@ export const TransactionsView: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <label className="block text-xs font-bold text-[#0A2540]">
-                        Lokasi Penggunaan Freezer (Google Maps &amp; Draggable Marker)
+                        Lokasi Penggunaan Freezer (OpenStreetMap &amp; Draggable Marker)
                       </label>
                       <p className="text-[11px] text-slate-500">
                         {txPinStatus ||
@@ -1775,7 +1775,7 @@ export const TransactionsView: React.FC = () => {
                             ? 'Alamat teks & koordinat otomatis diperbarui dari posisi marker (reverse geocoding).'
                             : 'Marker digeser — mencari alamat otomatis untuk titik koordinat baru...'
                           : source === 'search'
-                            ? 'Alamat & marker disinkronkan dari pencarian Google Maps. Geser marker jika perlu penyesuaian.'
+                            ? 'Alamat & marker disinkronkan dari pencarian OpenStreetMap. Geser marker jika perlu penyesuaian.'
                             : source === 'gps'
                               ? formattedAddress
                                 ? 'Alamat & koordinat diambil dari GPS perangkat.'

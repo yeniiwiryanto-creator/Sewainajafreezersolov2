@@ -1,8 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
   BarChart3,
-  Cloud,
-  CloudOff,
   LayoutDashboard,
   MapPin,
   Receipt,
@@ -18,6 +16,7 @@ import type { MainTab } from './types';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginGate } from './components/LoginGate';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
+import { SyncStatusPopover } from './components/SyncStatusPopover';
 import { DashboardView } from './modules/DashboardView';
 import { UnitsView } from './modules/UnitsView';
 import { CustomersView } from './modules/CustomersView';
@@ -43,6 +42,8 @@ const AppShell: React.FC = () => {
     settings,
     syncStatus,
     pendingSyncCount,
+    pendingSyncItems,
+    lastSyncedAt,
     isOnline,
     syncNow,
     activeTab,
@@ -50,14 +51,6 @@ const AppShell: React.FC = () => {
     toasts,
     dismissToast,
   } = useApp();
-
-  const [gmpQuotaReached, setGmpQuotaReached] = useState(false);
-
-  useEffect(() => {
-    const onQuotaExceeded = () => setGmpQuotaReached(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
-  }, []);
 
   // Automatically convert all form text inputs & textareas to UPPERCASE while preserving cursor position
   useEffect(() => {
@@ -155,63 +148,40 @@ const AppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--brand-bg)] text-[#172B4D]">
-      {gmpQuotaReached && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm no-print">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
-
       {/* Sticky Top App Bar */}
       <header className="sticky top-0 z-30 bg-[#0A2540] text-white border-b border-white/10 pt-safe no-print">
         <div className="max-w-[960px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
-          {/* Left: Brand Logo, Name & Real Cloud Sync Trigger */}
+          {/* Left: Brand Logo, Name & Interactive Cloud Sync Status Popover */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setActiveTab('dashboard')}
-              className="flex items-center gap-2.5 min-w-0 text-left"
+              className="shrink-0 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+              aria-label="Kembali ke Dashboard"
             >
               <img
                 src={settings.companyLogo || '/src/assets/images/brand_freezer_icon_1795710956098.jpg'}
                 alt={settings.companyName}
                 referrerPolicy="no-referrer"
-                className="w-9 h-9 rounded-xl object-cover border border-white/15 shrink-0 bg-white"
+                className="w-9 h-9 rounded-xl object-cover border border-white/15 bg-white"
               />
-              <div className="min-w-0">
-                <p className="text-sm font-bold leading-tight truncate text-white">
-                  {settings.companyName || 'SEWAin Aja Freezer SOC'}
-                </p>
-                <span className="text-[11px] text-sky-200 inline-flex items-center gap-1 leading-tight">
-                  {!isOnline ? (
-                    <>
-                      <CloudOff className="w-3 h-3 text-[#F59E0B]" />
-                      Offline (Lokal)
-                    </>
-                  ) : syncStatus === 'syncing' ? (
-                    <>
-                      <RefreshCw className="w-3 h-3 animate-spin text-[#38BDF8]" />
-                      Menyinkronkan...
-                    </>
-                  ) : (
-                    <>
-                      <Cloud className="w-3 h-3 text-[#10B981]" />
-                      Cloud Sync Aktif
-                    </>
-                  )}
-                </span>
-              </div>
             </button>
+            <div className="min-w-0 flex flex-col items-start">
+              <button
+                type="button"
+                onClick={() => setActiveTab('dashboard')}
+                className="text-sm font-bold leading-tight truncate text-white max-w-full text-left hover:text-sky-100 transition-colors cursor-pointer"
+              >
+                {settings.companyName || 'SEWAin Aja Freezer SOC'}
+              </button>
+              <SyncStatusPopover
+                isOnline={isOnline}
+                syncStatus={syncStatus}
+                lastSyncedAt={lastSyncedAt}
+                pendingSyncItems={pendingSyncItems}
+                onSyncNow={syncNow}
+              />
+            </div>
           </div>
 
           {/* Right: 3 Required Quick Action Buttons + Install button */}

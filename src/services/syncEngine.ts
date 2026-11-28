@@ -113,7 +113,9 @@ export function createDefaultSettings(userId: string): CompanySettings {
 
 function parseCoordsFromMapsUrl(url: unknown): { lat: number; lng: number } | null {
   if (typeof url !== 'string' || !url) return null;
-  const match = /[?&](?:q|query)=(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/.exec(url);
+  const osmMatch = /[?&]mlat=(-?\d+(?:\.\d+)?)&mlon=(-?\d+(?:\.\d+)?)/.exec(url);
+  const gmapsMatch = /[?&](?:q|query)=(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/.exec(url);
+  const match = osmMatch || gmapsMatch;
   if (!match) return null;
   const lat = Number(match[1]);
   const lng = Number(match[2]);
@@ -523,7 +525,7 @@ function buildLegacyCustomerPayload(
     typeof source.lokasiPenggunaanMapsUrl === 'string' && source.lokasiPenggunaanMapsUrl.trim()
       ? source.lokasiPenggunaanMapsUrl.trim()
       : usageLat !== null && usageLng !== null
-        ? `https://www.google.com/maps?q=${usageLat.toFixed(6)},${usageLng.toFixed(6)}`
+        ? `https://www.openstreetmap.org/?mlat=${usageLat.toFixed(6)}&mlon=${usageLng.toFixed(6)}#map=17/${usageLat.toFixed(6)}/${usageLng.toFixed(6)}`
         : '';
 
   const merged: Record<string, unknown> = {
