@@ -17,6 +17,7 @@ import {
   MapPin,
   Move,
   Navigation,
+  RefreshCw,
   Search,
   X,
 } from 'lucide-react';
@@ -25,39 +26,62 @@ import { buildGoogleMapsUrl } from '../utils/format';
 export const SOLO_DEFAULT_CENTER = { lat: -7.5666, lng: 110.8167 };
 const BUILD_TIME_MAPS_API_KEY = ((import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '') as string).trim();
 
-let cachedRuntimeMapsKey: string | null = BUILD_TIME_MAPS_API_KEY || null;
+let cachedRuntimeMapsKey: string | null =
+  BUILD_TIME_MAPS_API_KEY.length >= 20 ? BUILD_TIME_MAPS_API_KEY : null;
 let runtimeMapsKeyPromise: Promise<string> | null = null;
 
-async function fetchRuntimeMapsApiKey(): Promise<string> {
-  if (cachedRuntimeMapsKey !== null) return cachedRuntimeMapsKey;
-  if (!runtimeMapsKeyPromise) {
-    runtimeMapsKeyPromise = fetch('/api/maps-config', { cache: 'no-store' })
-      .then(async (res) => {
-        if (!res.ok) return '';
-        const data = (await res.json().catch(() => ({}))) as { apiKey?: string };
-        return typeof data.apiKey === 'string' ? data.apiKey.trim() : '';
-      })
-      .catch(() => '')
-      .then((key) => {
-        cachedRuntimeMapsKey = key;
-        return key;
-      });
+async function fetchMapsKeyOnce(): Promise<string> {
+  try {
+    const res = await fetch('/api/maps-config', { cache: 'no-store' });
+    if (!res.ok) return '';
+    const data = (await res.json().catch(() => ({}))) as { apiKey?: string };
+    const key = typeof data.apiKey === 'string' ? data.apiKey.trim() : '';
+    return key.length >= 20 ? key : '';
+  } catch {
+    return '';
+  }
+}
+
+async function fetchRuntimeMapsApiKey(forceRefresh = false): Promise<string> {
+  if (!forceRefresh && cachedRuntimeMapsKey) return cachedRuntimeMapsKey;
+  if (!runtimeMapsKeyPromise || forceRefresh) {
+    runtimeMapsKeyPromise = (async () => {
+      const retryDelaysMs = [0, 500, 1200, 2200];
+      for (let i = 0; i < retryDelaysMs.length; i += 1) {
+        if (retryDelaysMs[i] > 0) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[i]));
+        }
+        const key = await fetchMapsKeyOnce();
+        if (key) {
+          cachedRuntimeMapsKey = key;
+          return key;
+        }
+      }
+      return '';
+    })().finally(() => {
+      // Never lock a failed/empty fetch forever; allow subsequent retries
+      if (!cachedRuntimeMapsKey) {
+        runtimeMapsKeyPromise = null;
+      }
+    });
   }
   return runtimeMapsKeyPromise;
 }
 
-function useGoogleMapsApiKey(): { apiKey: string; loading: boolean } {
+function useGoogleMapsApiKey(): { apiKey: string; loading: boolean; retry: () => void } {
   const [apiKey, setApiKey] = useState<string>(cachedRuntimeMapsKey ?? '');
-  const [loading, setLoading] = useState<boolean>(cachedRuntimeMapsKey === null);
+  const [loading, setLoading] = useState<boolean>(!cachedRuntimeMapsKey);
+  const [attempt, setAttempt] = useState<number>(0);
 
   useEffect(() => {
-    if (cachedRuntimeMapsKey !== null) {
+    if (cachedRuntimeMapsKey) {
       setApiKey(cachedRuntimeMapsKey);
       setLoading(false);
       return;
     }
     let active = true;
-    void fetchRuntimeMapsApiKey().then((resolved) => {
+    setLoading(true);
+    void fetchRuntimeMapsApiKey(attempt > 0).then((resolved) => {
       if (!active) return;
       setApiKey(resolved);
       setLoading(false);
@@ -65,9 +89,15 @@ function useGoogleMapsApiKey(): { apiKey: string; loading: boolean } {
     return () => {
       active = false;
     };
+  }, [attempt]);
+
+  const retry = useCallback(() => {
+    cachedRuntimeMapsKey = null;
+    runtimeMapsKeyPromise = null;
+    setAttempt((prev) => prev + 1);
   }, []);
 
-  return { apiKey, loading };
+  return { apiKey, loading, retry };
 }
 
 function dispatchGmpQuotaExceeded() {
@@ -733,7 +763,7 @@ const InnerInteractiveMap: React.FC<InnerMapProps> = ({
 };
 
 export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = (props) => {
-  const { apiKey, loading } = useGoogleMapsApiKey();
+  const { apiKey, loading, retry } = useGoogleMapsApiKey();
   const hasPin = isValidCoord(props.lat, props.lng);
   const center = hasPin
     ? { lat: props.lat as number, lng: props.lng as number }
@@ -751,9 +781,19 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = (props) => {
   if (!apiKey) {
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-2">
-        <p className="font-semibold">
-          Google Maps API Key belum dikonfigurasi di server (GOOGLE_MAPS_API_KEY).
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold">
+            Google Maps API Key belum dikonfigurasi di server (GOOGLE_MAPS_API_KEY).
+          </p>
+          <button
+            type="button"
+            onClick={retry}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-700 text-white font-semibold hover:bg-amber-800 transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Muat Ulang Peta
+          </button>
+        </div>
         {props.showSearch && props.onAddressInputChange && (
           <input
             type="text"
@@ -833,7 +873,7 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
   onSelectPoint,
   actionLabel = 'Buka Detail',
 }) => {
-  const { apiKey, loading } = useGoogleMapsApiKey();
+  const { apiKey, loading, retry } = useGoogleMapsApiKey();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
 
@@ -858,8 +898,18 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
 
   if (!apiKey) {
     return (
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-        Google Maps API Key belum dikonfigurasi di server (GOOGLE_MAPS_API_KEY).
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold">
+          Google Maps API Key belum dikonfigurasi di server (GOOGLE_MAPS_API_KEY).
+        </span>
+        <button
+          type="button"
+          onClick={retry}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-700 text-white font-semibold hover:bg-amber-800 transition-colors cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Muat Ulang Peta
+        </button>
       </div>
     );
   }

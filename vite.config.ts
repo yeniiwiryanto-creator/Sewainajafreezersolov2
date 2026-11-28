@@ -16,8 +16,11 @@ export default defineConfig(({mode}) => {
     sanitizeMapsKey(env.VITE_GOOGLE_MAPS_API_KEY) ||
     sanitizeMapsKey(env.GOOGLE_MAPS_BROWSER_API_KEY) ||
     sanitizeMapsKey(env.GOOGLE_MAPS_API_KEY) ||
+    sanitizeMapsKey(env.GOOGLE_MAPS_PLATFORM_API_KEY) ||
+    sanitizeMapsKey(env.GMP_API_KEY) ||
     sanitizeMapsKey(env.GMAPS_API_KEY) ||
     sanitizeMapsKey(env.MAPS_API_KEY) ||
+    sanitizeMapsKey(env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY) ||
     '';
   return {
     define: {

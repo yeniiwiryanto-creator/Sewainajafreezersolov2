@@ -17,8 +17,11 @@ function resolveBrowserMapsApiKey(): string {
     process.env.VITE_GOOGLE_MAPS_API_KEY,
     process.env.GOOGLE_MAPS_BROWSER_API_KEY,
     process.env.GOOGLE_MAPS_API_KEY,
+    process.env.GOOGLE_MAPS_PLATFORM_API_KEY,
+    process.env.GMP_API_KEY,
     process.env.GMAPS_API_KEY,
     process.env.MAPS_API_KEY,
+    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
   ];
   for (const raw of candidates) {
     const key = sanitizeEnvKey(raw);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sewain-freezer-soc-v5';
+const CACHE_NAME = 'sewain-freezer-soc-v6';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/icon.svg',
