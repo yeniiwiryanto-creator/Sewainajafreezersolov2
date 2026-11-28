@@ -95,6 +95,22 @@ export function validateTanggalLahirDmy(dob: string): { valid: boolean; message:
   return { valid: true, message: 'Tanggal lahir valid.' };
 }
 
+export function generateUnitCode(existingCodes: string[]): string {
+  let maxNum = 0;
+  const used = new Set(existingCodes.map((c) => (c || '').trim().toUpperCase()));
+  for (const code of existingCodes) {
+    const m = /(?:FRZ-SOC-|SAF-|UNIT-)(\d+)/i.exec(code || '') || /(\d+)$/.exec(code || '');
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+  let next = maxNum + 1;
+  let candidate = `FRZ-SOC-${String(next).padStart(4, '0')}`;
+  while (used.has(candidate.toUpperCase())) {
+    next += 1;
+    candidate = `FRZ-SOC-${String(next).padStart(4, '0')}`;
+  }
+  return candidate;
+}
+
 export function generateCustomerCode(existingCodes: string[]): string {
   let maxNum = 0;
   for (const code of existingCodes) {

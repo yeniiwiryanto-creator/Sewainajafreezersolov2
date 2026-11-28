@@ -7,17 +7,12 @@ import {
   type BaseEntity,
   type CollectionName,
   type CompanySettings,
-  type DraftType,
-  type FormDraft,
   type MainTab,
 } from '../types';
 import {
   clearLocalCollections,
-  deleteDraft,
-  getAllDrafts,
   getPendingSyncQueue,
   loadAllLocalData,
-  saveDraft,
 } from '../services/offlineDb';
 import {
   createDefaultSettings,
@@ -41,7 +36,6 @@ export interface NavigationIntent {
   tab: MainTab;
   entityId?: string;
   action?: string;
-  draft?: FormDraft;
 }
 
 const EMPTY_DATA: AppDataState = {
@@ -68,7 +62,6 @@ interface AppContextValue {
   logout: () => Promise<void>;
   data: AppDataState;
   settings: CompanySettings;
-  drafts: FormDraft[];
   syncStatus: SyncStatus;
   pendingSyncCount: number;
   isOnline: boolean;
@@ -80,8 +73,6 @@ interface AppContextValue {
   upsertRecord: <T extends BaseEntity>(col: CollectionName, record: T) => Promise<T>;
   deleteRecord: (col: CollectionName, id: string) => Promise<void>;
   saveSettings: (next: Partial<CompanySettings>) => Promise<void>;
-  saveFormDraft: (type: DraftType, title: string, subtitle: string, payload: Record<string, unknown>, id?: string) => Promise<void>;
-  removeFormDraft: (id: string) => Promise<void>;
   syncNow: () => Promise<void>;
   logAudit: (action: string, detail: string, status: 'SUCCESS' | 'WARNING' | 'FAILED', checksum?: string) => Promise<void>;
   factoryReset: (scope: 'settings' | 'transactions' | 'all') => Promise<void>;
@@ -108,7 +99,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [data, setData] = useState<AppDataState>(EMPTY_DATA);
-  const [drafts, setDrafts] = useState<FormDraft[]>([]);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -128,11 +118,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
-
-  const refreshDrafts = useCallback(async () => {
-    const list = await getAllDrafts();
-    setDrafts(list);
   }, []);
 
   const refreshQueueCount = useCallback(async () => {
@@ -197,7 +182,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch((e) => console.warn('Local IndexedDB load error:', e));
 
-    refreshDrafts();
     refreshQueueCount();
 
     if (navigator.onLine) {
@@ -221,7 +205,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       active = false;
       unsubCloud();
     };
-  }, [user, refreshDrafts, refreshQueueCount]);
+  }, [user, refreshQueueCount]);
 
   const settings = useMemo<CompanySettings>(() => {
     const uid = user?.uid || 'local';
@@ -308,13 +292,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (col: CollectionName, id: string): Promise<void> => {
       if (!user) throw new Error('Pengguna belum login.');
       setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-      await deleteOfflineFirst(user.uid, col, id);
-      setData((prev) => ({
-        ...prev,
-        [col]: (prev[col] as unknown as BaseEntity[]).filter((i) => i.id !== id),
-      }));
-      await refreshQueueCount();
-      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+      try {
+        await deleteOfflineFirst(user.uid, col, id);
+        setData((prev) => ({
+          ...prev,
+          [col]: (prev[col] as unknown as BaseEntity[]).filter((i) => i.id !== id),
+        }));
+        await refreshQueueCount();
+        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+      } catch (err) {
+        setSyncStatus(navigator.onLine ? 'error' : 'offline');
+        throw err;
+      }
     },
     [user, refreshQueueCount]
   );
@@ -332,36 +321,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notify('Pengaturan berhasil disimpan.', 'success');
     },
     [user, settings, upsertRecord, notify]
-  );
-
-  const saveFormDraft = useCallback(
-    async (
-      type: DraftType,
-      title: string,
-      subtitle: string,
-      payload: Record<string, unknown>,
-      id?: string
-    ) => {
-      const draft: FormDraft = {
-        id: id || `draft_${type}`,
-        type,
-        title: title || `Draft ${type}`,
-        subtitle,
-        payload,
-        updatedAt: new Date().toISOString(),
-      };
-      await saveDraft(draft);
-      await refreshDrafts();
-    },
-    [refreshDrafts]
-  );
-
-  const removeFormDraft = useCallback(
-    async (id: string) => {
-      await deleteDraft(id);
-      await refreshDrafts();
-    },
-    [refreshDrafts]
   );
 
   const syncNow = useCallback(async () => {
@@ -482,7 +441,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logout,
     data,
     settings,
-    drafts,
     syncStatus,
     pendingSyncCount,
     isOnline,
@@ -494,8 +452,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     upsertRecord,
     deleteRecord,
     saveSettings,
-    saveFormDraft,
-    removeFormDraft,
     syncNow,
     logAudit,
     factoryReset,

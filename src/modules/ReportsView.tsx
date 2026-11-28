@@ -1,47 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Download, FileSpreadsheet, TrendingUp, Award, CalendarClock, Plus } from 'lucide-react';
+import { Download, FileSpreadsheet, Award, CalendarClock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { FreezerUnit } from '../types';
 import { formatDateId, formatRupiah } from '../utils/format';
 import { exportRowsToSpreadsheet } from '../utils/excelBackup';
 
-type ReportSubTab = 'investment' | 'revenue' | 'extensions' | 'hakmilik';
+type ReportSubTab = 'revenue' | 'extensions' | 'hakmilik';
 
 export const ReportsView: React.FC = () => {
-  const { data, upsertRecord, notify } = useApp();
-  const [subTab, setSubTab] = useState<ReportSubTab>('investment');
+  const { data, notify } = useApp();
+  const [subTab, setSubTab] = useState<ReportSubTab>('revenue');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-
-  // Revenue per unit map (from allocations & transaction items)
-  const unitRevenueMap = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const alloc of data.unit_payment_allocations) {
-      map.set(alloc.unitId, (map.get(alloc.unitId) || 0) + Number(alloc.nominalAlokasi || 0));
-    }
-    // Fallback for items without explicit allocations yet
-    if (data.unit_payment_allocations.length === 0) {
-      for (const item of data.transaction_unit_items) {
-        map.set(item.unitId, (map.get(item.unitId) || 0) + Number(item.hargaSewa || 0));
-      }
-    }
-    return map;
-  }, [data.unit_payment_allocations, data.transaction_unit_items]);
-
-  const handleAddCicilan = async (unit: FreezerUnit) => {
-    const step = unit.cicilanPerBulan > 0 ? unit.cicilanPerBulan : 500000;
-    const nextTotal = (unit.totalPembayaranCicilan || 0) + step;
-    const nextStatus =
-      unit.hargaPembelian > 0 && nextTotal >= unit.hargaPembelian
-        ? 'LUNAS'
-        : 'DIBAYAR SEBAGIAN';
-    await upsertRecord('freezer_units', {
-      ...unit,
-      totalPembayaranCicilan: nextTotal,
-      statusInvestasi: nextStatus,
-    });
-    notify(`Cicilan modal ${unit.kodeUnit} ditambah ${formatRupiah(step)} (${nextStatus}).`, 'success');
-  };
 
   // Filtered revenue payments
   const filteredPayments = useMemo(() => {
@@ -84,6 +53,8 @@ export const ReportsView: React.FC = () => {
       durasiHariTambahan: number;
       tanggalJatuhTempoBaru: string;
       nominal: number;
+      metodePembayaran?: 'Transfer' | 'Cash' | 'QRIS' | string;
+      buktiFoto?: string;
       catatan: string;
     }> = [];
     for (const tx of data.transactions) {
@@ -115,16 +86,15 @@ export const ReportsView: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-bold text-[#172B4D]">Laporan &amp; Investasi ROI</h2>
+        <h2 className="text-lg font-bold text-[#172B4D]">Laporan Operasional &amp; Keuangan</h2>
         <p className="text-xs text-slate-500">
-          Pantau modal pembelian unit, pendapatan kas, riwayat perpanjangan, dan progres Sewa Hak Milik.
+          Pantau pendapatan kas, riwayat perpanjangan sewa, dan progres Sewa Hak Milik.
         </p>
       </div>
 
-      {/* 4 Sub-Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100">
+      {/* 3 Sub-Tabs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100">
         {[
-          { id: 'investment', label: 'Investasi & ROI' },
           { id: 'revenue', label: 'Pendapatan & Export' },
           { id: 'extensions', label: 'Riwayat Perpanjangan' },
           { id: 'hakmilik', label: 'Sewa Hak Milik' },
@@ -142,79 +112,7 @@ export const ReportsView: React.FC = () => {
         ))}
       </div>
 
-      {/* 1. Investasi & ROI */}
-      {subTab === 'investment' && (
-        <div className="space-y-3">
-          {data.freezer_units.length === 0 ? (
-            <p className="text-xs text-slate-500">Belum ada unit freezer untuk dihitung ROI.</p>
-          ) : (
-            data.freezer_units.map((u) => {
-              const rev = unitRevenueMap.get(u.id) || 0;
-              const modal = Number(u.hargaPembelian || 0);
-              const roi = modal > 0 ? Math.round((rev / modal) * 100) : 0;
-              const cicilanPct =
-                modal > 0 ? Math.min(100, Math.round(((u.totalPembayaranCicilan || 0) / modal) * 100)) : 0;
-
-              return (
-                <div key={u.id} className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-mono font-bold text-[#0284C7]">
-                        {u.kodeUnit} · Owner: {u.owner || '-'} · {u.statusInvestasi}
-                      </p>
-                      <h3 className="text-sm font-bold text-[#172B4D]">{u.namaUnit}</h3>
-                    </div>
-                    <div className="text-right font-mono tabular-nums">
-                      <p className="text-xs text-slate-500">ROI Pendapatan</p>
-                      <p className={`text-base font-extrabold ${roi >= 100 ? 'text-[#10B981]' : 'text-[#0284C7]'}`}>
-                        {roi}%
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums bg-[#F8FAFC] rounded-xl p-3">
-                    <div>
-                      <p className="font-sans text-[11px] text-slate-500">Harga Beli</p>
-                      <p className="font-bold text-[#172B4D]">{formatRupiah(modal)}</p>
-                    </div>
-                    <div>
-                      <p className="font-sans text-[11px] text-slate-500">Cicilan Terbayar</p>
-                      <p className="font-bold text-[#0A2540]">{formatRupiah(u.totalPembayaranCicilan)}</p>
-                    </div>
-                    <div>
-                      <p className="font-sans text-[11px] text-slate-500">Pendapatan Sewa</p>
-                      <p className="font-bold text-[#10B981]">{formatRupiah(rev)}</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] text-slate-500">
-                      <span>Progres Pelunasan Modal Unit</span>
-                      <span className="font-mono font-semibold">{cicilanPct}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                      <div className="h-full bg-[#0284C7] rounded-full" style={{ width: `${cicilanPct}%` }} />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => handleAddCicilan(u)}
-                      className="min-h-[38px] px-3 rounded-lg border border-slate-300 text-xs font-semibold text-[#172B4D] hover:bg-slate-50 inline-flex items-center gap-1.5"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-[#0284C7]" />
-                      Bayar 1x Cicilan Modal ({formatRupiah(u.cicilanPerBulan || 500000)})
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {/* 2. Laporan Pendapatan & Export CSV/XLSX */}
+      {/* 1. Laporan Pendapatan & Export CSV/XLSX */}
       {subTab === 'revenue' && (
         <div className="space-y-4">
           <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
@@ -304,10 +202,13 @@ export const ReportsView: React.FC = () => {
             </div>
           ) : (
             allExtensions.map((ex, idx) => (
-              <div key={idx} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div>
+              <div key={idx} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
                   <p className="font-mono font-bold text-[#0A2540]">
                     {ex.parentInvoice} → {ex.childInvoiceNumber}
+                    {ex.metodePembayaran && (
+                      <span className="ml-2 font-sans text-[#0284C7]">· {ex.metodePembayaran}</span>
+                    )}
                   </p>
                   <p className="text-sm font-bold text-[#172B4D]">{ex.customerNama}</p>
                   <p className="text-slate-500">
@@ -315,7 +216,17 @@ export const ReportsView: React.FC = () => {
                     {formatDateId(ex.tanggalJatuhTempoBaru)})
                   </p>
                 </div>
-                <span className="font-mono font-bold text-[#0284C7] text-sm">{formatRupiah(ex.nominal)}</span>
+                <div className="flex items-center gap-3 shrink-0">
+                  {ex.buktiFoto && (
+                    <img
+                      src={ex.buktiFoto}
+                      alt="Bukti bayar perpanjangan"
+                      referrerPolicy="no-referrer"
+                      className="w-11 h-11 rounded-lg object-cover border border-slate-200"
+                    />
+                  )}
+                  <span className="font-mono font-bold text-[#0284C7] text-sm">{formatRupiah(ex.nominal)}</span>
+                </div>
               </div>
             ))
           )}

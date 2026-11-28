@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   Cloud,
   CloudOff,
-  FileClock,
   LayoutDashboard,
   MapPin,
   Receipt,
@@ -18,7 +17,6 @@ import { AppProvider, useApp } from './context/AppContext';
 import type { MainTab } from './types';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginGate } from './components/LoginGate';
-import { DraftsDrawer } from './components/DraftsDrawer';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { DashboardView } from './modules/DashboardView';
 import { UnitsView } from './modules/UnitsView';
@@ -34,7 +32,7 @@ const NAV_TABS: Array<{ id: MainTab; label: string; shortLabel: string; icon: Re
   { id: 'units', label: 'Data Unit', shortLabel: 'Unit', icon: Snowflake },
   { id: 'customers', label: 'Pelanggan', shortLabel: 'Pelanggan', icon: Users },
   { id: 'transactions', label: 'Transaksi Sewa', shortLabel: 'Transaksi', icon: Receipt },
-  { id: 'reports', label: 'Laporan & ROI', shortLabel: 'Laporan', icon: BarChart3 },
+  { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: BarChart3 },
   { id: 'settings', label: 'Pengaturan', shortLabel: 'Setelan', icon: Settings },
 ];
 
@@ -43,7 +41,6 @@ const AppShell: React.FC = () => {
     user,
     authReady,
     settings,
-    drafts,
     syncStatus,
     pendingSyncCount,
     isOnline,
@@ -54,7 +51,13 @@ const AppShell: React.FC = () => {
     dismissToast,
   } = useApp();
 
-  const [draftsOpen, setDraftsOpen] = useState(false);
+  const [gmpQuotaReached, setGmpQuotaReached] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaReached(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   if (!authReady) {
     return (
@@ -99,6 +102,23 @@ const AppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--brand-bg)] text-[#172B4D]">
+      {gmpQuotaReached && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm no-print">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       {/* Sticky Top App Bar */}
       <header className="sticky top-0 z-30 bg-[#0A2540] text-white border-b border-white/10 pt-safe no-print">
         <div className="max-w-[960px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
@@ -155,21 +175,6 @@ const AppShell: React.FC = () => {
               className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-sky-100 hover:bg-white/10 transition-colors"
             >
               <RefreshCw className={`w-4 h-4 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDraftsOpen(true)}
-              title="Daftar Draft Tersimpan"
-              aria-label="Daftar Draft Tersimpan"
-              className="relative min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-sky-100 hover:bg-white/10 transition-colors"
-            >
-              <FileClock className="w-5 h-5" />
-              {drafts.length > 0 && (
-                <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F59E0B] text-[#0A2540] text-[10px] font-extrabold flex items-center justify-center font-mono">
-                  {drafts.length}
-                </span>
-              )}
             </button>
 
             <button
@@ -292,9 +297,6 @@ const AppShell: React.FC = () => {
           })}
         </div>
       </nav>
-
-      {/* Drafts Slide-Over Drawer */}
-      <DraftsDrawer open={draftsOpen} onClose={() => setDraftsOpen(false)} />
 
       {/* Toast Notifications Stack */}
       {toasts.length > 0 && (

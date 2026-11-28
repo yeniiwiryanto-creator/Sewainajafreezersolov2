@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Download, RotateCcw, Save } from 'lucide-react';
+import { Download, Eye, Loader2, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { RETURN_CONDITIONS, type FreezerReturn, type ReturnCondition } from '../types';
 import { formatDateId, generateId, generateReturnCode, todayIsoDate } from '../utils/format';
-import { generateReturnPdf } from '../utils/pdfGenerator';
+import { generateReturnPdf, generateReturnPdfPreview } from '../utils/pdfGenerator';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { SignaturePad } from '../components/SignaturePad';
+import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewModal';
+import { usePdfAutoOpenPreference } from '../utils/pdfAutoOpen';
 
 export const ReturnsView: React.FC = () => {
   const { user, data, settings, upsertRecord, notify } = useApp();
@@ -21,6 +23,9 @@ export const ReturnsView: React.FC = () => {
   const [customerSig, setCustomerSig] = useState('');
   const [officerSig, setOfficerSig] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pdfPreviewDoc, setPdfPreviewDoc] = useState<PdfPreviewDoc | null>(null);
+  const [downloadingReturnId, setDownloadingReturnId] = useState<string | null>(null);
+  const [autoOpenPdf] = usePdfAutoOpenPreference();
 
   const activeTransactions = useMemo(
     () =>
@@ -298,19 +303,81 @@ export const ReturnsView: React.FC = () => {
                     Kondisi: <strong>{r.kondisiKembali}</strong> → Status Unit: <strong>{r.statusUnitBaru}</strong>
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => generateReturnPdf({ ret: r, settings, mode: 'download' })}
-                  className="min-h-[40px] px-3.5 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 whitespace-nowrap shrink-0"
-                >
-                  <Download className="w-4 h-4" />
-                  PDF Bukti Kembali
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={downloadingReturnId !== null}
+                    onClick={() => {
+                      if (autoOpenPdf) {
+                        setPdfPreviewDoc({
+                          title: `Bukti Pengembalian — ${r.nomorDokumen}`,
+                          fileName: `Bukti_Pengembalian_${r.nomorDokumen.replace(/\//g, '-')}.pdf`,
+                          generate: () => generateReturnPdfPreview({ ret: r, settings }),
+                        });
+                        return;
+                      }
+                      setDownloadingReturnId(r.id);
+                      requestAnimationFrame(() => {
+                        setTimeout(() => {
+                          try {
+                            generateReturnPdf({ ret: r, settings, mode: 'download' });
+                            notify('PDF Bukti Pengembalian berhasil diunduh.', 'success');
+                          } catch {
+                            notify('Gagal membuat PDF Bukti Pengembalian.', 'error');
+                          } finally {
+                            setDownloadingReturnId(null);
+                          }
+                        }, 40);
+                      });
+                    }}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1] whitespace-nowrap disabled:opacity-60"
+                  >
+                    {downloadingReturnId === r.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : autoOpenPdf ? (
+                      <Eye className="w-4 h-4" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    {downloadingReturnId === r.id
+                      ? 'Menyiapkan...'
+                      : autoOpenPdf
+                      ? 'Buka PDF Bukti'
+                      : 'Unduh PDF Bukti'}
+                  </button>
+                  {autoOpenPdf && (
+                    <button
+                      type="button"
+                      disabled={downloadingReturnId !== null}
+                      onClick={() => {
+                        setDownloadingReturnId(r.id);
+                        requestAnimationFrame(() => {
+                          setTimeout(() => {
+                            try {
+                              generateReturnPdf({ ret: r, settings, mode: 'download' });
+                              notify('PDF Bukti Pengembalian berhasil diunduh.', 'success');
+                            } catch {
+                              notify('Gagal membuat PDF Bukti Pengembalian.', 'error');
+                            } finally {
+                              setDownloadingReturnId(null);
+                            }
+                          }, 40);
+                        });
+                      }}
+                      className="min-h-[40px] px-3.5 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 whitespace-nowrap disabled:opacity-60"
+                    >
+                      <Download className="w-4 h-4" />
+                      Unduh
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      <PdfPreviewModal doc={pdfPreviewDoc} onClose={() => setPdfPreviewDoc(null)} />
     </div>
   );
 };

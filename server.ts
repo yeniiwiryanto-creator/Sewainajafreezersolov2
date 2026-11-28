@@ -112,7 +112,148 @@ async function startServer() {
   app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'sewain-aja-freezer-soc' });
+    res.json({
+      ok: true,
+      service: 'sewain-aja-freezer-soc',
+      mapsConfigured: Boolean(process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY),
+    });
+  });
+
+  // Server-side proxy for Google Maps Geocoding REST API (avoids browser CORS trap)
+  app.get('/api/geocode', async (req, res) => {
+    try {
+      const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY;
+      if (!apiKey) {
+        res.status(503).json({ error: 'Google Maps API key belum dikonfigurasi di server.' });
+        return;
+      }
+
+      const address = typeof req.query.address === 'string' ? req.query.address.trim() : '';
+      const latlng = typeof req.query.latlng === 'string' ? req.query.latlng.trim() : '';
+      if (!address && !latlng) {
+        res.status(400).json({ error: 'Parameter address atau latlng wajib diisi.' });
+        return;
+      }
+
+      const params = new URLSearchParams({
+        key: apiKey,
+        language: 'id',
+        region: 'id',
+      });
+      if (address) {
+        params.set('address', address);
+      } else {
+        params.set('latlng', latlng);
+      }
+
+      const response = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`
+      );
+      const data = (await response.json()) as {
+        status?: string;
+        error_message?: string;
+        results?: Array<{
+          formatted_address?: string;
+          place_id?: string;
+          geometry?: { location?: { lat?: number; lng?: number } };
+        }>;
+      };
+
+      if (data.status === 'OVER_QUERY_LIMIT' || data.status === 'OVER_DAILY_LIMIT' || response.status === 429) {
+        res.status(429).json({
+          error: { status: 'RESOURCE_EXHAUSTED', message: data.error_message || 'Kuota Google Maps Geocoding terlampaui.' },
+        });
+        return;
+      }
+
+      if (data.status === 'OK' && data.results?.length) {
+        const top = data.results[0];
+        const lat = top.geometry?.location?.lat;
+        const lng = top.geometry?.location?.lng;
+        if (typeof lat === 'number' && typeof lng === 'number') {
+          res.json({
+            ok: true,
+            found: true,
+            result: {
+              lat,
+              lng,
+              formattedAddress: top.formatted_address || '',
+              placeId: top.place_id || '',
+            },
+          });
+          return;
+        }
+      }
+
+      if (data.status === 'ZERO_RESULTS') {
+        res.json({ ok: true, found: false, result: null });
+        return;
+      }
+
+      // Fallback to Places API (New) Text Search when address is provided
+      if (address) {
+        const placesRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location',
+          },
+          body: JSON.stringify({
+            textQuery: address,
+            languageCode: 'id',
+            regionCode: 'ID',
+            maxResultCount: 1,
+          }),
+        });
+        const placesData = (await placesRes.json().catch(() => ({}))) as {
+          places?: Array<{
+            id?: string;
+            formattedAddress?: string;
+            location?: { latitude?: number; longitude?: number };
+          }>;
+          error?: { status?: string; message?: string };
+        };
+
+        if (placesRes.status === 429 || placesData.error?.status === 'RESOURCE_EXHAUSTED') {
+          res.status(429).json({
+            error: {
+              status: 'RESOURCE_EXHAUSTED',
+              message: placesData.error?.message || 'Kuota Google Maps Places terlampaui.',
+            },
+          });
+          return;
+        }
+
+        const firstPlace = placesData.places?.[0];
+        if (
+          placesRes.ok &&
+          typeof firstPlace?.location?.latitude === 'number' &&
+          typeof firstPlace?.location?.longitude === 'number'
+        ) {
+          res.json({
+            ok: true,
+            found: true,
+            result: {
+              lat: firstPlace.location.latitude,
+              lng: firstPlace.location.longitude,
+              formattedAddress: firstPlace.formattedAddress || address,
+              placeId: firstPlace.id || '',
+            },
+          });
+          return;
+        }
+      }
+
+      res.status(502).json({
+        error: data.error_message || `Geocoding gagal (${data.status || 'UNKNOWN'}).`,
+        status: data.status || 'UNKNOWN',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Gagal menghubungi layanan Geocoding.';
+      console.error('Geocode proxy error:', message);
+      res.status(500).json({ error: message });
+    }
   });
 
   app.post('/api/ocr-ktp', async (req, res) => {

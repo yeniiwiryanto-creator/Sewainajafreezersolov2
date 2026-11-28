@@ -170,11 +170,12 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'userId', 'nomorInvoice', 'customerId', 'statusPembayaran', 'statusPenyewaan', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'nomorInvoice', 'customerId', 'customerNama', 'customerNik',
-          'customerWa', 'lokasiPenggunaan', 'gpsLat', 'gpsLng', 'tanggalMulai',
+          'customerWa', 'lokasiPenggunaan', 'gpsLat', 'gpsLng', 'googleMapsUrl', 'tanggalMulai',
           'tanggalAkhir', 'tanggalJatuhTempo', 'durasiHari', 'subtotalSewa',
           'ongkir', 'deposit', 'diskon', 'totalTagihan', 'totalDibayar', 'sisaTagihan',
           'statusPembayaran', 'statusPenyewaan', 'namaPetugas', 'metodePembayaran',
           'parentTransactionId', 'isExtension', 'extensionHistory', 'officerAuditLogs',
+          'fotoSerahTerima', 'fotoUnitFreezer', 'fotoDepanLokasi',
           'catatan', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && data.id is string && isValidId(data.id)
@@ -187,6 +188,7 @@ service cloud.firestore {
         && optStr(data, 'lokasiPenggunaan', 500)
         && optNum(data, 'gpsLat')
         && optNum(data, 'gpsLng')
+        && optStr(data, 'googleMapsUrl', 500)
         && optStr(data, 'tanggalMulai', 32)
         && optStr(data, 'tanggalAkhir', 32)
         && optStr(data, 'tanggalJatuhTempo', 32)
@@ -210,6 +212,9 @@ service cloud.firestore {
         && optBool(data, 'isExtension')
         && optList(data, 'extensionHistory', 50)
         && optList(data, 'officerAuditLogs', 50)
+        && optStr(data, 'fotoSerahTerima', 250000)
+        && optStr(data, 'fotoUnitFreezer', 250000)
+        && optStr(data, 'fotoDepanLokasi', 250000)
         && optStr(data, 'catatan', 1000)
         && optStr(data, 'clientCreatedAt', 64)
         && optStr(data, 'clientUpdatedAt', 64);
@@ -507,11 +512,12 @@ service cloud.firestore {
           && existing().statusPenyewaan != 'Dibatalkan'
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'customerNama', 'customerNik', 'customerWa', 'lokasiPenggunaan',
-            'gpsLat', 'gpsLng', 'tanggalMulai', 'tanggalAkhir', 'tanggalJatuhTempo',
+            'gpsLat', 'gpsLng', 'googleMapsUrl', 'tanggalMulai', 'tanggalAkhir', 'tanggalJatuhTempo',
             'durasiHari', 'subtotalSewa', 'ongkir', 'deposit', 'diskon',
             'totalTagihan', 'totalDibayar', 'sisaTagihan', 'statusPembayaran',
             'statusPenyewaan', 'namaPetugas', 'metodePembayaran',
-            'extensionHistory', 'officerAuditLogs', 'catatan', 'clientUpdatedAt', 'updatedAt'
+            'extensionHistory', 'officerAuditLogs', 'fotoSerahTerima', 'fotoUnitFreezer',
+            'fotoDepanLokasi', 'catatan', 'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isVerifiedOwner(userId) && isValidId(docId);
       }

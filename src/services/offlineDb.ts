@@ -4,7 +4,6 @@ import {
   type AppDataState,
   type BaseEntity,
   type CollectionName,
-  type FormDraft,
   type SyncQueueItem,
 } from '../types';
 
@@ -94,27 +93,6 @@ export async function clearLocalCollections(
     }
     await tx.done;
   }
-}
-
-export async function getAllDrafts(): Promise<FormDraft[]> {
-  const db = await getOfflineDb();
-  const list = (await db.getAll('drafts')) as FormDraft[];
-  return list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-}
-
-export async function saveDraft(draft: FormDraft): Promise<void> {
-  const db = await getOfflineDb();
-  await db.put('drafts', draft);
-}
-
-export async function deleteDraft(id: string): Promise<void> {
-  const db = await getOfflineDb();
-  await db.delete('drafts', id);
-}
-
-export async function clearAllDrafts(): Promise<void> {
-  const db = await getOfflineDb();
-  await db.clear('drafts');
 }
 
 export async function enqueueSyncItem(item: SyncQueueItem): Promise<void> {

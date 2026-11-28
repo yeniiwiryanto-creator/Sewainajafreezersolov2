@@ -10,6 +10,7 @@ interface PhotoUploaderProps {
   onChange: (nextValues: string[]) => void;
   entityType?: string;
   entityId?: string;
+  maxBytes?: number;
 }
 
 export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
@@ -18,6 +19,7 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
   onChange,
   entityType,
   entityId,
+  maxBytes,
 }) => {
   const { settings, upsertRecord, user, notify } = useApp();
   const [busySlot, setBusySlot] = useState<number | null>(null);
@@ -30,6 +32,7 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
       const compressed = await compressImageFile(file, {
         maxDimensionPx: settings.photoCompression?.maxDimensionPx || 900,
         quality: settings.photoCompression?.quality || 0.72,
+        maxBytes,
       });
       const next = [...labels.map((_, i) => values[i] || '')];
       next[idx] = compressed.dataUrl;
@@ -116,7 +119,11 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
                           accept="image/*"
                           capture="environment"
                           className="hidden"
-                          onChange={(e) => handleFileChange(idx, e.target.files?.[0])}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.currentTarget.value = '';
+                            handleFileChange(idx, f);
+                          }}
                         />
                       </label>
                       <label className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[#172B4D] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50">
@@ -126,7 +133,11 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
                           type="file"
                           accept="image/*"
                           className="hidden"
-                          onChange={(e) => handleFileChange(idx, e.target.files?.[0])}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.currentTarget.value = '';
+                            handleFileChange(idx, f);
+                          }}
                         />
                       </label>
                     </div>

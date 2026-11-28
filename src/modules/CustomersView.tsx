@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  MapPin,
   Plus,
   Receipt,
   Save,
@@ -33,8 +34,16 @@ import {
   validateTanggalLahirDmy,
 } from '../utils/format';
 import { compressImageFile } from '../utils/imageCompress';
-import { generateContractPdf } from '../utils/pdfGenerator';
+import { generateContractPdfPreview } from '../utils/pdfGenerator';
 import { PhotoUploader } from '../components/PhotoUploader';
+import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewModal';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
+import {
+  GoogleLocationsOverviewMap,
+  GoogleMapPicker,
+  geocodeAddressViaProxy,
+  type OverviewMapPoint,
+} from '../components/GoogleMapPicker';
 
 const EMPTY_CUSTOMER = (userId: string, existingCodes: string[]): Customer => ({
   id: generateId('cust'),
@@ -104,8 +113,6 @@ export const CustomersView: React.FC = () => {
     settings,
     upsertRecord,
     deleteRecord,
-    saveFormDraft,
-    removeFormDraft,
     navIntent,
     clearNavIntent,
     navigateWithIntent,
@@ -113,11 +120,20 @@ export const CustomersView: React.FC = () => {
   } = useApp();
 
   const [search, setSearch] = useState('');
+  const [showOverviewMap, setShowOverviewMap] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Customer | null>(null);
+  const [detailPinDraft, setDetailPinDraft] = useState<{
+    lat: number;
+    lng: number;
+    googleMapsUrl: string;
+  } | null>(null);
+  const [savingDetailPin, setSavingDetailPin] = useState(false);
   const [isNew, setIsNew] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [pdfPreviewDoc, setPdfPreviewDoc] = useState<PdfPreviewDoc | null>(null);
+  const [deletingCustomer, setDeletingCustomer] = useState<Customer | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // OCR KTP state
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -129,6 +145,133 @@ export const CustomersView: React.FC = () => {
   const [heldFields, setHeldFields] = useState<Array<{ label: string; custKey: keyof Customer; value: string; confidence: number }>>([]);
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrAbortReasonRef = useRef<'user' | 'timeout' | null>(null);
+
+  // Auto-geocode KTP address state
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [geoStatus, setGeoStatus] = useState('');
+  const [pinMode, setPinMode] = useState<'auto' | 'manual' | 'gps' | null>(null);
+  const manualPinAddrRef = useRef<string | null>(null);
+  const initialEditAddrRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setDetailPinDraft(null);
+  }, [selectedDetail?.id]);
+
+  const ktpAddressQuery = useMemo(() => {
+    if (!editing) return '';
+    return [
+      editing.alamatKtp,
+      editing.kelurahanDesa,
+      editing.kecamatan,
+      editing.kabupatenKota,
+      editing.provinsi,
+    ]
+      .map((s) => (s || '').trim())
+      .filter(Boolean)
+      .join(', ');
+  }, [
+    editing?.alamatKtp,
+    editing?.kelurahanDesa,
+    editing?.kecamatan,
+    editing?.kabupatenKota,
+    editing?.provinsi,
+  ]);
+
+  const hasEnoughKtpAddress = Boolean(
+    editing &&
+      (editing.alamatKtp.trim().length >= 4 ||
+        editing.kelurahanDesa.trim().length >= 3 ||
+        editing.kecamatan.trim().length >= 3)
+  );
+
+  useEffect(() => {
+    if (!editing || !hasEnoughKtpAddress) return;
+    if (manualPinAddrRef.current === ktpAddressQuery) return;
+    if (
+      initialEditAddrRef.current === ktpAddressQuery &&
+      typeof editing.gpsLat === 'number' &&
+      typeof editing.gpsLng === 'number'
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        setGeoLoading(true);
+        setGeoStatus('Mencari koordinat otomatis dari alamat KTP...');
+        const res = await geocodeAddressViaProxy(ktpAddressQuery, controller.signal);
+        if (controller.signal.aborted) return;
+        if (res.found && res.result) {
+          const lat = Number(res.result.lat.toFixed(6));
+          const lng = Number(res.result.lng.toFixed(6));
+          setEditing((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  gpsLat: lat,
+                  gpsLng: lng,
+                  googleMapsUrl: buildGoogleMapsUrl(lat, lng),
+                }
+              : prev
+          );
+          setGeoStatus('Koordinat otomatis terisi dari alamat KTP. Geser pin jika perlu penyesuaian.');
+          setPinMode('auto');
+        } else {
+          setGeoStatus(res.error || 'Alamat KTP belum ditemukan di peta. Silakan geser pin manual.');
+        }
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === 'AbortError')) {
+          setGeoStatus('Gagal mencari koordinat otomatis. Anda dapat memilih titik manual di peta.');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setGeoLoading(false);
+        }
+      }
+    }, 800);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [ktpAddressQuery, hasEnoughKtpAddress, editing?.id]);
+
+  const handleManualGeocodeKtp = async () => {
+    if (!editing || !ktpAddressQuery || ktpAddressQuery.length < 4) {
+      notify('Lengkapi alamat KTP terlebih dahulu.', 'warning');
+      return;
+    }
+    manualPinAddrRef.current = null;
+    setGeoLoading(true);
+    setGeoStatus('Menyelaraskan titik peta dari alamat KTP...');
+    try {
+      const res = await geocodeAddressViaProxy(ktpAddressQuery);
+      if (res.found && res.result) {
+        const lat = Number(res.result.lat.toFixed(6));
+        const lng = Number(res.result.lng.toFixed(6));
+        setEditing((prev) =>
+          prev
+            ? {
+                ...prev,
+                gpsLat: lat,
+                gpsLng: lng,
+                googleMapsUrl: buildGoogleMapsUrl(lat, lng),
+              }
+            : prev
+        );
+        setGeoStatus('Koordinat berhasil diperbarui dari alamat KTP.');
+        notify('Koordinat peta diperbarui sesuai alamat KTP.', 'success');
+      } else {
+        setGeoStatus(res.error || 'Alamat tidak ditemukan. Silakan klik peta secara manual.');
+        notify(res.error || 'Alamat KTP tidak ditemukan di Google Maps.', 'warning');
+      }
+    } catch {
+      setGeoStatus('Gagal menyelaraskan koordinat.');
+    } finally {
+      setGeoLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!ocrLoading) return;
@@ -147,33 +290,12 @@ export const CustomersView: React.FC = () => {
 
   useEffect(() => {
     if (!navIntent || navIntent.tab !== 'customers') return;
-    if (navIntent.action === 'resume-draft' && navIntent.draft) {
-      const payload = navIntent.draft.payload as unknown as Customer;
-      setEditing({ ...EMPTY_CUSTOMER(user?.uid || '', []), ...payload });
-      setIsNew(!data.customers.some((c) => c.id === payload.id));
-      setActiveDraftId(navIntent.draft.id);
-    } else if (navIntent.entityId) {
+    if (navIntent.entityId) {
       const found = data.customers.find((c) => c.id === navIntent.entityId);
       if (found) setSelectedDetail(found);
     }
     clearNavIntent();
-  }, [navIntent, clearNavIntent, data.customers, user?.uid]);
-
-  useEffect(() => {
-    if (!editing) return;
-    const timer = setTimeout(() => {
-      const draftId = activeDraftId || `draft_cust_${editing.id}`;
-      setActiveDraftId(draftId);
-      saveFormDraft(
-        'customer',
-        editing.nama || editing.kodePelanggan || 'Draft Pelanggan Baru',
-        `NIK ${editing.nik || '-'} · ${editing.noWa || '-'}`,
-        editing as unknown as Record<string, unknown>,
-        draftId
-      );
-    }, 900);
-    return () => clearTimeout(timer);
-  }, [editing, activeDraftId, saveFormDraft]);
+  }, [navIntent, clearNavIntent, data.customers]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -187,6 +309,67 @@ export const CustomersView: React.FC = () => {
         (c.lokasiPenggunaanDefault || '').toLowerCase().includes(q)
     );
   }, [data.customers, search]);
+
+  const mappedCustomerPoints = useMemo<OverviewMapPoint[]>(() => {
+    return filtered
+      .filter(
+        (c) =>
+          typeof c.gpsLat === 'number' &&
+          typeof c.gpsLng === 'number' &&
+          Number.isFinite(c.gpsLat) &&
+          Number.isFinite(c.gpsLng)
+      )
+      .map((c) => ({
+        id: c.id,
+        title: c.nama,
+        subtitle: `${c.kodePelanggan}${c.namaUsaha ? ` · ${c.namaUsaha}` : ''}`,
+        address: c.lokasiPenggunaanDefault || c.alamatKtp || '-',
+        lat: c.gpsLat as number,
+        lng: c.gpsLng as number,
+      }));
+  }, [filtered]);
+
+  const handleSaveDetailPin = async () => {
+    if (!selectedDetail || !detailPinDraft) return;
+    setSavingDetailPin(true);
+    try {
+      const updated = await upsertRecord('customers', {
+        ...selectedDetail,
+        gpsLat: detailPinDraft.lat,
+        gpsLng: detailPinDraft.lng,
+        googleMapsUrl: detailPinDraft.googleMapsUrl,
+      });
+      setSelectedDetail(updated);
+      setDetailPinDraft(null);
+      notify('Koordinat lokasi pelanggan berhasil diperbarui.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui koordinat pelanggan.', 'error');
+    } finally {
+      setSavingDetailPin(false);
+    }
+  };
+
+  const handleOverviewCustomerDrag = async (
+    custId: string,
+    lat: number,
+    lng: number,
+    googleMapsUrl: string
+  ) => {
+    const target = data.customers.find((c) => c.id === custId);
+    if (!target) return;
+    try {
+      const updated = await upsertRecord('customers', {
+        ...target,
+        gpsLat: lat,
+        gpsLng: lng,
+        googleMapsUrl,
+      });
+      if (selectedDetail?.id === updated.id) setSelectedDetail(updated);
+      notify(`Titik GPS ${target.nama} diperbarui (${lat.toFixed(5)}, ${lng.toFixed(5)}).`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui titik GPS.', 'error');
+    }
+  };
 
   const resetOcrState = () => {
     ocrAbortReasonRef.current = 'user';
@@ -202,6 +385,9 @@ export const CustomersView: React.FC = () => {
 
   const openCreate = () => {
     resetOcrState();
+    manualPinAddrRef.current = null;
+    initialEditAddrRef.current = null;
+    setGeoStatus('');
     setEditing(
       EMPTY_CUSTOMER(
         user?.uid || '',
@@ -209,14 +395,24 @@ export const CustomersView: React.FC = () => {
       )
     );
     setIsNew(true);
-    setActiveDraftId(null);
   };
 
   const openEdit = (c: Customer) => {
     resetOcrState();
+    manualPinAddrRef.current = null;
+    initialEditAddrRef.current = [
+      c.alamatKtp,
+      c.kelurahanDesa,
+      c.kecamatan,
+      c.kabupatenKota,
+      c.provinsi,
+    ]
+      .map((s) => (s || '').trim())
+      .filter(Boolean)
+      .join(', ');
+    setGeoStatus('');
     setEditing({ ...c });
     setIsNew(false);
-    setActiveDraftId(null);
   };
 
   const handleContactPicker = async () => {
@@ -447,9 +643,7 @@ export const CustomersView: React.FC = () => {
         googleMapsUrl:
           editing.googleMapsUrl || buildGoogleMapsUrl(editing.gpsLat, editing.gpsLng),
       });
-      if (activeDraftId) await removeFormDraft(activeDraftId);
       setEditing(null);
-      setActiveDraftId(null);
       if (selectedDetail?.id === saved.id) setSelectedDetail(saved);
       notify(isNew ? 'Pelanggan baru berhasil disimpan.' : 'Data pelanggan diperbarui.', 'success');
     } catch (err) {
@@ -492,18 +686,60 @@ export const CustomersView: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold text-[#172B4D]">Data Pelanggan</h2>
           <p className="text-xs text-slate-500">
-            Total {data.customers.length} pelanggan · Dilengkapi Scan OCR e-KTP Gemini Vision
+            Total {data.customers.length} pelanggan · {mappedCustomerPoints.length} bertitik GPS · Scan OCR e-KTP
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Tambah Pelanggan
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowOverviewMap((v) => !v)}
+            className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+              showOverviewMap
+                ? 'bg-[#0A2540] border-[#0A2540] text-white'
+                : 'bg-white border-slate-300 text-[#0A2540] hover:bg-slate-50'
+            }`}
+          >
+            <MapPin className="w-4 h-4 text-[#0284C7]" />
+            {showOverviewMap ? 'Tutup Peta' : `Peta Pelanggan (${mappedCustomerPoints.length})`}
+          </button>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Tambah Pelanggan
+          </button>
+        </div>
       </div>
+
+      {/* Interactive Overview Google Map for Customers */}
+      {showOverviewMap && (
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#0A2540] flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-[#0284C7]" />
+                Peta Interaktif Lokasi Pelanggan (Google Maps)
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Klik marker untuk detail pelanggan, atau tahan &amp; geser marker langsung untuk koreksi koordinat.
+              </p>
+            </div>
+          </div>
+          <GoogleLocationsOverviewMap
+            points={mappedCustomerPoints}
+            heightClass="h-[270px] sm:h-[320px]"
+            emptyText="Belum ada pelanggan dengan koordinat GPS. Buka form Tambah/Edit Pelanggan atau Detail Pelanggan untuk menandai lokasi di peta."
+            onMarkerDragEnd={handleOverviewCustomerDrag}
+            onSelectPoint={(id) => {
+              const found = data.customers.find((c) => c.id === id);
+              if (found) setSelectedDetail(found);
+            }}
+            actionLabel="Buka Detail"
+          />
+        </div>
+      )}
 
       {/* Search */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
@@ -617,11 +853,7 @@ export const CustomersView: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (!window.confirm(`Hapus pelanggan ${c.nama}?`)) return;
-                        await deleteRecord('customers', c.id);
-                        notify('Pelanggan dihapus.', 'info');
-                      }}
+                      onClick={() => setDeletingCustomer(c)}
                       className="min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center"
                       aria-label="Hapus pelanggan"
                     >
@@ -684,20 +916,24 @@ export const CustomersView: React.FC = () => {
                     }
                     const items = data.transaction_unit_items.filter((i) => i.transactionId === latestTx.id);
                     const sig = data.transaction_signatures.find((s) => s.transactionId === latestTx.id);
-                    generateContractPdf({
-                      transaction: latestTx,
-                      items,
-                      customer: selectedDetail,
-                      signature: sig,
-                      settings,
-                      mode: 'download',
+                    const customerSnapshot = selectedDetail;
+                    setPdfPreviewDoc({
+                      title: `Pratinjau Surat Perjanjian — ${latestTx.nomorInvoice}`,
+                      fileName: `Perjanjian_Sewa_${latestTx.nomorInvoice.replace(/\//g, '-')}.pdf`,
+                      generate: () =>
+                        generateContractPdfPreview({
+                          transaction: latestTx,
+                          items,
+                          customer: customerSnapshot,
+                          signature: sig,
+                          settings,
+                        }),
                     });
-                    notify('Surat Perjanjian Sewa diunduh.', 'success');
                   }}
                   className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-[#172B4D] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50"
                 >
                   <FileText className="w-4 h-4 text-[#0284C7]" />
-                  Cetak Kontrak
+                  Lihat / Cetak Kontrak
                 </button>
                 <button
                   type="button"
@@ -733,9 +969,9 @@ export const CustomersView: React.FC = () => {
                 <p><strong>HP / WA:</strong> <span className="font-mono">{selectedDetail.noHp || '-'} / {selectedDetail.noWa || '-'}</span></p>
                 <p><strong>Alamat KTP:</strong> {selectedDetail.alamatKtp || '-'} RT/RW {selectedDetail.rtRw || '-'}, {selectedDetail.kelurahanDesa}, {selectedDetail.kecamatan}, {selectedDetail.kabupatenKota}</p>
                 <p><strong>Lokasi Penggunaan:</strong> {selectedDetail.lokasiPenggunaanDefault || '-'}</p>
-                {selectedDetail.googleMapsUrl && (
+                {(detailPinDraft?.googleMapsUrl || selectedDetail.googleMapsUrl) && (
                   <a
-                    href={selectedDetail.googleMapsUrl}
+                    href={detailPinDraft?.googleMapsUrl || selectedDetail.googleMapsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[#0284C7] font-semibold underline pt-1"
@@ -743,6 +979,42 @@ export const CustomersView: React.FC = () => {
                     Buka Lokasi di Google Maps <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
+              </div>
+
+              {/* Interactive Draggable Google Map in Customer Detail */}
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#0284C7]" />
+                      Peta Lokasi Pelanggan (Pin Dapat Digeser)
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Geser marker atau klik peta untuk menyesuaikan koordinat jika titik otomatis kurang presisi.
+                    </p>
+                  </div>
+                  {detailPinDraft && (
+                    <button
+                      type="button"
+                      disabled={savingDetailPin}
+                      onClick={handleSaveDetailPin}
+                      className="min-h-[38px] px-3 rounded-lg bg-[#10B981] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-600 disabled:opacity-60"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      {savingDetailPin ? 'Menyimpan...' : 'Simpan Titik GPS'}
+                    </button>
+                  )}
+                </div>
+                <GoogleMapPicker
+                  lat={detailPinDraft ? detailPinDraft.lat : selectedDetail.gpsLat}
+                  lng={detailPinDraft ? detailPinDraft.lng : selectedDetail.gpsLng}
+                  heightClass="h-[220px] sm:h-[250px]"
+                  markerLabel={`Lokasi ${selectedDetail.nama} (geser untuk menyesuaikan)`}
+                  helperText="Tahan & geser marker di peta (atau aktifkan mode Satelit) lalu klik Simpan Titik GPS."
+                  onSelectLocation={({ lat, lng, googleMapsUrl }) => {
+                    setDetailPinDraft({ lat, lng, googleMapsUrl });
+                  }}
+                />
               </div>
 
               {/* Timeline Aktivitas Pelanggan */}
@@ -789,6 +1061,29 @@ export const CustomersView: React.FC = () => {
                   );
                 })()}
               </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDeletingCustomer(selectedDetail)}
+                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-4 h-4" />
+                Hapus Pelanggan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedDetail;
+                  setSelectedDetail(null);
+                  openEdit(target);
+                }}
+                className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1]"
+              >
+                <Edit3 className="w-4 h-4" />
+                Edit Biodata
+              </button>
             </div>
           </div>
         </div>
@@ -1215,19 +1510,126 @@ export const CustomersView: React.FC = () => {
                     />
                   </div>
                 </div>
+
+                {/* Koordinat Otomatis Alamat KTP & Visual Google Maps Picker */}
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-[#0A2540]">
+                        Koordinat &amp; Peta Alamat KTP (Google Maps)
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {geoLoading
+                          ? 'Mencari koordinat otomatis dari alamat KTP...'
+                          : geoStatus || 'Latitude & Longitude terisi otomatis saat alamat KTP diisi.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleManualGeocodeKtp}
+                      disabled={geoLoading}
+                      className="min-h-[36px] px-3 rounded-lg border border-[#0284C7] bg-white text-[#0284C7] text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
+                    >
+                      {geoLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Crosshair className="w-3.5 h-3.5" />
+                      )}
+                      Cari dari Alamat KTP
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Latitude (Otomatis / Manual)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={editing.gpsLat ?? ''}
+                        onChange={(e) => {
+                          const nextLat = e.target.value === '' ? null : Number(e.target.value);
+                          manualPinAddrRef.current = ktpAddressQuery;
+                          setEditing({
+                            ...editing,
+                            gpsLat: nextLat,
+                            googleMapsUrl: buildGoogleMapsUrl(nextLat, editing.gpsLng),
+                          });
+                        }}
+                        placeholder="-7.566600"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Longitude (Otomatis / Manual)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={editing.gpsLng ?? ''}
+                        onChange={(e) => {
+                          const nextLng = e.target.value === '' ? null : Number(e.target.value);
+                          manualPinAddrRef.current = ktpAddressQuery;
+                          setEditing({
+                            ...editing,
+                            gpsLng: nextLng,
+                            googleMapsUrl: buildGoogleMapsUrl(editing.gpsLat, nextLng),
+                          });
+                        }}
+                        placeholder="110.816700"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <GoogleMapPicker
+                    lat={editing.gpsLat}
+                    lng={editing.gpsLng}
+                    heightClass="h-[230px] sm:h-[260px]"
+                    markerLabel="Geser marker untuk menentukan titik GPS pelanggan secara akurat"
+                    helperText={
+                      pinMode === 'manual'
+                        ? 'Titik disesuaikan manual lewat marker peta. Anda masih bisa menggeser pin untuk akurasi.'
+                        : 'Jika titik otomatis kurang akurat, tahan & geser marker di peta (gunakan mode Satelit untuk presisi tinggi).'
+                    }
+                    onSelectLocation={({ lat, lng, googleMapsUrl, source }) => {
+                      manualPinAddrRef.current = ktpAddressQuery;
+                      setPinMode(source === 'gps' ? 'gps' : 'manual');
+                      setGeoStatus(
+                        source === 'marker-drag'
+                          ? 'Titik GPS disesuaikan dengan menggeser marker.'
+                          : source === 'gps'
+                            ? 'Titik GPS diambil dari lokasi perangkat saat ini.'
+                            : 'Titik GPS dipilih manual di peta.'
+                      );
+                      setEditing((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              gpsLat: lat,
+                              gpsLng: lng,
+                              googleMapsUrl,
+                            }
+                          : prev
+                      );
+                    }}
+                  />
+                </div>
               </div>
 
-              {/* Lokasi Penggunaan Default + GPS */}
+              {/* Lokasi Penggunaan Default */}
               <div className="pt-4 border-t border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-[#0A2540]">Lokasi Penggunaan Freezer Default &amp; GPS</h4>
+                  <h4 className="text-xs font-bold text-[#0A2540]">Lokasi Penggunaan Freezer Default</h4>
                   <button
                     type="button"
                     onClick={handleCaptureGps}
                     className="min-h-[38px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     <Crosshair className="w-3.5 h-3.5" />
-                    Ambil GPS
+                    Ambil GPS Perangkat
                   </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1264,18 +1666,16 @@ export const CustomersView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Foto KTP & Pelanggan */}
+              {/* Foto KTP (1 Slot: Foto KTP Depan) */}
               <div className="pt-4 border-t border-slate-200 space-y-2">
-                <h4 className="text-xs font-bold text-[#0A2540]">Foto KTP &amp; Foto Pelanggan</h4>
+                <h4 className="text-xs font-bold text-[#0A2540]">Foto KTP</h4>
                 <PhotoUploader
-                  labels={['Foto KTP Depan', 'Foto KTP Belakang', 'Foto Pelanggan']}
-                  values={[editing.fotoKtpDepan, editing.fotoKtpBelakang, editing.fotoPelanggan]}
-                  onChange={([ktpD, ktpB, fotoP]) =>
+                  labels={['Foto KTP Depan']}
+                  values={[editing.fotoKtpDepan]}
+                  onChange={([ktpD]) =>
                     setEditing({
                       ...editing,
                       fotoKtpDepan: ktpD || '',
-                      fotoKtpBelakang: ktpB || '',
-                      fotoPelanggan: fotoP || '',
                     })
                   }
                   entityType="customer"
@@ -1307,6 +1707,49 @@ export const CustomersView: React.FC = () => {
           </form>
         </div>
       )}
+
+      <PdfPreviewModal doc={pdfPreviewDoc} onClose={() => setPdfPreviewDoc(null)} />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingCustomer)}
+        title="Hapus Data Pelanggan?"
+        itemLabel={
+          deletingCustomer
+            ? `${deletingCustomer.nama} (${deletingCustomer.kodePelanggan})`
+            : ''
+        }
+        description="Data biodata, alamat, dan foto KTP pelanggan ini akan dihapus permanen dari penyimpanan lokal dan Firestore."
+        warningNote={(() => {
+          if (!deletingCustomer) return undefined;
+          const txCount = data.transactions.filter(
+            (t) => t.customerId === deletingCustomer.id
+          ).length;
+          return txCount > 0
+            ? `Perhatian: Pelanggan ini memiliki ${txCount} riwayat transaksi. Riwayat transaksi tidak otomatis dihapus.`
+            : undefined;
+        })()}
+        loading={deleting}
+        onCancel={() => setDeletingCustomer(null)}
+        onConfirm={async () => {
+          if (!deletingCustomer) return;
+          setDeleting(true);
+          try {
+            await deleteRecord('customers', deletingCustomer.id);
+            if (selectedDetail?.id === deletingCustomer.id) {
+              setSelectedDetail(null);
+            }
+            if (editing?.id === deletingCustomer.id) {
+              setEditing(null);
+            }
+            notify(`Pelanggan ${deletingCustomer.nama} berhasil dihapus.`, 'success');
+            setDeletingCustomer(null);
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'Gagal menghapus pelanggan.', 'error');
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 };

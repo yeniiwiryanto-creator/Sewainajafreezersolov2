@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarPlus,
+  Crosshair,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   FileText,
+  Loader2,
+  MapPin,
   PenTool,
   Plus,
   Printer,
@@ -30,6 +34,7 @@ import {
 } from '../types';
 import {
   addDaysIso,
+  buildGoogleMapsUrl,
   buildWhatsAppLink,
   formatDateId,
   formatRupiah,
@@ -37,9 +42,27 @@ import {
   generateInvoiceCode,
   todayIsoDate,
 } from '../utils/format';
-import { generateContractPdf, generateInvoicePdf } from '../utils/pdfGenerator';
+import {
+  generateContractPdf,
+  generateContractPdfPreview,
+  generateInvoicePdf,
+  generateInvoicePdfPreview,
+} from '../utils/pdfGenerator';
 import { SignaturePad } from '../components/SignaturePad';
 import { PhotoUploader } from '../components/PhotoUploader';
+import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewModal';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
+import {
+  createPdfBlobUrl,
+  printPdfBlobViaHiddenIframe,
+  usePdfAutoOpenPreference,
+} from '../utils/pdfAutoOpen';
+import {
+  GoogleLocationsOverviewMap,
+  GoogleMapPicker,
+  geocodeAddressViaProxy,
+  type OverviewMapPoint,
+} from '../components/GoogleMapPicker';
 
 interface DraftUnitSelection {
   id: string;
@@ -60,8 +83,6 @@ export const TransactionsView: React.FC = () => {
     settings,
     upsertRecord,
     deleteRecord,
-    saveFormDraft,
-    removeFormDraft,
     navIntent,
     clearNavIntent,
     notify,
@@ -69,7 +90,15 @@ export const TransactionsView: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [showOverviewMap, setShowOverviewMap] = useState(false);
   const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
+  const [detailPinDraft, setDetailPinDraft] = useState<{
+    lat: number;
+    lng: number;
+    googleMapsUrl: string;
+    formattedAddress?: string;
+  } | null>(null);
+  const [savingDetailPin, setSavingDetailPin] = useState(false);
 
   // Create / Edit Transaction Modal State
   const [showForm, setShowForm] = useState(false);
@@ -77,6 +106,12 @@ export const TransactionsView: React.FC = () => {
   const [nomorInvoice, setNomorInvoice] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [lokasiPenggunaan, setLokasiPenggunaan] = useState('');
+  const [txGpsLat, setTxGpsLat] = useState<number | null>(null);
+  const [txGpsLng, setTxGpsLng] = useState<number | null>(null);
+  const [txGoogleMapsUrl, setTxGoogleMapsUrl] = useState('');
+  const [txGeoBusy, setTxGeoBusy] = useState(false);
+  const [txPinStatus, setTxPinStatus] = useState('');
+  const [txDocPhotos, setTxDocPhotos] = useState<string[]>(['', '', '']);
   const [tanggalMulai, setTanggalMulai] = useState(todayIsoDate());
   const [durasiHari, setDurasiHari] = useState(30);
   const [tanggalAkhir, setTanggalAkhir] = useState(addDaysIso(todayIsoDate(), 30));
@@ -91,7 +126,6 @@ export const TransactionsView: React.FC = () => {
   const [metodePembayaran, setMetodePembayaran] = useState('Transfer Bank');
   const [catatan, setCatatan] = useState('');
   const [selectedUnits, setSelectedUnits] = useState<DraftUnitSelection[]>([]);
-  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Payment Allocation Modal
@@ -111,10 +145,17 @@ export const TransactionsView: React.FC = () => {
   const [showExtModal, setShowExtModal] = useState(false);
   const [extDays, setExtDays] = useState(30);
   const [extNominal, setExtNominal] = useState(0);
+  const [extPayMethod, setExtPayMethod] = useState<'Transfer' | 'Cash' | 'QRIS'>('Transfer');
+  const [extPayPhoto, setExtPayPhoto] = useState<string[]>(['']);
+  const [extMarkPaid, setExtMarkPaid] = useState(true);
   const [extNote, setExtNote] = useState('');
 
-  // PDF Preview Modal
-  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  // PDF Preview & Download Progress
+  const [pdfPreviewDoc, setPdfPreviewDoc] = useState<PdfPreviewDoc | null>(null);
+  const [pdfDownloading, setPdfDownloading] = useState<'invoice' | 'contract' | 'print' | null>(null);
+  const [autoOpenPdf, setAutoOpenPdf] = usePdfAutoOpenPreference();
+  const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
+  const [deletingTxLoading, setDeletingTxLoading] = useState(false);
 
   const selectedTx = useMemo(
     () => data.transactions.find((t) => t.id === selectedTxId) || null,
@@ -148,7 +189,12 @@ export const TransactionsView: React.FC = () => {
     setEditingTxId(null);
     setNomorInvoice(generateInvoiceCode(data.transactions.map((t) => t.nomorInvoice)));
     setCustomerId(prefillCustomerId);
-    setLokasiPenggunaan(cust?.lokasiPenggunaanDefault || '');
+    setLokasiPenggunaan(cust?.lokasiPenggunaanDefault || cust?.alamatKtp || '');
+    setTxGpsLat(cust?.gpsLat ?? null);
+    setTxGpsLng(cust?.gpsLng ?? null);
+    setTxGoogleMapsUrl(cust?.googleMapsUrl || buildGoogleMapsUrl(cust?.gpsLat, cust?.gpsLng));
+    setTxPinStatus(cust?.gpsLat != null ? 'Titik awal dari data pelanggan. Geser pin jika lokasi pemasangan berbeda.' : '');
+    setTxDocPhotos(['', '', '']);
     setTanggalMulai(start);
     setDurasiHari(30);
     setTanggalAkhir(addDaysIso(start, 30));
@@ -163,7 +209,6 @@ export const TransactionsView: React.FC = () => {
     setMetodePembayaran('Transfer Bank');
     setCatatan('');
     setSelectedUnits([]);
-    setActiveDraftId(null);
   };
 
   // Handle Navigation Intents
@@ -173,24 +218,6 @@ export const TransactionsView: React.FC = () => {
       const cId = navIntent.action.replace('new-for-customer:', '');
       resetForm(cId);
       setShowForm(true);
-    } else if (navIntent.action === 'resume-draft' && navIntent.draft) {
-      const p = navIntent.draft.payload as Record<string, unknown>;
-      setEditingTxId((p.editingTxId as string) || null);
-      setNomorInvoice(String(p.nomorInvoice || generateInvoiceCode(data.transactions.map((t) => t.nomorInvoice))));
-      setCustomerId(String(p.customerId || ''));
-      setLokasiPenggunaan(String(p.lokasiPenggunaan || ''));
-      setTanggalMulai(String(p.tanggalMulai || todayIsoDate()));
-      setDurasiHari(Number(p.durasiHari || 30));
-      setTanggalAkhir(String(p.tanggalAkhir || addDaysIso(todayIsoDate(), 30)));
-      setTanggalJatuhTempo(String(p.tanggalJatuhTempo || addDaysIso(todayIsoDate(), 30)));
-      setOngkir(Number(p.ongkir || 0));
-      setDeposit(Number(p.deposit || 0));
-      setDiskon(Number(p.diskon || 0));
-      setStatusPenyewaan((p.statusPenyewaan as RentalStatus) || 'Dalam Penyewaan');
-      setNamaPetugas(String(p.namaPetugas || ''));
-      setSelectedUnits((p.selectedUnits as DraftUnitSelection[]) || []);
-      setActiveDraftId(navIntent.draft.id);
-      setShowForm(true);
     } else if (navIntent.entityId) {
       setSelectedTxId(navIntent.entityId);
       if (navIntent.action === 'open-payment') {
@@ -199,58 +226,6 @@ export const TransactionsView: React.FC = () => {
     }
     clearNavIntent();
   }, [navIntent, clearNavIntent, data.transactions]);
-
-  // Auto-save transaction draft
-  useEffect(() => {
-    if (!showForm) return;
-    const timer = setTimeout(() => {
-      const draftId = activeDraftId || `draft_tx_${nomorInvoice || 'new'}`;
-      setActiveDraftId(draftId);
-      const cust = data.customers.find((c) => c.id === customerId);
-      saveFormDraft(
-        'transaction',
-        `${nomorInvoice || 'Draft Transaksi'} — ${cust?.nama || 'Belum pilih pelanggan'}`,
-        `${selectedUnits.length} unit dipilih · ${durasiHari} hari`,
-        {
-          editingTxId,
-          nomorInvoice,
-          customerId,
-          lokasiPenggunaan,
-          tanggalMulai,
-          durasiHari,
-          tanggalAkhir,
-          tanggalJatuhTempo,
-          ongkir,
-          deposit,
-          diskon,
-          statusPenyewaan,
-          namaPetugas,
-          selectedUnits,
-        },
-        draftId
-      );
-    }, 900);
-    return () => clearTimeout(timer);
-  }, [
-    showForm,
-    editingTxId,
-    nomorInvoice,
-    customerId,
-    lokasiPenggunaan,
-    tanggalMulai,
-    durasiHari,
-    tanggalAkhir,
-    tanggalJatuhTempo,
-    ongkir,
-    deposit,
-    diskon,
-    statusPenyewaan,
-    namaPetugas,
-    selectedUnits,
-    activeDraftId,
-    data.customers,
-    saveFormDraft,
-  ]);
 
   const subtotalSewa = useMemo(
     () => selectedUnits.reduce((sum, u) => sum + Number(u.hargaSewa || 0), 0),
@@ -299,6 +274,10 @@ export const TransactionsView: React.FC = () => {
     setNomorInvoice(tx.nomorInvoice);
     setCustomerId(tx.customerId);
     setLokasiPenggunaan(tx.lokasiPenggunaan);
+    setTxGpsLat(tx.gpsLat ?? null);
+    setTxGpsLng(tx.gpsLng ?? null);
+    setTxGoogleMapsUrl(tx.googleMapsUrl || buildGoogleMapsUrl(tx.gpsLat, tx.gpsLng));
+    setTxDocPhotos([tx.fotoSerahTerima || '', tx.fotoUnitFreezer || '', tx.fotoDepanLokasi || '']);
     setTanggalMulai(tx.tanggalMulai);
     setDurasiHari(tx.durasiHari);
     setTanggalAkhir(tx.tanggalAkhir);
@@ -364,6 +343,11 @@ export const TransactionsView: React.FC = () => {
         });
       }
 
+      const resolvedLat = txGpsLat ?? customer.gpsLat ?? null;
+      const resolvedLng = txGpsLng ?? customer.gpsLng ?? null;
+      const resolvedMapsUrl =
+        txGoogleMapsUrl || buildGoogleMapsUrl(resolvedLat, resolvedLng) || customer.googleMapsUrl || '';
+
       const txRecord: Transaction = {
         id: txId,
         userId: user.uid,
@@ -373,8 +357,12 @@ export const TransactionsView: React.FC = () => {
         customerNik: customer.nik,
         customerWa: customer.noWa || customer.noHp,
         lokasiPenggunaan: lokasiPenggunaan.trim() || customer.lokasiPenggunaanDefault || customer.alamatKtp,
-        gpsLat: customer.gpsLat ?? null,
-        gpsLng: customer.gpsLng ?? null,
+        gpsLat: resolvedLat,
+        gpsLng: resolvedLng,
+        googleMapsUrl: resolvedMapsUrl,
+        fotoSerahTerima: txDocPhotos[0] || '',
+        fotoUnitFreezer: txDocPhotos[1] || '',
+        fotoDepanLokasi: txDocPhotos[2] || '',
         tanggalMulai,
         tanggalAkhir,
         tanggalJatuhTempo,
@@ -425,7 +413,7 @@ export const TransactionsView: React.FC = () => {
         };
         await upsertRecord('transaction_unit_items', unitItem);
 
-        // Update FreezerUnit status automatically
+        // Update FreezerUnit status & GPS location automatically
         const unitDoc = data.freezer_units.find((u) => u.id === item.unitId);
         if (unitDoc) {
           const nextUnitStatus =
@@ -436,18 +424,17 @@ export const TransactionsView: React.FC = () => {
                 : statusPenyewaan === 'Selesai' || statusPenyewaan === 'Dibatalkan'
                   ? 'Tersedia'
                   : unitDoc.statusUnit;
+          const isDeployed = nextUnitStatus === 'Sedang disewa' || nextUnitStatus === 'Dipesan';
           await upsertRecord('freezer_units', {
             ...unitDoc,
             statusUnit: nextUnitStatus,
-            lokasiUnit:
-              nextUnitStatus === 'Sedang disewa' || nextUnitStatus === 'Dipesan'
-                ? txRecord.lokasiPenggunaan || unitDoc.lokasiUnit
-                : unitDoc.lokasiUnit,
+            lokasiUnit: isDeployed ? txRecord.lokasiPenggunaan || unitDoc.lokasiUnit : unitDoc.lokasiUnit,
+            gpsLat: isDeployed && resolvedLat !== null ? resolvedLat : unitDoc.gpsLat,
+            gpsLng: isDeployed && resolvedLng !== null ? resolvedLng : unitDoc.gpsLng,
           });
         }
       }
 
-      if (activeDraftId) await removeFormDraft(activeDraftId);
       setShowForm(false);
       setSelectedTxId(txId);
       notify(
@@ -585,6 +572,9 @@ export const TransactionsView: React.FC = () => {
     if (!selectedTx) return;
     setExtDays(selectedTx.durasiHari || 30);
     setExtNominal(selectedTx.subtotalSewa || 0);
+    setExtPayMethod('Transfer');
+    setExtPayPhoto(['']);
+    setExtMarkPaid(true);
     setExtNote('');
     setShowExtModal(true);
   };
@@ -597,6 +587,9 @@ export const TransactionsView: React.FC = () => {
     const newStart = selectedTx.tanggalAkhir || todayIsoDate();
     const newEnd = addDaysIso(newStart, extDays);
     const childId = generateId('tx');
+    const nominalVal = Number(extNominal) || 0;
+    const isPaidNow = extMarkPaid && nominalVal > 0;
+    const proofPhoto = extPayPhoto[0] || '';
 
     const childTx: Transaction = {
       ...selectedTx,
@@ -606,39 +599,58 @@ export const TransactionsView: React.FC = () => {
       tanggalAkhir: newEnd,
       tanggalJatuhTempo: newEnd,
       durasiHari: extDays,
-      subtotalSewa: Number(extNominal) || 0,
+      subtotalSewa: nominalVal,
       ongkir: 0,
       deposit: 0,
       diskon: 0,
-      totalTagihan: Number(extNominal) || 0,
-      totalDibayar: 0,
-      sisaTagihan: Number(extNominal) || 0,
-      statusPembayaran: 'Belum Bayar',
+      totalTagihan: nominalVal,
+      totalDibayar: isPaidNow ? nominalVal : 0,
+      sisaTagihan: isPaidNow ? 0 : nominalVal,
+      statusPembayaran: isPaidNow ? 'Lunas' : 'Belum Bayar',
       statusPenyewaan: 'Dalam Penyewaan',
+      metodePembayaran: extPayMethod,
       parentTransactionId: selectedTx.id,
       isExtension: true,
       extensionHistory: [],
       officerAuditLogs: [],
-      catatan: extNote.trim() || `Perpanjangan dari ${selectedTx.nomorInvoice}`,
+      catatan: extNote.trim() || `Perpanjangan dari ${selectedTx.nomorInvoice} (${extPayMethod})`,
     };
 
     await upsertRecord('transactions', childTx);
 
+    let extProofId = '';
+    if (isPaidNow || proofPhoto) {
+      extProofId = generateId('pay');
+      await upsertRecord('payment_proofs', {
+        id: extProofId,
+        userId: user.uid,
+        transactionId: childId,
+        customerId: selectedTx.customerId,
+        tanggalBayar: todayIsoDate(),
+        nominal: isPaidNow ? nominalVal : 0,
+        metode: extPayMethod,
+        buktiFoto: proofPhoto,
+        catatan: extNote.trim() || `Pembayaran perpanjangan ${newInv} (${extPayMethod})`,
+      });
+    }
+
     // Clone unit items for the extension & increment pembayaranKe for Sewa Hak Milik!
     const perUnitPrice =
-      selectedTxItems.length > 0 ? Math.round((Number(extNominal) || 0) / selectedTxItems.length) : 0;
+      selectedTxItems.length > 0 ? Math.round(nominalVal / selectedTxItems.length) : 0;
     for (const it of selectedTxItems) {
       const nextKe =
         it.programSewa === 'Sewa Hak Milik'
           ? Math.min(it.periodeHakMilikBulan || 12, (it.pembayaranKe || 1) + 1)
           : 0;
+      const clonedItemId = generateId('item');
+      const itemPrice = perUnitPrice || it.hargaSewa;
       await upsertRecord('transaction_unit_items', {
         ...it,
-        id: generateId('item'),
+        id: clonedItemId,
         transactionId: childId,
         durasiHari: extDays,
-        hargaSewa: perUnitPrice || it.hargaSewa,
-        dibayarAlokasi: 0,
+        hargaSewa: itemPrice,
+        dibayarAlokasi: isPaidNow ? itemPrice : 0,
         pembayaranKe: nextKe,
         statusHakMilik:
           it.programSewa === 'Sewa Hak Milik'
@@ -647,6 +659,20 @@ export const TransactionsView: React.FC = () => {
               : 'Berjalan'
             : '',
       });
+
+      if (isPaidNow && extProofId && itemPrice > 0) {
+        await upsertRecord('unit_payment_allocations', {
+          id: generateId('alloc'),
+          userId: user.uid,
+          paymentProofId: extProofId,
+          transactionId: childId,
+          transactionUnitItemId: clonedItemId,
+          unitId: it.unitId,
+          kodeUnit: it.kodeUnit,
+          nominalAlokasi: itemPrice,
+          pembayaranKeSnapshot: nextKe,
+        });
+      }
     }
 
     // Update parent transaction extensionHistory & due date
@@ -659,7 +685,9 @@ export const TransactionsView: React.FC = () => {
         childInvoiceNumber: newInv,
         durasiHariTambahan: extDays,
         tanggalJatuhTempoBaru: newEnd,
-        nominal: Number(extNominal) || 0,
+        nominal: nominalVal,
+        metodePembayaran: extPayMethod,
+        buktiFoto: proofPhoto,
         catatan: extNote.trim(),
       },
     ];
@@ -672,7 +700,10 @@ export const TransactionsView: React.FC = () => {
 
     setShowExtModal(false);
     setSelectedTxId(childId);
-    notify(`Perpanjangan sewa ${newInv} berhasil dibuat hingga ${formatDateId(newEnd)}.`, 'success');
+    notify(
+      `Perpanjangan sewa ${newInv} (${extPayMethod}) berhasil dibuat hingga ${formatDateId(newEnd)}.`,
+      'success'
+    );
   };
 
   const handleShareWhatsApp = async (tx: Transaction) => {
@@ -703,6 +734,10 @@ export const TransactionsView: React.FC = () => {
     window.open(buildWhatsAppLink(tx.customerWa, msg), '_blank', 'noopener,noreferrer');
   };
 
+  useEffect(() => {
+    setDetailPinDraft(null);
+  }, [selectedTxId]);
+
   const filteredTx = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.transactions
@@ -721,27 +756,176 @@ export const TransactionsView: React.FC = () => {
       .sort((a, b) => (b.clientCreatedAt || '').localeCompare(a.clientCreatedAt || ''));
   }, [data.transactions, search, statusFilter]);
 
+  const mappedTxPoints = useMemo<OverviewMapPoint[]>(() => {
+    return filteredTx
+      .map((tx) => {
+        const cust = data.customers.find((c) => c.id === tx.customerId);
+        const lat = typeof tx.gpsLat === 'number' ? tx.gpsLat : cust?.gpsLat;
+        const lng = typeof tx.gpsLng === 'number' ? tx.gpsLng : cust?.gpsLng;
+        if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+          return null;
+        }
+        return {
+          id: tx.id,
+          title: `${tx.nomorInvoice} · ${tx.customerNama}`,
+          subtitle: `${tx.statusPenyewaan} · ${tx.statusPembayaran}`,
+          address: tx.lokasiPenggunaan || cust?.lokasiPenggunaanDefault || '-',
+          lat,
+          lng,
+        };
+      })
+      .filter((p): p is OverviewMapPoint => Boolean(p));
+  }, [filteredTx, data.customers]);
+
+  const syncTxLocationToCloud = async (
+    tx: Transaction,
+    lat: number,
+    lng: number,
+    googleMapsUrl: string
+  ) => {
+    await upsertRecord('transactions', {
+      ...tx,
+      gpsLat: lat,
+      gpsLng: lng,
+      googleMapsUrl,
+    });
+    const isActive = tx.statusPenyewaan === 'Dalam Penyewaan' || tx.statusPenyewaan === 'Booking';
+    if (isActive) {
+      const items = data.transaction_unit_items.filter((i) => i.transactionId === tx.id);
+      for (const it of items) {
+        const unit = data.freezer_units.find((u) => u.id === it.unitId);
+        if (unit) {
+          await upsertRecord('freezer_units', {
+            ...unit,
+            gpsLat: lat,
+            gpsLng: lng,
+          });
+        }
+      }
+    }
+  };
+
+  const handleSaveDetailTxPin = async () => {
+    if (!selectedTx || !detailPinDraft) return;
+    setSavingDetailPin(true);
+    try {
+      await syncTxLocationToCloud(
+        selectedTx,
+        detailPinDraft.lat,
+        detailPinDraft.lng,
+        detailPinDraft.googleMapsUrl
+      );
+      setDetailPinDraft(null);
+      notify('Koordinat lokasi pemasangan transaksi berhasil diperbarui.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui koordinat transaksi.', 'error');
+    } finally {
+      setSavingDetailPin(false);
+    }
+  };
+
+  const handleOverviewTxDrag = async (
+    txId: string,
+    lat: number,
+    lng: number,
+    googleMapsUrl: string
+  ) => {
+    const target = data.transactions.find((t) => t.id === txId);
+    if (!target) return;
+    try {
+      await syncTxLocationToCloud(target, lat, lng, googleMapsUrl);
+      notify(`Titik GPS ${target.nomorInvoice} diperbarui (${lat.toFixed(5)}, ${lng.toFixed(5)}).`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui titik GPS transaksi.', 'error');
+    }
+  };
+
+  const handleGeocodeTxAddress = async () => {
+    if (!lokasiPenggunaan.trim() || lokasiPenggunaan.trim().length < 4) {
+      notify('Ketik alamat lokasi penggunaan terlebih dahulu.', 'warning');
+      return;
+    }
+    setTxGeoBusy(true);
+    setTxPinStatus('Mencari koordinat otomatis dari alamat...');
+    try {
+      const res = await geocodeAddressViaProxy(lokasiPenggunaan);
+      if (res.found && res.result) {
+        const lat = Number(res.result.lat.toFixed(6));
+        const lng = Number(res.result.lng.toFixed(6));
+        setTxGpsLat(lat);
+        setTxGpsLng(lng);
+        setTxGoogleMapsUrl(buildGoogleMapsUrl(lat, lng));
+        setTxPinStatus('Koordinat ditemukan otomatis. Geser marker di peta jika perlu presisi lebih akurat.');
+        notify('Koordinat lokasi ditemukan di Google Maps.', 'success');
+      } else {
+        setTxPinStatus(res.error || 'Alamat belum ditemukan. Geser marker langsung di peta.');
+        notify(res.error || 'Alamat tidak ditemukan di Google Maps.', 'warning');
+      }
+    } catch {
+      setTxPinStatus('Gagal mencari koordinat. Anda bisa langsung geser marker di peta.');
+    } finally {
+      setTxGeoBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-[#172B4D]">Transaksi Sewa (Single &amp; Multi-Unit)</h2>
           <p className="text-xs text-slate-500">
-            {data.transactions.length} transaksi · {availableUnits.length} unit tersedia siap disewakan
+            {data.transactions.length} transaksi · {availableUnits.length} unit tersedia · {mappedTxPoints.length} bertitik GPS
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            resetForm();
-            setShowForm(true);
-          }}
-          className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Transaksi Baru
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowOverviewMap((v) => !v)}
+            className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+              showOverviewMap
+                ? 'bg-[#0A2540] border-[#0A2540] text-white'
+                : 'bg-white border-slate-300 text-[#0A2540] hover:bg-slate-50'
+            }`}
+          >
+            <MapPin className="w-4 h-4 text-[#0284C7]" />
+            {showOverviewMap ? 'Tutup Peta' : `Peta Transaksi (${mappedTxPoints.length})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              resetForm();
+              setShowForm(true);
+            }}
+            className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Transaksi Baru
+          </button>
+        </div>
       </div>
+
+      {/* Interactive Overview Google Map for Transactions */}
+      {showOverviewMap && (
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5">
+          <div>
+            <h3 className="text-sm font-bold text-[#0A2540] flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-[#0284C7]" />
+              Peta Interaktif Lokasi Transaksi Sewa (Google Maps)
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Klik marker untuk info invoice, atau tahan &amp; geser marker untuk koreksi titik pemasangan unit secara langsung.
+            </p>
+          </div>
+          <GoogleLocationsOverviewMap
+            points={mappedTxPoints}
+            heightClass="h-[270px] sm:h-[320px]"
+            emptyText="Belum ada transaksi dengan titik koordinat GPS. Pilih lokasi pada form Transaksi Baru atau Detail Transaksi."
+            onMarkerDragEnd={handleOverviewTxDrag}
+            onSelectPoint={(id) => setSelectedTxId(id)}
+            actionLabel="Buka Transaksi"
+          />
+        </div>
+      )}
 
       {/* Filter & Search */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3">
@@ -896,67 +1080,209 @@ export const TransactionsView: React.FC = () => {
               </div>
 
               {/* PDF & Print Actions */}
-              <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    generateInvoicePdf({
-                      transaction: selectedTx,
-                      items: selectedTxItems,
-                      customer: data.customers.find((c) => c.id === selectedTx.customerId),
-                      signature: selectedTxSig,
-                      settings,
-                      mode: 'download',
-                    })
-                  }
-                  className="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#0284C7]" />
-                  Unduh PDF Invoice
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const url = generateInvoicePdf({
-                      transaction: selectedTx,
-                      items: selectedTxItems,
-                      customer: data.customers.find((c) => c.id === selectedTx.customerId),
-                      signature: selectedTxSig,
-                      settings,
-                      mode: 'bloburl',
-                    });
-                    if (url) setPdfPreviewUrl(url);
-                  }}
-                  className="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50"
-                >
-                  <Eye className="w-3.5 h-3.5 text-[#0284C7]" />
-                  Pratinjau Invoice
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    generateContractPdf({
-                      transaction: selectedTx,
-                      items: selectedTxItems,
-                      customer: data.customers.find((c) => c.id === selectedTx.customerId),
-                      signature: selectedTxSig,
-                      settings,
-                      mode: 'download',
-                    })
-                  }
-                  className="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50"
-                >
-                  <FileText className="w-3.5 h-3.5 text-[#0A2540]" />
-                  PDF Surat Perjanjian
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Cetak A4
-                </button>
+              <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-200/70">
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    Dokumen PDF &amp; Cetak A4
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#172B4D] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoOpenPdf}
+                      onChange={(e) => setAutoOpenPdf(e.target.checked)}
+                      className="w-4 h-4 rounded accent-[#0284C7]"
+                    />
+                    Auto-Buka PDF (Blob Preview)
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pdfDownloading !== null}
+                    onClick={() => {
+                      const txSnapshot = selectedTx;
+                      const itemsSnapshot = selectedTxItems;
+                      const customerSnapshot = data.customers.find((c) => c.id === txSnapshot.customerId);
+                      const sigSnapshot = selectedTxSig;
+                      if (autoOpenPdf) {
+                        setPdfPreviewDoc({
+                          title: `Invoice — ${txSnapshot.nomorInvoice}`,
+                          fileName: `Invoice_${txSnapshot.nomorInvoice.replace(/\//g, '-')}.pdf`,
+                          generate: () =>
+                            generateInvoicePdfPreview({
+                              transaction: txSnapshot,
+                              items: itemsSnapshot,
+                              customer: customerSnapshot,
+                              signature: sigSnapshot,
+                              settings,
+                            }),
+                        });
+                        return;
+                      }
+                      setPdfDownloading('invoice');
+                      requestAnimationFrame(() => {
+                        setTimeout(() => {
+                          try {
+                            generateInvoicePdf({
+                              transaction: txSnapshot,
+                              items: itemsSnapshot,
+                              customer: customerSnapshot,
+                              signature: sigSnapshot,
+                              settings,
+                              mode: 'download',
+                            });
+                            notify('PDF Invoice berhasil dibuat dan diunduh.', 'success');
+                          } catch {
+                            notify('Gagal membuat PDF Invoice.', 'error');
+                          } finally {
+                            setPdfDownloading(null);
+                          }
+                        }, 40);
+                      });
+                    }}
+                    className="min-h-[38px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1] disabled:opacity-60"
+                  >
+                    {pdfDownloading === 'invoice' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : autoOpenPdf ? (
+                      <Eye className="w-3.5 h-3.5" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    {pdfDownloading === 'invoice'
+                      ? 'Membuat Invoice...'
+                      : autoOpenPdf
+                      ? 'Buka PDF Invoice'
+                      : 'Unduh PDF Invoice'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pdfDownloading !== null}
+                    onClick={() => {
+                      const txSnapshot = selectedTx;
+                      const itemsSnapshot = selectedTxItems;
+                      const customerSnapshot = data.customers.find((c) => c.id === txSnapshot.customerId);
+                      const sigSnapshot = selectedTxSig;
+                      if (autoOpenPdf) {
+                        setPdfPreviewDoc({
+                          title: `Surat Perjanjian — ${txSnapshot.nomorInvoice}`,
+                          fileName: `Perjanjian_Sewa_${txSnapshot.nomorInvoice.replace(/\//g, '-')}.pdf`,
+                          generate: () =>
+                            generateContractPdfPreview({
+                              transaction: txSnapshot,
+                              items: itemsSnapshot,
+                              customer: customerSnapshot,
+                              signature: sigSnapshot,
+                              settings,
+                            }),
+                        });
+                        return;
+                      }
+                      setPdfDownloading('contract');
+                      requestAnimationFrame(() => {
+                        setTimeout(() => {
+                          try {
+                            generateContractPdf({
+                              transaction: txSnapshot,
+                              items: itemsSnapshot,
+                              customer: customerSnapshot,
+                              signature: sigSnapshot,
+                              settings,
+                              mode: 'download',
+                            });
+                            notify('PDF Surat Perjanjian berhasil dibuat dan diunduh.', 'success');
+                          } catch {
+                            notify('Gagal membuat PDF Surat Perjanjian.', 'error');
+                          } finally {
+                            setPdfDownloading(null);
+                          }
+                        }, 40);
+                      });
+                    }}
+                    className="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    {pdfDownloading === 'contract' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0A2540]" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-[#0A2540]" />
+                    )}
+                    {pdfDownloading === 'contract'
+                      ? 'Membuat Perjanjian...'
+                      : autoOpenPdf
+                      ? 'Buka Surat Perjanjian'
+                      : 'PDF Surat Perjanjian'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pdfDownloading !== null}
+                    onClick={() => {
+                      const txSnapshot = selectedTx;
+                      const itemsSnapshot = selectedTxItems;
+                      const customerSnapshot = data.customers.find((c) => c.id === txSnapshot.customerId);
+                      const sigSnapshot = selectedTxSig;
+                      setPdfDownloading('print');
+                      requestAnimationFrame(() => {
+                        setTimeout(async () => {
+                          let blobUrl: string | null = null;
+                          try {
+                            const preview = generateInvoicePdfPreview({
+                              transaction: txSnapshot,
+                              items: itemsSnapshot,
+                              customer: customerSnapshot,
+                              signature: sigSnapshot,
+                              settings,
+                            });
+                            blobUrl = createPdfBlobUrl(preview.data);
+                            const ok = await printPdfBlobViaHiddenIframe(blobUrl);
+                            if (!ok) {
+                              // Fallback to modal view if mobile browser blocks hidden iframe printing
+                              setPdfPreviewDoc({
+                                title: preview.title,
+                                fileName: preview.fileName,
+                                data: preview.data,
+                              });
+                            }
+                          } catch {
+                            notify('Gagal menyiapkan dokumen cetak A4.', 'error');
+                          } finally {
+                            if (blobUrl) {
+                              const toRevoke = blobUrl;
+                              setTimeout(() => URL.revokeObjectURL(toRevoke), 15000);
+                            }
+                            setPdfDownloading(null);
+                          }
+                        }, 40);
+                      });
+                    }}
+                    className="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    {pdfDownloading === 'print' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0284C7]" />
+                    ) : (
+                      <Printer className="w-3.5 h-3.5" />
+                    )}
+                    {pdfDownloading === 'print' ? 'Menyiapkan Cetak...' : 'Cetak A4'}
+                  </button>
+                </div>
+
+                {pdfDownloading && (
+                  <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 space-y-1.5">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold text-[#0284C7]">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>
+                        {pdfDownloading === 'print'
+                          ? 'Menyiapkan PDF Blob URL untuk cetak A4...'
+                          : `Menyusun dokumen PDF ${
+                              pdfDownloading === 'invoice' ? 'Invoice' : 'Surat Perjanjian'
+                            } (A4) beserta lampiran foto...`}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-sky-100 overflow-hidden">
+                      <div className="h-full w-2/3 rounded-full bg-[#0284C7] animate-pulse" />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Financial & Schedule Summary */}
@@ -980,6 +1306,72 @@ export const TransactionsView: React.FC = () => {
                   <p className="font-mono font-bold text-[#EF4444] mt-0.5">{formatRupiah(selectedTx.sisaTagihan)}</p>
                 </div>
               </div>
+
+              {/* Lokasi Pemasangan & Interactive Draggable Google Map */}
+              {(() => {
+                const txCust = data.customers.find((c) => c.id === selectedTx.customerId);
+                const resolvedLat = detailPinDraft
+                  ? detailPinDraft.lat
+                  : typeof selectedTx.gpsLat === 'number'
+                    ? selectedTx.gpsLat
+                    : txCust?.gpsLat ?? null;
+                const resolvedLng = detailPinDraft
+                  ? detailPinDraft.lng
+                  : typeof selectedTx.gpsLng === 'number'
+                    ? selectedTx.gpsLng
+                    : txCust?.gpsLng ?? null;
+                const mapsHref =
+                  detailPinDraft?.googleMapsUrl ||
+                  selectedTx.googleMapsUrl ||
+                  buildGoogleMapsUrl(resolvedLat, resolvedLng);
+
+                return (
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                          Lokasi Pemasangan Freezer (Pin Dapat Digeser)
+                        </h4>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          {selectedTx.lokasiPenggunaan || txCust?.lokasiPenggunaanDefault || '-'}
+                        </p>
+                        {mapsHref && (
+                          <a
+                            href={mapsHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] underline mt-0.5"
+                          >
+                            Buka di Google Maps <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                      {detailPinDraft && (
+                        <button
+                          type="button"
+                          disabled={savingDetailPin}
+                          onClick={handleSaveDetailTxPin}
+                          className="min-h-[38px] px-3 rounded-lg bg-[#10B981] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-600 disabled:opacity-60 shrink-0"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          {savingDetailPin ? 'Menyimpan...' : 'Simpan Titik GPS'}
+                        </button>
+                      )}
+                    </div>
+                    <GoogleMapPicker
+                      lat={resolvedLat}
+                      lng={resolvedLng}
+                      heightClass="h-[210px] sm:h-[240px]"
+                      markerLabel={`Lokasi ${selectedTx.nomorInvoice} (geser untuk menyesuaikan)`}
+                      helperText="Geser marker di peta (atau aktifkan mode Satelit) jika titik otomatis kurang presisi, lalu klik Simpan Titik GPS."
+                      onSelectLocation={({ lat, lng, googleMapsUrl }) => {
+                        setDetailPinDraft({ lat, lng, googleMapsUrl });
+                      }}
+                    />
+                  </div>
+                );
+              })()}
 
               {/* Multi-Unit List */}
               <div className="space-y-2">
@@ -1058,17 +1450,63 @@ export const TransactionsView: React.FC = () => {
                 </div>
               )}
 
+              {/* Lampiran Foto Dokumentasi Transaksi */}
+              {(selectedTx.fotoSerahTerima || selectedTx.fotoUnitFreezer || selectedTx.fotoDepanLokasi) && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-[#0A2540]">Foto Dokumentasi Pemasangan</h4>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { label: 'Serah Terima', src: selectedTx.fotoSerahTerima },
+                      { label: 'Unit Freezer', src: selectedTx.fotoUnitFreezer },
+                      { label: 'Depan Lokasi', src: selectedTx.fotoDepanLokasi },
+                    ]
+                      .filter((p) => Boolean(p.src))
+                      .map((p) => (
+                        <div key={p.label} className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
+                          <img
+                            src={p.src}
+                            alt={p.label}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-24 object-cover"
+                          />
+                          <p className="px-2 py-1 text-[10px] font-semibold text-slate-600 text-center truncate">
+                            {p.label}
+                          </p>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
               {(selectedTx.extensionHistory?.length || 0) > 0 && (
                 <div className="space-y-1.5">
                   <h4 className="text-xs font-bold text-[#0A2540]">Riwayat Perpanjangan Sewa</h4>
                   <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 text-xs">
                     {selectedTx.extensionHistory.map((ex) => (
-                      <div key={ex.id} className="p-2.5 flex items-center justify-between">
-                        <span>
-                          <strong className="font-mono">{ex.childInvoiceNumber}</strong> (+{ex.durasiHariTambahan} hr, s.d.{' '}
-                          {formatDateId(ex.tanggalJatuhTempoBaru)})
-                        </span>
-                        <span className="font-mono font-bold text-[#0284C7]">{formatRupiah(ex.nominal)}</span>
+                      <div key={ex.id} className="p-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p>
+                            <strong className="font-mono">{ex.childInvoiceNumber}</strong> (+{ex.durasiHariTambahan} hr, s.d.{' '}
+                            {formatDateId(ex.tanggalJatuhTempoBaru)})
+                          </p>
+                          {ex.metodePembayaran && (
+                            <p className="text-[11px] text-slate-500">
+                              Metode: <strong className="text-[#172B4D]">{ex.metodePembayaran}</strong>
+                              {ex.catatan ? ` · ${ex.catatan}` : ''}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {ex.buktiFoto && (
+                            <img
+                              src={ex.buktiFoto}
+                              alt="Bukti perpanjangan"
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-10 rounded-lg object-cover border border-slate-200"
+                            />
+                          )}
+                          <span className="font-mono font-bold text-[#0284C7]">{formatRupiah(ex.nominal)}</span>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1079,12 +1517,7 @@ export const TransactionsView: React.FC = () => {
             <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-between shrink-0">
               <button
                 type="button"
-                onClick={async () => {
-                  if (!window.confirm(`Hapus transaksi ${selectedTx.nomorInvoice}?`)) return;
-                  await deleteRecord('transactions', selectedTx.id);
-                  setSelectedTxId(null);
-                  notify('Transaksi dihapus.', 'info');
-                }}
+                onClick={() => setDeletingTx(selectedTx)}
                 className="min-h-[42px] px-3 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
               >
                 <Trash2 className="w-4 h-4" />
@@ -1145,7 +1578,12 @@ export const TransactionsView: React.FC = () => {
                     onChange={(e) => {
                       setCustomerId(e.target.value);
                       const c = data.customers.find((x) => x.id === e.target.value);
-                      if (c) setLokasiPenggunaan(c.lokasiPenggunaanDefault || c.alamatKtp || '');
+                      if (c) {
+                        setLokasiPenggunaan(c.lokasiPenggunaanDefault || c.alamatKtp || '');
+                        setTxGpsLat(c.gpsLat ?? null);
+                        setTxGpsLng(c.gpsLng ?? null);
+                        setTxGoogleMapsUrl(c.googleMapsUrl || buildGoogleMapsUrl(c.gpsLat, c.gpsLng));
+                      }
                     }}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
                   >
@@ -1158,14 +1596,99 @@ export const TransactionsView: React.FC = () => {
                   </select>
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Lokasi Penggunaan Freezer</label>
-                  <input
-                    value={lokasiPenggunaan}
-                    onChange={(e) => setLokasiPenggunaan(e.target.value)}
-                    placeholder="Alamat pemasangan freezer..."
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <label className="block text-xs font-bold text-[#0A2540]">
+                        Lokasi Penggunaan Freezer (Google Maps &amp; Draggable Marker)
+                      </label>
+                      <p className="text-[11px] text-slate-500">
+                        {txPinStatus ||
+                          'Cari alamat di Google Maps, lalu tahan & geser marker di peta jika titik otomatis kurang presisi.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={txGeoBusy}
+                      onClick={handleGeocodeTxAddress}
+                      className="min-h-[36px] px-3 rounded-lg border border-[#0284C7] bg-white text-[#0284C7] text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
+                    >
+                      {txGeoBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Crosshair className="w-3.5 h-3.5" />
+                      )}
+                      Cari dari Alamat
+                    </button>
+                  </div>
+
+                  <GoogleMapPicker
+                    showSearch
+                    addressText={lokasiPenggunaan}
+                    onAddressInputChange={setLokasiPenggunaan}
+                    lat={txGpsLat}
+                    lng={txGpsLng}
+                    heightClass="h-[230px] sm:h-[260px]"
+                    markerLabel="Geser marker untuk lokasi pemasangan freezer yang akurat"
+                    searchPlaceholder="Cari alamat lokasi pemasangan (saran otomatis Google Maps)..."
+                    helperText="Tahan & geser marker di peta (atau gunakan mode Satelit) untuk memilih koordinat paling akurat."
+                    onSelectLocation={({ lat, lng, googleMapsUrl, formattedAddress, source }) => {
+                      setTxGpsLat(lat);
+                      setTxGpsLng(lng);
+                      setTxGoogleMapsUrl(googleMapsUrl);
+                      if (formattedAddress && source === 'search') {
+                        setLokasiPenggunaan(formattedAddress);
+                      } else if (formattedAddress && !lokasiPenggunaan.trim()) {
+                        setLokasiPenggunaan(formattedAddress);
+                      }
+                      setTxPinStatus(
+                        source === 'marker-drag'
+                          ? 'Koordinat disesuaikan akurat dengan menggeser marker.'
+                          : source === 'search'
+                            ? 'Koordinat dari pencarian Google Maps. Geser marker jika perlu penyesuaian.'
+                            : source === 'gps'
+                              ? 'Koordinat diambil dari GPS perangkat.'
+                              : 'Koordinat dipilih manual pada peta.'
+                      );
+                    }}
                   />
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Latitude (Otomatis / Geser Pin)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={txGpsLat ?? ''}
+                        onChange={(e) => {
+                          const nextLat = e.target.value === '' ? null : Number(e.target.value);
+                          setTxGpsLat(nextLat);
+                          setTxGoogleMapsUrl(buildGoogleMapsUrl(nextLat, txGpsLng));
+                        }}
+                        placeholder="-7.566600"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Longitude (Otomatis / Geser Pin)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={txGpsLng ?? ''}
+                        onChange={(e) => {
+                          const nextLng = e.target.value === '' ? null : Number(e.target.value);
+                          setTxGpsLng(nextLng);
+                          setTxGoogleMapsUrl(buildGoogleMapsUrl(txGpsLat, nextLng));
+                        }}
+                        placeholder="110.816700"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -1430,6 +1953,24 @@ export const TransactionsView: React.FC = () => {
                 </div>
               )}
 
+              {/* Lampiran Galeri Foto Dokumentasi */}
+              <div className="pt-4 border-t border-slate-200 space-y-2">
+                <div>
+                  <h4 className="text-xs font-bold text-[#0A2540]">Lampiran Galeri Foto Dokumentasi</h4>
+                  <p className="text-[11px] text-slate-500">
+                    Foto KTP pelanggan, unit freezer, dan depan lokasi otomatis dilampirkan pada PDF Invoice &amp; Surat Perjanjian Sewa.
+                  </p>
+                </div>
+                <PhotoUploader
+                  labels={['Foto Serah Terima Unit', 'Foto Unit Freezer', 'Foto Depan Lokasi']}
+                  values={txDocPhotos}
+                  onChange={setTxDocPhotos}
+                  entityType="transaction"
+                  entityId={editingTxId || nomorInvoice}
+                  maxBytes={140000}
+                />
+              </div>
+
               {/* Grand Total Bar */}
               <div className="rounded-xl bg-[#0A2540] text-white p-4 flex items-center justify-between">
                 <div>
@@ -1632,60 +2173,112 @@ export const TransactionsView: React.FC = () => {
 
       {/* Extension Modal */}
       {showExtModal && selectedTx && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleCreateExtension}
-            className="w-full max-w-md bg-white rounded-2xl p-5 space-y-4 shadow-xl"
+            className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h3 className="text-base font-bold text-[#172B4D]">Perpanjangan Sewa</h3>
-              <button type="button" onClick={() => setShowExtModal(false)} className="p-2">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-600">
-              Membuat invoice lanjutan baru dari <strong>{selectedTx.nomorInvoice}</strong> dan memperbarui jatuh tempo serta progres cicilan Sewa Hak Milik.
-            </p>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Tambahan Durasi (Hari)</label>
-              <input
-                type="number"
-                min={1}
-                value={extDays}
-                onChange={(e) => setExtDays(Number(e.target.value) || 30)}
-                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Nominal Tagihan Perpanjangan (Rp)</label>
-              <input
-                type="number"
-                min={0}
-                value={extNominal}
-                onChange={(e) => setExtNominal(Number(e.target.value) || 0)}
-                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Catatan</label>
-              <input
-                value={extNote}
-                onChange={(e) => setExtNote(e.target.value)}
-                placeholder="Perpanjangan bulan ke-..."
-                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setShowExtModal(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-sm font-semibold"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              <p className="text-xs text-slate-600">
+                Membuat invoice lanjutan baru dari <strong>{selectedTx.nomorInvoice}</strong> dan memperbarui jatuh tempo serta progres cicilan Sewa Hak Milik.
+              </p>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Tambahan Durasi (Hari)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={extDays}
+                    onChange={(e) => setExtDays(Number(e.target.value) || 30)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Nominal Perpanjangan (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={extNominal}
+                    onChange={(e) => setExtNominal(Number(e.target.value) || 0)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                  Metode Pembayaran Perpanjangan
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Transfer', 'Cash', 'QRIS'] as const).map((method) => (
+                    <button
+                      key={method}
+                      type="button"
+                      onClick={() => setExtPayMethod(method)}
+                      className={`min-h-[42px] rounded-xl border text-xs font-bold transition-colors ${
+                        extPayMethod === method
+                          ? 'border-[#0284C7] bg-[#0284C7] text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {method}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-[#172B4D] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={extMarkPaid}
+                  onChange={(e) => setExtMarkPaid(e.target.checked)}
+                />
+                Catat pembayaran perpanjangan ini sudah diterima (Lunas)
+              </label>
+
+              <PhotoUploader
+                labels={['Foto / Galeri Bukti Pembayaran']}
+                values={extPayPhoto}
+                onChange={setExtPayPhoto}
+                entityType="extension_payment"
+                entityId={selectedTx.id}
+                maxBytes={150000}
+              />
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">Catatan</label>
+                <input
+                  value={extNote}
+                  onChange={(e) => setExtNote(e.target.value)}
+                  placeholder="Perpanjangan bulan ke-..."
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowExtModal(false)}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold"
+                className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold hover:bg-[#0369A1]"
               >
                 Buat Perpanjangan
               </button>
@@ -1694,30 +2287,35 @@ export const TransactionsView: React.FC = () => {
         </div>
       )}
 
-      {/* PDF Preview Modal */}
-      {pdfPreviewUrl && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
-          onClick={() => setPdfPreviewUrl(null)}
-        >
-          <div
-            className="w-full max-w-3xl h-[85vh] bg-white rounded-2xl overflow-hidden flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <span className="text-sm font-bold text-[#172B4D]">Pratinjau Dokumen PDF (A4)</span>
-              <button
-                type="button"
-                onClick={() => setPdfPreviewUrl(null)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <iframe src={pdfPreviewUrl} title="PDF Preview" className="w-full flex-1 border-0" />
-          </div>
-        </div>
-      )}
+      {/* Inline PDF Preview Modal (Auto-render A4 pages via PDF.js) */}
+      <PdfPreviewModal doc={pdfPreviewDoc} onClose={() => setPdfPreviewDoc(null)} />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingTx)}
+        title="Hapus Transaksi?"
+        itemLabel={
+          deletingTx ? `${deletingTx.nomorInvoice} — ${deletingTx.customerNama}` : ''
+        }
+        description="Data transaksi ini akan dihapus permanen dari penyimpanan lokal dan Firestore."
+        loading={deletingTxLoading}
+        onCancel={() => setDeletingTx(null)}
+        onConfirm={async () => {
+          if (!deletingTx) return;
+          setDeletingTxLoading(true);
+          try {
+            await deleteRecord('transactions', deletingTx.id);
+            if (selectedTxId === deletingTx.id) {
+              setSelectedTxId(null);
+            }
+            notify(`Transaksi ${deletingTx.nomorInvoice} berhasil dihapus.`, 'success');
+            setDeletingTx(null);
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'Gagal menghapus transaksi.', 'error');
+          } finally {
+            setDeletingTxLoading(false);
+          }
+        }}
+      />
     </div>
   );
 };

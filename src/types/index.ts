@@ -42,6 +42,13 @@ export const UNIT_KINDS: UnitKind[] = [
   'Freezer lainnya',
 ];
 
+export const UNIT_BRAND_PRESETS = [
+  'Gea',
+  'Maspion',
+  'Midea',
+  'Modena',
+] as const;
+
 export type InvestmentStatus =
   | 'LIST'
   | 'DIBAYAR SEBAGIAN'
@@ -231,6 +238,8 @@ export interface ExtensionEntry {
   durasiHariTambahan: number;
   tanggalJatuhTempoBaru: string;
   nominal: number;
+  metodePembayaran?: string;
+  buktiFoto?: string;
   catatan: string;
 }
 
@@ -250,6 +259,7 @@ export interface Transaction extends BaseEntity {
   lokasiPenggunaan: string;
   gpsLat?: number | null;
   gpsLng?: number | null;
+  googleMapsUrl?: string;
   tanggalMulai: string; // YYYY-MM-DD
   tanggalAkhir: string; // YYYY-MM-DD
   tanggalJatuhTempo: string; // YYYY-MM-DD
@@ -269,6 +279,9 @@ export interface Transaction extends BaseEntity {
   isExtension: boolean;
   extensionHistory: ExtensionEntry[];
   officerAuditLogs: OfficerAuditEntry[];
+  fotoSerahTerima?: string;
+  fotoUnitFreezer?: string;
+  fotoDepanLokasi?: string;
   catatan: string;
 }
 
@@ -373,12 +386,28 @@ export interface CompanySettings extends BaseEntity {
   contractClauses: string[];
   pdfTemplate: {
     headerTitle: string;
+    contractTitle?: string;
     footerNote: string;
     paperSize: 'A4';
     marginMm: number;
+    marginPreset?: 'narrow' | 'standard' | 'wide' | 'custom';
+    marginTopMm?: number;
+    marginBottomMm?: number;
+    marginLeftMm?: number;
+    marginRightMm?: number;
+    fontFamily?: 'helvetica' | 'times' | 'courier';
     fontSizePt: number;
+    textColor?: string;
+    mutedTextColor?: string;
+    headerBgColor?: string;
+    headerTextColor?: string;
+    accentColor?: string;
     showLogo: boolean;
     showQris: boolean;
+    backgroundColor?: string;
+    backgroundImage?: string;
+    backgroundOpacity?: number;
+    backgroundFit?: 'cover' | 'watermark';
   };
   paymentMethods: {
     banks: BankAccountInfo[];

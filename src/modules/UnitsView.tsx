@@ -6,32 +6,31 @@ import {
   Plus,
   Search,
   Trash2,
-  Wrench,
   X,
   Save,
   DollarSign,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
-  INVESTMENT_STATUSES,
+  UNIT_BRAND_PRESETS,
   UNIT_KINDS,
   UNIT_STATUSES,
   type FreezerUnit,
-  type MaintenanceLog,
   type RentalProgram,
   type UnitPriceTier,
   type UnitStatus,
 } from '../types';
-import { buildGoogleMapsUrl, formatRupiah, generateId, todayIsoDate } from '../utils/format';
+import { buildGoogleMapsUrl, formatRupiah, generateId, generateUnitCode } from '../utils/format';
 import { PhotoUploader } from '../components/PhotoUploader';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 
-const EMPTY_UNIT = (userId: string): FreezerUnit => ({
+const EMPTY_UNIT = (userId: string, existingCodes: string[]): FreezerUnit => ({
   id: generateId('unit'),
   userId,
-  kodeUnit: '',
+  kodeUnit: generateUnitCode(existingCodes),
   namaUnit: '',
   jenisUnit: 'Chest Freezer',
-  merek: '',
+  merek: 'Gea',
   model: '',
   nomorSeri: '',
   kapasitasLiter: 200,
@@ -79,8 +78,6 @@ export const UnitsView: React.FC = () => {
     data,
     upsertRecord,
     deleteRecord,
-    saveFormDraft,
-    removeFormDraft,
     navIntent,
     clearNavIntent,
     notify,
@@ -91,7 +88,9 @@ export const UnitsView: React.FC = () => {
   const [editingUnit, setEditingUnit] = useState<FreezerUnit | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [brandMode, setBrandMode] = useState<string>('Gea');
+  const [deletingTarget, setDeletingTarget] = useState<FreezerUnit | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Price tier quick add state
   const [tierDays, setTierDays] = useState(30);
@@ -99,52 +98,28 @@ export const UnitsView: React.FC = () => {
   const [tierPrice, setTierPrice] = useState(250000);
   const [tierLabel, setTierLabel] = useState('');
 
-  // Maintenance quick add state
-  const [maintDate, setMaintDate] = useState(todayIsoDate());
-  const [maintType, setMaintType] = useState('');
-  const [maintTech, setMaintTech] = useState('');
-  const [maintCost, setMaintCost] = useState(0);
-  const [maintNote, setMaintNote] = useState('');
+  const resolveBrandMode = (merek?: string) => {
+    const clean = (merek || '').trim();
+    if (!clean) return 'Gea';
+    const matched = UNIT_BRAND_PRESETS.find((b) => b.toLowerCase() === clean.toLowerCase());
+    return matched || '__custom__';
+  };
 
-  // Handle navigation intents from Dashboard or Drafts
+  // Handle navigation intents from Dashboard
   useEffect(() => {
     if (!navIntent || navIntent.tab !== 'units') return;
     if (navIntent.action?.startsWith('filter:')) {
       setStatusFilter(navIntent.action.replace('filter:', ''));
-    } else if (navIntent.action === 'resume-draft' && navIntent.draft) {
-      const payload = navIntent.draft.payload as unknown as FreezerUnit;
-      setEditingUnit({
-        ...EMPTY_UNIT(user?.uid || ''),
-        ...payload,
-      });
-      setIsNew(!data.freezer_units.some((u) => u.id === payload.id));
-      setActiveDraftId(navIntent.draft.id);
     } else if (navIntent.entityId) {
       const found = data.freezer_units.find((u) => u.id === navIntent.entityId);
       if (found) {
         setEditingUnit({ ...found, fotoSlots: [...(found.fotoSlots || []), '', '', '', ''].slice(0, 4) });
+        setBrandMode(resolveBrandMode(found.merek));
         setIsNew(false);
       }
     }
     clearNavIntent();
-  }, [navIntent, clearNavIntent, data.freezer_units, user?.uid]);
-
-  // Auto-save form draft to IndexedDB when editingUnit changes
-  useEffect(() => {
-    if (!editingUnit) return;
-    const timer = setTimeout(() => {
-      const draftId = activeDraftId || `draft_unit_${editingUnit.id}`;
-      setActiveDraftId(draftId);
-      saveFormDraft(
-        'unit',
-        editingUnit.namaUnit || editingUnit.kodeUnit || 'Draft Unit Baru',
-        `${editingUnit.kodeUnit || 'Tanpa kode'} · ${editingUnit.statusUnit}`,
-        editingUnit as unknown as Record<string, unknown>,
-        draftId
-      );
-    }, 900);
-    return () => clearTimeout(timer);
-  }, [editingUnit, activeDraftId, saveFormDraft]);
+  }, [navIntent, clearNavIntent, data.freezer_units]);
 
   const filteredUnits = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -168,9 +143,13 @@ export const UnitsView: React.FC = () => {
   }, [data.freezer_units, search, statusFilter]);
 
   const openCreate = () => {
-    setEditingUnit(EMPTY_UNIT(user?.uid || ''));
+    const fresh = EMPTY_UNIT(
+      user?.uid || '',
+      data.freezer_units.map((u) => u.kodeUnit)
+    );
+    setEditingUnit(fresh);
+    setBrandMode('Gea');
     setIsNew(true);
-    setActiveDraftId(null);
   };
 
   const openEdit = (u: FreezerUnit) => {
@@ -180,8 +159,8 @@ export const UnitsView: React.FC = () => {
       priceList: u.priceList || [],
       maintenanceLogs: u.maintenanceLogs || [],
     });
+    setBrandMode(resolveBrandMode(u.merek));
     setIsNew(false);
-    setActiveDraftId(null);
   };
 
   const handleCaptureGps = () => {
@@ -235,11 +214,7 @@ export const UnitsView: React.FC = () => {
         namaUnit: namaClean,
         fotoSlots: (editingUnit.fotoSlots || []).filter(Boolean).slice(0, 4),
       });
-      if (activeDraftId) {
-        await removeFormDraft(activeDraftId);
-      }
       setEditingUnit(null);
-      setActiveDraftId(null);
       notify(isNew ? 'Unit freezer berhasil ditambahkan.' : 'Data unit freezer diperbarui.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan unit.', 'error');
@@ -248,10 +223,25 @@ export const UnitsView: React.FC = () => {
     }
   };
 
-  const handleDelete = async (u: FreezerUnit) => {
-    if (!window.confirm(`Hapus unit ${u.kodeUnit} (${u.namaUnit})?`)) return;
-    await deleteRecord('freezer_units', u.id);
-    notify('Unit freezer dihapus.', 'info');
+  const handleDelete = (u: FreezerUnit) => {
+    setDeletingTarget(u);
+  };
+
+  const confirmDeleteUnit = async () => {
+    if (!deletingTarget) return;
+    setDeleting(true);
+    try {
+      await deleteRecord('freezer_units', deletingTarget.id);
+      if (editingUnit?.id === deletingTarget.id) {
+        setEditingUnit(null);
+      }
+      notify(`Unit ${deletingTarget.kodeUnit} berhasil dihapus.`, 'success');
+      setDeletingTarget(null);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghapus unit freezer.', 'error');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const addPriceTier = () => {
@@ -267,26 +257,6 @@ export const UnitsView: React.FC = () => {
     setTierLabel('');
   };
 
-  const addMaintLog = () => {
-    if (!editingUnit || !maintType.trim()) return;
-    const entry: MaintenanceLog = {
-      id: generateId('mnt'),
-      tanggal: maintDate,
-      jenisServis: maintType.trim(),
-      teknisi: maintTech.trim() || 'Teknisi Internal',
-      biaya: Number(maintCost) || 0,
-      catatan: maintNote.trim(),
-    };
-    setEditingUnit({
-      ...editingUnit,
-      maintenanceLogs: [entry, ...(editingUnit.maintenanceLogs || [])],
-    });
-    setMaintType('');
-    setMaintTech('');
-    setMaintCost(0);
-    setMaintNote('');
-  };
-
   return (
     <div className="space-y-5">
       {/* Header & Action */}
@@ -294,7 +264,7 @@ export const UnitsView: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold text-[#172B4D]">Data Unit Freezer</h2>
           <p className="text-xs text-slate-500">
-            Total {data.freezer_units.length} unit · Auto-save draft aktif saat pengisian form
+            Total {data.freezer_units.length} unit inventaris freezer terdaftar
           </p>
         </div>
         <button
@@ -403,9 +373,7 @@ export const UnitsView: React.FC = () => {
                   <div className="font-mono tabular-nums text-slate-600 truncate">
                     {defaultPrice
                       ? `${formatRupiah(defaultPrice.harga)} / ${defaultPrice.durasiHari}hr`
-                      : `Beli ${formatRupiah(u.hargaPembelian)}`}
-                    {' · '}
-                    <span className="font-sans text-slate-500">{u.statusInvestasi}</span>
+                      : 'Tarif sewa belum diatur'}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {typeof u.gpsLat === 'number' && typeof u.gpsLng === 'number' && (
@@ -455,7 +423,11 @@ export const UnitsView: React.FC = () => {
                 <h3 className="text-base font-bold text-[#172B4D]">
                   {isNew ? 'Tambah Unit Freezer Baru' : `Edit Unit ${editingUnit.kodeUnit}`}
                 </h3>
-                <p className="text-xs text-slate-500">Draft tersimpan otomatis di perangkat</p>
+                <p className="text-xs text-slate-500">
+                  {isNew
+                    ? 'Kode unit unik terisi otomatis dari sistem. Lengkapi spesifikasi & tarif sewa.'
+                    : 'Perbarui spesifikasi, daftar harga sewa, dan informasi unit.'}
+                </p>
               </div>
               <button
                 type="button"
@@ -470,15 +442,25 @@ export const UnitsView: React.FC = () => {
               {/* Identitas & Spesifikasi */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">
-                    Kode Unit (Unik) *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-[#172B4D]">
+                      Kode Unit (Unik Otomatis) *
+                    </label>
+                    {isNew && (
+                      <span className="text-[10px] font-semibold text-[#0284C7]">Auto-Sistem</span>
+                    )}
+                  </div>
                   <input
                     required
+                    readOnly={isNew}
                     value={editingUnit.kodeUnit}
                     onChange={(e) => setEditingUnit({ ...editingUnit, kodeUnit: e.target.value })}
-                    placeholder="Contoh: FRZ-SOC-001"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    placeholder="FRZ-SOC-0001"
+                    className={`w-full min-h-[44px] px-3 rounded-xl border text-sm font-mono font-bold ${
+                      isNew
+                        ? 'border-slate-200 bg-slate-50 text-[#0A2540]'
+                        : 'border-slate-300 bg-white'
+                    }`}
                   />
                 </div>
                 <div>
@@ -487,7 +469,7 @@ export const UnitsView: React.FC = () => {
                     required
                     value={editingUnit.namaUnit}
                     onChange={(e) => setEditingUnit({ ...editingUnit, namaUnit: e.target.value })}
-                    placeholder="Contoh: GEA AB-318R 300L"
+                    placeholder="Contoh: Gea AB-318R 300L"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
@@ -524,13 +506,38 @@ export const UnitsView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Merek</label>
-                  <input
-                    value={editingUnit.merek}
-                    onChange={(e) => setEditingUnit({ ...editingUnit, merek: e.target.value })}
-                    placeholder="GEA / RSA / Aqua / Modena"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-                  />
+                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Merek Unit</label>
+                  <select
+                    value={brandMode}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBrandMode(val);
+                      if (val === '__custom__') {
+                        const isPreset = UNIT_BRAND_PRESETS.some(
+                          (b) => b.toLowerCase() === (editingUnit.merek || '').toLowerCase()
+                        );
+                        setEditingUnit({ ...editingUnit, merek: isPreset ? '' : editingUnit.merek });
+                      } else {
+                        setEditingUnit({ ...editingUnit, merek: val });
+                      }
+                    }}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {UNIT_BRAND_PRESETS.map((brand) => (
+                      <option key={brand} value={brand}>
+                        {brand}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Tambah Merek Sendiri</option>
+                  </select>
+                  {brandMode === '__custom__' && (
+                    <input
+                      value={editingUnit.merek}
+                      onChange={(e) => setEditingUnit({ ...editingUnit, merek: e.target.value })}
+                      placeholder="Ketik nama merek unit..."
+                      className="mt-2 w-full min-h-[42px] px-3 rounded-xl border border-[#0284C7] text-sm bg-sky-50/30"
+                    />
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Model</label>
@@ -579,161 +586,85 @@ export const UnitsView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Investasi & Modal */}
-              <div className="pt-4 border-t border-slate-200 space-y-3">
-                <h4 className="text-xs font-bold text-[#0A2540]">Data Investasi &amp; Cicilan Modal</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Harga Pembelian (Rp)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={editingUnit.hargaPembelian}
-                      onChange={(e) =>
-                        setEditingUnit({ ...editingUnit, hargaPembelian: Number(e.target.value) || 0 })
-                      }
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-                    />
+              {/* Lokasi, Kondisi & GPS + Foto (hanya tampil saat edit unit lama, dihapus saat tambah unit baru) */}
+              {!isNew && (
+                <>
+                  <div className="pt-4 border-t border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold text-[#0A2540]">Lokasi, Kondisi &amp; GPS Pemasangan</h4>
+                      <button
+                        type="button"
+                        onClick={handleCaptureGps}
+                        className="min-h-[40px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Crosshair className="w-3.5 h-3.5" />
+                        Ambil GPS
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#172B4D] mb-1">Lokasi Unit</label>
+                        <input
+                          value={editingUnit.lokasiUnit}
+                          onChange={(e) => setEditingUnit({ ...editingUnit, lokasiUnit: e.target.value })}
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kondisi Unit</label>
+                        <input
+                          value={editingUnit.kondisiUnit}
+                          onChange={(e) => setEditingUnit({ ...editingUnit, kondisiUnit: e.target.value })}
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#172B4D] mb-1">Latitude GPS</label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={editingUnit.gpsLat ?? ''}
+                          onChange={(e) =>
+                            setEditingUnit({
+                              ...editingUnit,
+                              gpsLat: e.target.value === '' ? null : Number(e.target.value),
+                            })
+                          }
+                          placeholder="-7.5666"
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#172B4D] mb-1">Longitude GPS</label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={editingUnit.gpsLng ?? ''}
+                          onChange={(e) =>
+                            setEditingUnit({
+                              ...editingUnit,
+                              gpsLng: e.target.value === '' ? null : Number(e.target.value),
+                            })
+                          }
+                          placeholder="110.8167"
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Status Investasi</label>
-                    <select
-                      value={editingUnit.statusInvestasi}
-                      onChange={(e) =>
-                        setEditingUnit({
-                          ...editingUnit,
-                          statusInvestasi: e.target.value as FreezerUnit['statusInvestasi'],
-                        })
-                      }
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
-                    >
-                      {INVESTMENT_STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Cicilan / Bulan (Rp)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={editingUnit.cicilanPerBulan}
-                      onChange={(e) =>
-                        setEditingUnit({ ...editingUnit, cicilanPerBulan: Number(e.target.value) || 0 })
-                      }
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Jumlah Cicilan Total (Bln)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={editingUnit.jumlahCicilanTotal}
-                      onChange={(e) =>
-                        setEditingUnit({ ...editingUnit, jumlahCicilanTotal: Number(e.target.value) || 0 })
-                      }
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">
-                      Total Pembayaran Cicilan Terbayar (Rp)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={editingUnit.totalPembayaranCicilan}
-                      onChange={(e) =>
-                        setEditingUnit({
-                          ...editingUnit,
-                          totalPembayaranCicilan: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-                    />
-                  </div>
-                </div>
-              </div>
 
-              {/* Lokasi, Kondisi & GPS */}
-              <div className="pt-4 border-t border-slate-200 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold text-[#0A2540]">Lokasi, Kondisi &amp; GPS Pemasangan</h4>
-                  <button
-                    type="button"
-                    onClick={handleCaptureGps}
-                    className="min-h-[40px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Crosshair className="w-3.5 h-3.5" />
-                    Ambil GPS
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Lokasi Unit</label>
-                    <input
-                      value={editingUnit.lokasiUnit}
-                      onChange={(e) => setEditingUnit({ ...editingUnit, lokasiUnit: e.target.value })}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                  <div className="pt-4 border-t border-slate-200 space-y-2">
+                    <h4 className="text-xs font-bold text-[#0A2540]">4 Slot Foto Dokumentasi Unit</h4>
+                    <PhotoUploader
+                      labels={['Tampak Depan', 'Bagian Dalam', 'Label / Nomor Seri', 'Kondisi Fisik / Mesin']}
+                      values={editingUnit.fotoSlots || ['', '', '', '']}
+                      onChange={(next) => setEditingUnit({ ...editingUnit, fotoSlots: next })}
+                      entityType="freezer_unit"
+                      entityId={editingUnit.id}
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kondisi Unit</label>
-                    <input
-                      value={editingUnit.kondisiUnit}
-                      onChange={(e) => setEditingUnit({ ...editingUnit, kondisiUnit: e.target.value })}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Latitude GPS</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={editingUnit.gpsLat ?? ''}
-                      onChange={(e) =>
-                        setEditingUnit({
-                          ...editingUnit,
-                          gpsLat: e.target.value === '' ? null : Number(e.target.value),
-                        })
-                      }
-                      placeholder="-7.5666"
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Longitude GPS</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={editingUnit.gpsLng ?? ''}
-                      onChange={(e) =>
-                        setEditingUnit({
-                          ...editingUnit,
-                          gpsLng: e.target.value === '' ? null : Number(e.target.value),
-                        })
-                      }
-                      placeholder="110.8167"
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 4 Slot Foto Unit */}
-              <div className="pt-4 border-t border-slate-200 space-y-2">
-                <h4 className="text-xs font-bold text-[#0A2540]">4 Slot Foto Dokumentasi Unit</h4>
-                <PhotoUploader
-                  labels={['Tampak Depan', 'Bagian Dalam', 'Label / Nomor Seri', 'Kondisi Fisik / Mesin']}
-                  values={editingUnit.fotoSlots || ['', '', '', '']}
-                  onChange={(next) => setEditingUnit({ ...editingUnit, fotoSlots: next })}
-                  entityType="freezer_unit"
-                  entityId={editingUnit.id}
-                />
-              </div>
+                </>
+              )}
 
               {/* Daftar Harga Sewa per Unit */}
               <div className="pt-4 border-t border-slate-200 space-y-3">
@@ -804,84 +735,6 @@ export const UnitsView: React.FC = () => {
                 )}
               </div>
 
-              {/* Riwayat Maintenance / Servis */}
-              <div className="pt-4 border-t border-slate-200 space-y-3">
-                <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                  <Wrench className="w-4 h-4 text-[#F59E0B]" />
-                  Riwayat Maintenance &amp; Servis Unit
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="date"
-                    value={maintDate}
-                    onChange={(e) => setMaintDate(e.target.value)}
-                    className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs"
-                  />
-                  <input
-                    value={maintType}
-                    onChange={(e) => setMaintType(e.target.value)}
-                    placeholder="Jenis servis (mis. Isi Freon / Ganti Thermostat)"
-                    className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs"
-                  />
-                  <input
-                    value={maintTech}
-                    onChange={(e) => setMaintTech(e.target.value)}
-                    placeholder="Nama Teknisi"
-                    className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    value={maintCost}
-                    onChange={(e) => setMaintCost(Number(e.target.value) || 0)}
-                    placeholder="Biaya Servis (Rp)"
-                    className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
-                  />
-                  <input
-                    value={maintNote}
-                    onChange={(e) => setMaintNote(e.target.value)}
-                    placeholder="Catatan perbaikan..."
-                    className="sm:col-span-2 min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={addMaintLog}
-                  className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
-                >
-                  + Catat Riwayat Servis
-                </button>
-
-                {(editingUnit.maintenanceLogs || []).length > 0 && (
-                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                    {editingUnit.maintenanceLogs.map((m) => (
-                      <div key={m.id} className="p-3 text-xs flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-semibold text-[#172B4D]">
-                            {m.jenisServis} · <span className="font-mono text-[#0284C7]">{formatRupiah(m.biaya)}</span>
-                          </p>
-                          <p className="text-slate-500">
-                            {m.tanggal} · Teknisi: {m.teknisi} {m.catatan ? `· ${m.catatan}` : ''}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingUnit({
-                              ...editingUnit,
-                              maintenanceLogs: editingUnit.maintenanceLogs.filter((x) => x.id !== m.id),
-                            })
-                          }
-                          className="text-red-500 text-xs"
-                        >
-                          Hapus
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
               <div>
                 <label className="block text-xs font-semibold text-[#172B4D] mb-1">Catatan Tambahan</label>
                 <textarea
@@ -893,26 +746,62 @@ export const UnitsView: React.FC = () => {
               </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setEditingUnit(null)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0369A1] disabled:opacity-60"
-              >
-                <Save className="w-4 h-4" />
-                {saving ? 'Menyimpan...' : 'Simpan Unit'}
-              </button>
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-between gap-2 shrink-0">
+              {!isNew ? (
+                <button
+                  type="button"
+                  onClick={() => handleDelete(editingUnit)}
+                  className="min-h-[44px] px-3 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Hapus
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUnit(null)}
+                  className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0369A1] disabled:opacity-60"
+                >
+                  <Save className="w-4 h-4" />
+                  {saving ? 'Menyimpan...' : 'Simpan Unit'}
+                </button>
+              </div>
             </div>
           </form>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingTarget)}
+        title="Hapus Unit Freezer?"
+        itemLabel={
+          deletingTarget
+            ? `${deletingTarget.kodeUnit} — ${deletingTarget.namaUnit || deletingTarget.merek}`
+            : ''
+        }
+        description="Unit ini akan dihapus permanen dari daftar inventaris lokal dan cloud Firestore."
+        warningNote={
+          deletingTarget &&
+          (deletingTarget.statusUnit === 'Disewa' ||
+            deletingTarget.statusUnit === 'Sedang disewa' ||
+            deletingTarget.statusUnit === 'Dipesan')
+            ? `Perhatian: Status unit saat ini adalah "${deletingTarget.statusUnit}". Pastikan transaksi terkait sudah disesuaikan.`
+            : undefined
+        }
+        loading={deleting}
+        onCancel={() => setDeletingTarget(null)}
+        onConfirm={confirmDeleteUnit}
+      />
     </div>
   );
 };
