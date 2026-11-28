@@ -1,7 +1,5 @@
-const CACHE_NAME = 'sewain-freezer-soc-v1';
+const CACHE_NAME = 'sewain-freezer-soc-v5';
 const APP_SHELL_ASSETS = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/icon.svg',
   '/icon-192.png',
@@ -19,12 +17,28 @@ const BYPASS_HOST_PATTERNS = [
   'firebaseapp.com',
   'firebasestorage.googleapis.com',
   'www.googleapis.com',
-  'oauth2.googleapis.com'
+  'oauth2.googleapis.com',
+  'maps.googleapis.com',
+  'maps.gstatic.com'
+];
+
+const DEV_BYPASS_PREFIXES = [
+  '/api/',
+  '/__/auth',
+  '/src/',
+  '/@vite/',
+  '/@fs/',
+  '/@id/',
+  '/@react-refresh',
+  '/node_modules/'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -49,17 +63,20 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept non-http(s), API endpoints, Firebase Auth, or Firestore calls
+  // Never intercept non-http(s), API endpoints, Vite dev modules, Firebase, or Google Maps calls
   if (!url.protocol.startsWith('http')) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/auth')) return;
+  if (DEV_BYPASS_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return;
+  if (url.pathname === '/sw.js') return;
   if (BYPASS_HOST_PATTERNS.some((host) => url.hostname.includes(host))) return;
+
+  const isSameOrigin = url.origin === self.location.origin;
 
   // Navigation requests: Network-first with offline app shell fallback
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
-          if (response && response.ok && url.origin === self.location.origin) {
+          if (response && response.ok && isSameOrigin) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
           }
@@ -70,12 +87,34 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static same-origin assets & Google Fonts: Stale-While-Revalidate
-  const isSameOrigin = url.origin === self.location.origin;
+  // Scripts & Styles: ALWAYS Network-first so code fixes take effect immediately
+  if (isSameOrigin && (request.destination === 'script' || request.destination === 'style')) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Static images/icons & Google Fonts: Stale-While-Revalidate
   const isFontAsset =
     url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com');
+  const isStaticAsset =
+    isSameOrigin &&
+    (request.destination === 'image' ||
+      request.destination === 'font' ||
+      url.pathname.endsWith('.png') ||
+      url.pathname.endsWith('.svg') ||
+      url.pathname.endsWith('.json'));
 
-  if (isSameOrigin || isFontAsset) {
+  if (isStaticAsset || isFontAsset) {
     event.respondWith(
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)

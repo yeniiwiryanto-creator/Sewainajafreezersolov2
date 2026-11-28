@@ -23,7 +23,52 @@ import {
 import { buildGoogleMapsUrl } from '../utils/format';
 
 export const SOLO_DEFAULT_CENTER = { lat: -7.5666, lng: 110.8167 };
-const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '') as string;
+const BUILD_TIME_MAPS_API_KEY = ((import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '') as string).trim();
+
+let cachedRuntimeMapsKey: string | null = BUILD_TIME_MAPS_API_KEY || null;
+let runtimeMapsKeyPromise: Promise<string> | null = null;
+
+async function fetchRuntimeMapsApiKey(): Promise<string> {
+  if (cachedRuntimeMapsKey !== null) return cachedRuntimeMapsKey;
+  if (!runtimeMapsKeyPromise) {
+    runtimeMapsKeyPromise = fetch('/api/maps-config', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return '';
+        const data = (await res.json().catch(() => ({}))) as { apiKey?: string };
+        return typeof data.apiKey === 'string' ? data.apiKey.trim() : '';
+      })
+      .catch(() => '')
+      .then((key) => {
+        cachedRuntimeMapsKey = key;
+        return key;
+      });
+  }
+  return runtimeMapsKeyPromise;
+}
+
+function useGoogleMapsApiKey(): { apiKey: string; loading: boolean } {
+  const [apiKey, setApiKey] = useState<string>(cachedRuntimeMapsKey ?? '');
+  const [loading, setLoading] = useState<boolean>(cachedRuntimeMapsKey === null);
+
+  useEffect(() => {
+    if (cachedRuntimeMapsKey !== null) {
+      setApiKey(cachedRuntimeMapsKey);
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    void fetchRuntimeMapsApiKey().then((resolved) => {
+      if (!active) return;
+      setApiKey(resolved);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return { apiKey, loading };
+}
 
 function dispatchGmpQuotaExceeded() {
   if (typeof window !== 'undefined') {
@@ -194,9 +239,10 @@ interface PlacesLibraryLike {
 const PlacesAddressSearch: React.FC<{
   value: string;
   placeholder: string;
+  externalSyncSignal?: number;
   onInputChange: (val: string) => void;
   onPlacePicked: (res: { lat: number; lng: number; formattedAddress: string }) => void;
-}> = ({ value, placeholder, onInputChange, onPlacePicked }) => {
+}> = ({ value, placeholder, externalSyncSignal = 0, onInputChange, onPlacePicked }) => {
   const placesLib = useMapsLibrary('places') as unknown as PlacesLibraryLike | null;
   const sessionTokenRef = useRef<unknown>(null);
   const [suggestions, setSuggestions] = useState<AutocompleteSuggestionLike[]>([]);
@@ -204,6 +250,15 @@ const PlacesAddressSearch: React.FC<{
   const [open, setOpen] = useState(false);
   const skipNextFetchRef = useRef(false);
   const userTypedRef = useRef(false);
+
+  useEffect(() => {
+    if (externalSyncSignal > 0) {
+      userTypedRef.current = false;
+      skipNextFetchRef.current = true;
+      setOpen(false);
+      setSuggestions([]);
+    }
+  }, [externalSyncSignal]);
 
   useEffect(() => {
     if (!placesLib) return;
@@ -386,11 +441,14 @@ const InnerInteractiveMap: React.FC<InnerMapProps> = ({
   onAddressInputChange,
 }) => {
   const [gpsBusy, setGpsBusy] = useState(false);
+  const [reverseGeoBusy, setReverseGeoBusy] = useState(false);
   const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
   const [isDragging, setIsDragging] = useState(false);
   const [liveDragPos, setLiveDragPos] = useState<{ lat: number; lng: number } | null>(null);
   const [recenterSignal, setRecenterSignal] = useState(0);
+  const [externalSyncSignal, setExternalSyncSignal] = useState(0);
   const skipNextPanRef = useRef(false);
+  const reverseGeoReqIdRef = useRef(0);
 
   const shouldReverseGeocode = showSearch || reverseGeocodeOnMove;
   const activeMarkerPosition = liveDragPos || center;
@@ -407,16 +465,26 @@ const InnerInteractiveMap: React.FC<InnerMapProps> = ({
       });
 
       if (shouldReverseGeocode) {
-        const rev = await reverseGeocodeViaProxy(nextLat, nextLng);
-        if (rev) {
-          skipNextPanRef.current = true;
-          onSelectLocation({
-            lat: nextLat,
-            lng: nextLng,
-            googleMapsUrl: mapsUrl,
-            formattedAddress: rev,
-            source,
-          });
+        const reqId = ++reverseGeoReqIdRef.current;
+        setReverseGeoBusy(true);
+        try {
+          const rev = await reverseGeocodeViaProxy(nextLat, nextLng);
+          if (reqId !== reverseGeoReqIdRef.current) return;
+          if (rev) {
+            skipNextPanRef.current = true;
+            setExternalSyncSignal((n) => n + 1);
+            onSelectLocation({
+              lat: nextLat,
+              lng: nextLng,
+              googleMapsUrl: mapsUrl,
+              formattedAddress: rev,
+              source,
+            });
+          }
+        } finally {
+          if (reqId === reverseGeoReqIdRef.current) {
+            setReverseGeoBusy(false);
+          }
         }
       }
     },
@@ -501,6 +569,7 @@ const InnerInteractiveMap: React.FC<InnerMapProps> = ({
         <PlacesAddressSearch
           value={addressText}
           placeholder={searchPlaceholder}
+          externalSyncSignal={externalSyncSignal}
           onInputChange={onAddressInputChange}
           onPlacePicked={({ lat: pLat, lng: pLng, formattedAddress }) => {
             skipNextPanRef.current = false;
@@ -583,19 +652,25 @@ const InnerInteractiveMap: React.FC<InnerMapProps> = ({
 
           <div
             className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shadow-sm inline-flex items-center gap-1.5 ${
-              isDragging
+              isDragging || reverseGeoBusy
                 ? 'bg-[#0284C7] text-white'
                 : hasPin
                   ? 'bg-white/95 text-[#0A2540] border border-slate-200'
                   : 'bg-amber-50/95 text-amber-800 border border-amber-300'
             }`}
           >
-            <Move className="w-3 h-3 shrink-0" />
+            {reverseGeoBusy ? (
+              <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
+            ) : (
+              <Move className="w-3 h-3 shrink-0" />
+            )}
             {isDragging
               ? 'Geser ke titik tepat...'
-              : hasPin
-                ? 'Pin bisa digeser'
-                : 'Geser pin / klik peta'}
+              : reverseGeoBusy
+                ? 'Memperbarui alamat...'
+                : hasPin
+                  ? 'Pin bisa digeser'
+                  : 'Geser pin / klik peta'}
           </div>
         </div>
 
@@ -658,15 +733,27 @@ const InnerInteractiveMap: React.FC<InnerMapProps> = ({
 };
 
 export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = (props) => {
+  const { apiKey, loading } = useGoogleMapsApiKey();
   const hasPin = isValidCoord(props.lat, props.lng);
   const center = hasPin
     ? { lat: props.lat as number, lng: props.lng as number }
     : SOLO_DEFAULT_CENTER;
 
-  if (!MAPS_API_KEY) {
+  if (loading) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 flex items-center gap-2">
+        <Loader2 className="w-4 h-4 text-[#0284C7] animate-spin shrink-0" />
+        <span>Memuat konfigurasi Google Maps dari server...</span>
+      </div>
+    );
+  }
+
+  if (!apiKey) {
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-2">
-        <p className="font-semibold">Google Maps API Key belum tersedia di konfigurasi browser.</p>
+        <p className="font-semibold">
+          Google Maps API Key belum dikonfigurasi di server (GOOGLE_MAPS_API_KEY).
+        </p>
         {props.showSearch && props.onAddressInputChange && (
           <input
             type="text"
@@ -681,7 +768,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = (props) => {
   }
 
   return (
-    <APIProvider apiKey={MAPS_API_KEY} language="id" region="ID" libraries={['places', 'marker']}>
+    <APIProvider apiKey={apiKey} language="id" region="ID" libraries={['places', 'marker']}>
       <InnerInteractiveMap {...props} center={center} hasPin={hasPin} />
     </APIProvider>
   );
@@ -746,6 +833,7 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
   onSelectPoint,
   actionLabel = 'Buka Detail',
 }) => {
+  const { apiKey, loading } = useGoogleMapsApiKey();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
 
@@ -759,17 +847,26 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
     return { lat: points[0].lat, lng: points[0].lng };
   }, [points]);
 
-  if (!MAPS_API_KEY) {
+  if (loading) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 flex items-center gap-2">
+        <Loader2 className="w-4 h-4 text-[#0284C7] animate-spin shrink-0" />
+        <span>Memuat konfigurasi Google Maps dari server...</span>
+      </div>
+    );
+  }
+
+  if (!apiKey) {
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-        Google Maps API Key belum tersedia di konfigurasi browser.
+        Google Maps API Key belum dikonfigurasi di server (GOOGLE_MAPS_API_KEY).
       </div>
     );
   }
 
   return (
     <div className="space-y-2.5">
-      <APIProvider apiKey={MAPS_API_KEY} language="id" region="ID" libraries={['marker']}>
+      <APIProvider apiKey={apiKey} language="id" region="ID" libraries={['marker']}>
         <div className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-300 bg-slate-100`}>
           <GoogleMap
             mapId="DEMO_MAP_ID"

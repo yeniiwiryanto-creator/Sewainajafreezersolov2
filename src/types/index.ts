@@ -217,6 +217,9 @@ export interface Customer extends BaseEntity {
   kewarganegaraan: string;
   berlakuHingga: string;
   lokasiPenggunaanDefault: string;
+  lokasiPenggunaanLat?: number | null;
+  lokasiPenggunaanLng?: number | null;
+  lokasiPenggunaanMapsUrl?: string;
   namaUsaha: string;
   gpsLat?: number | null;
   gpsLng?: number | null;

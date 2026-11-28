@@ -33,23 +33,23 @@ service cloud.firestore {
     }
 
     function optStr(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
     }
 
     function optNum(data, field) {
-      return !(field in data) || (data[field] is number || data[field] == null);
+      return !(field in data) || data[field] == null || data[field] is number;
     }
 
     function optBool(data, field) {
-      return !(field in data) || (data[field] is bool);
+      return !(field in data) || data[field] == null || data[field] is bool;
     }
 
     function optList(data, field, maxSize) {
-      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+      return !(field in data) || data[field] == null || (data[field] is list && data[field].size() <= maxSize);
     }
 
     function optMap(data, field) {
-      return !(field in data) || (data[field] is map);
+      return !(field in data) || data[field] == null || data[field] is map;
     }
 
     function hasValidBaseCreate(data, userId, docId) {
@@ -62,21 +62,23 @@ service cloud.firestore {
     function hasValidBaseUpdate(data, userId, docId) {
       return data.id == docId
         && data.userId == userId
-        && data.userId == existing().userId
-        && data.id == existing().id
-        && data.createdAt == existing().createdAt
-        && data.updatedAt == request.time;
+        && (!('userId' in existing()) || data.userId == existing().userId)
+        && (!('id' in existing()) || data.id == existing().id)
+        && (!('createdAt' in existing()) || data.createdAt == existing().createdAt)
+        && ('updatedAt' in data)
+        && (data.updatedAt == request.time || data.updatedAt is timestamp);
     }
 
     // 1. Customer validation blueprint
     function isValidCustomer(data) {
-      return data.keys().hasAll(['id', 'userId', 'kodePelanggan', 'nama', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'kodePelanggan', 'nama', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'kodePelanggan', 'nik', 'nama', 'noHp', 'noWa',
           'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'alamatKtp', 'rtRw',
           'kelurahanDesa', 'kecamatan', 'kabupatenKota', 'provinsi', 'agama',
           'statusPerkawinan', 'pekerjaan', 'kewarganegaraan', 'berlakuHingga',
-          'lokasiPenggunaanDefault', 'namaUsaha', 'gpsLat', 'gpsLng', 'gpsAccuracy',
+          'lokasiPenggunaanDefault', 'lokasiPenggunaanLat', 'lokasiPenggunaanLng', 'lokasiPenggunaanMapsUrl',
+          'namaUsaha', 'gpsLat', 'gpsLng', 'gpsAccuracy',
           'googleMapsUrl', 'fotoKtpDepan', 'fotoKtpBelakang', 'fotoPelanggan',
           'fotoLokasiFreezer', 'fotoLokasiDepan', 'catatan',
           'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
@@ -85,42 +87,45 @@ service cloud.firestore {
         && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
         && data.kodePelanggan is string && data.kodePelanggan.size() >= 1 && data.kodePelanggan.size() <= 64
         && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 200
-        && optStr(data, 'nik', 32)
-        && optStr(data, 'noHp', 32)
-        && optStr(data, 'noWa', 32)
-        && optStr(data, 'tempatLahir', 120)
-        && optStr(data, 'tanggalLahir', 32)
-        && (!( 'jenisKelamin' in data ) || (data.jenisKelamin is string && data.jenisKelamin in ['Laki-laki', 'Perempuan', '']))
-        && optStr(data, 'alamatKtp', 500)
-        && optStr(data, 'rtRw', 32)
-        && optStr(data, 'kelurahanDesa', 120)
-        && optStr(data, 'kecamatan', 120)
-        && optStr(data, 'kabupatenKota', 120)
-        && optStr(data, 'provinsi', 120)
-        && optStr(data, 'agama', 64)
-        && optStr(data, 'statusPerkawinan', 64)
-        && optStr(data, 'pekerjaan', 120)
-        && optStr(data, 'kewarganegaraan', 64)
-        && optStr(data, 'berlakuHingga', 64)
-        && optStr(data, 'lokasiPenggunaanDefault', 500)
+        && optStr(data, 'nik', 64)
+        && optStr(data, 'noHp', 64)
+        && optStr(data, 'noWa', 64)
+        && optStr(data, 'tempatLahir', 200)
+        && optStr(data, 'tanggalLahir', 64)
+        && optStr(data, 'jenisKelamin', 64)
+        && optStr(data, 'alamatKtp', 2000)
+        && optStr(data, 'rtRw', 64)
+        && optStr(data, 'kelurahanDesa', 200)
+        && optStr(data, 'kecamatan', 200)
+        && optStr(data, 'kabupatenKota', 200)
+        && optStr(data, 'provinsi', 200)
+        && optStr(data, 'agama', 120)
+        && optStr(data, 'statusPerkawinan', 120)
+        && optStr(data, 'pekerjaan', 200)
+        && optStr(data, 'kewarganegaraan', 120)
+        && optStr(data, 'berlakuHingga', 120)
+        && optStr(data, 'lokasiPenggunaanDefault', 2000)
+        && optNum(data, 'lokasiPenggunaanLat')
+        && optNum(data, 'lokasiPenggunaanLng')
+        && optStr(data, 'lokasiPenggunaanMapsUrl', 2000)
         && optStr(data, 'namaUsaha', 200)
         && optNum(data, 'gpsLat')
         && optNum(data, 'gpsLng')
         && optNum(data, 'gpsAccuracy')
-        && optStr(data, 'googleMapsUrl', 500)
-        && optStr(data, 'fotoKtpDepan', 250000)
-        && optStr(data, 'fotoKtpBelakang', 250000)
-        && optStr(data, 'fotoPelanggan', 250000)
-        && optStr(data, 'fotoLokasiFreezer', 250000)
-        && optStr(data, 'fotoLokasiDepan', 250000)
-        && optStr(data, 'catatan', 1000)
+        && optStr(data, 'googleMapsUrl', 2000)
+        && optStr(data, 'fotoKtpDepan', 950000)
+        && optStr(data, 'fotoKtpBelakang', 950000)
+        && optStr(data, 'fotoPelanggan', 950000)
+        && optStr(data, 'fotoLokasiFreezer', 950000)
+        && optStr(data, 'fotoLokasiDepan', 950000)
+        && optStr(data, 'catatan', 2000)
         && optStr(data, 'clientCreatedAt', 64)
         && optStr(data, 'clientUpdatedAt', 64);
     }
 
     // 2. FreezerUnit validation blueprint
     function isValidFreezerUnit(data) {
-      return data.keys().hasAll(['id', 'userId', 'kodeUnit', 'namaUnit', 'statusUnit', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'kodeUnit', 'namaUnit', 'statusUnit', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'kodeUnit', 'namaUnit', 'jenisUnit', 'merek', 'model',
           'nomorSeri', 'kapasitasLiter', 'owner', 'hargaPembelian', 'cicilanPerBulan',
@@ -167,7 +172,7 @@ service cloud.firestore {
 
     // 3. Transaction validation blueprint
     function isValidTransaction(data) {
-      return data.keys().hasAll(['id', 'userId', 'nomorInvoice', 'customerId', 'statusPembayaran', 'statusPenyewaan', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'nomorInvoice', 'customerId', 'statusPembayaran', 'statusPenyewaan', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'nomorInvoice', 'customerId', 'customerNama', 'customerNik',
           'customerWa', 'lokasiPenggunaan', 'gpsLat', 'gpsLng', 'googleMapsUrl', 'tanggalMulai',
@@ -183,12 +188,12 @@ service cloud.firestore {
         && data.nomorInvoice is string && data.nomorInvoice.size() >= 1 && data.nomorInvoice.size() <= 64
         && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
         && optStr(data, 'customerNama', 200)
-        && optStr(data, 'customerNik', 32)
-        && optStr(data, 'customerWa', 32)
-        && optStr(data, 'lokasiPenggunaan', 500)
+        && optStr(data, 'customerNik', 64)
+        && optStr(data, 'customerWa', 64)
+        && optStr(data, 'lokasiPenggunaan', 2000)
         && optNum(data, 'gpsLat')
         && optNum(data, 'gpsLng')
-        && optStr(data, 'googleMapsUrl', 500)
+        && optStr(data, 'googleMapsUrl', 2000)
         && optStr(data, 'tanggalMulai', 32)
         && optStr(data, 'tanggalAkhir', 32)
         && optStr(data, 'tanggalJatuhTempo', 32)
@@ -212,17 +217,17 @@ service cloud.firestore {
         && optBool(data, 'isExtension')
         && optList(data, 'extensionHistory', 50)
         && optList(data, 'officerAuditLogs', 50)
-        && optStr(data, 'fotoSerahTerima', 250000)
-        && optStr(data, 'fotoUnitFreezer', 250000)
-        && optStr(data, 'fotoDepanLokasi', 250000)
-        && optStr(data, 'catatan', 1000)
+        && optStr(data, 'fotoSerahTerima', 450000)
+        && optStr(data, 'fotoUnitFreezer', 450000)
+        && optStr(data, 'fotoDepanLokasi', 450000)
+        && optStr(data, 'catatan', 2000)
         && optStr(data, 'clientCreatedAt', 64)
         && optStr(data, 'clientUpdatedAt', 64);
     }
 
     // 4. TransactionUnitItem validation blueprint
     function isValidTransactionUnitItem(data) {
-      return data.keys().hasAll(['id', 'userId', 'transactionId', 'unitId', 'programSewa', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'transactionId', 'unitId', 'programSewa', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'transactionId', 'unitId', 'kodeUnit', 'namaUnit',
           'programSewa', 'periodeHakMilikBulan', 'pembayaranKe', 'statusHakMilik',
@@ -249,7 +254,7 @@ service cloud.firestore {
 
     // 5. PaymentProof validation blueprint
     function isValidPaymentProof(data) {
-      return data.keys().hasAll(['id', 'userId', 'transactionId', 'nominal', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'transactionId', 'nominal', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'transactionId', 'customerId', 'tanggalBayar', 'nominal',
           'metode', 'buktiFoto', 'catatan', 'clientCreatedAt', 'clientUpdatedAt',
@@ -262,7 +267,7 @@ service cloud.firestore {
         && optStr(data, 'tanggalBayar', 32)
         && data.nominal is number && data.nominal >= 0
         && optStr(data, 'metode', 100)
-        && optStr(data, 'buktiFoto', 250000)
+        && optStr(data, 'buktiFoto', 450000)
         && optStr(data, 'catatan', 500)
         && optStr(data, 'clientCreatedAt', 64)
         && optStr(data, 'clientUpdatedAt', 64);
@@ -270,7 +275,7 @@ service cloud.firestore {
 
     // 6. UnitPaymentAllocation validation blueprint
     function isValidUnitPaymentAllocation(data) {
-      return data.keys().hasAll(['id', 'userId', 'paymentProofId', 'transactionId', 'unitId', 'nominalAlokasi', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'paymentProofId', 'transactionId', 'unitId', 'nominalAlokasi', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'paymentProofId', 'transactionId', 'transactionUnitItemId',
           'unitId', 'kodeUnit', 'nominalAlokasi', 'pembayaranKeSnapshot',
@@ -291,7 +296,7 @@ service cloud.firestore {
 
     // 7. TransactionSignature validation blueprint
     function isValidTransactionSignature(data) {
-      return data.keys().hasAll(['id', 'userId', 'transactionId', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'transactionId', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'transactionId', 'customerSignature', 'officerSignature',
           'ownerSignatureSnapshot', 'customerName', 'officerName', 'ownerName',
@@ -313,7 +318,7 @@ service cloud.firestore {
 
     // 8. FreezerReturn validation blueprint
     function isValidFreezerReturn(data) {
-      return data.keys().hasAll(['id', 'userId', 'nomorDokumen', 'transactionId', 'unitId', 'kondisiKembali', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'nomorDokumen', 'transactionId', 'unitId', 'kondisiKembali', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'nomorDokumen', 'transactionId', 'nomorInvoice',
           'customerId', 'customerNama', 'unitId', 'kodeUnit', 'namaUnit',
@@ -347,7 +352,7 @@ service cloud.firestore {
 
     // 9. PhotoMetadata validation blueprint
     function isValidPhotoMetadata(data) {
-      return data.keys().hasAll(['id', 'userId', 'entityType', 'entityId', 'slotName', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'entityType', 'entityId', 'slotName', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'entityType', 'entityId', 'slotName', 'mimeType',
           'sizeBytes', 'width', 'height', 'clientCreatedAt', 'clientUpdatedAt',
@@ -368,7 +373,7 @@ service cloud.firestore {
 
     // 10. CompanySettings validation blueprint
     function isValidCompanySettings(data) {
-      return data.keys().hasAll(['id', 'userId', 'companyName', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'companyName', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'companyName', 'companyTagline', 'companyAddress',
           'companyPhone', 'companyEmail', 'companyLogo', 'ownerName', 'ownerTitle',
@@ -384,7 +389,7 @@ service cloud.firestore {
         && optStr(data, 'companyAddress', 500)
         && optStr(data, 'companyPhone', 64)
         && optStr(data, 'companyEmail', 150)
-        && optStr(data, 'companyLogo', 250000)
+        && optStr(data, 'companyLogo', 450000)
         && optStr(data, 'ownerName', 150)
         && optStr(data, 'ownerTitle', 120)
         && optStr(data, 'ownerSignature', 200000)
@@ -406,7 +411,7 @@ service cloud.firestore {
 
     // 11. MigrationState validation blueprint
     function isValidMigrationState(data) {
-      return data.keys().hasAll(['id', 'userId', 'schemaVersion', 'status', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'schemaVersion', 'status', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'schemaVersion', 'lastMigratedAt', 'status',
           'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
@@ -422,7 +427,7 @@ service cloud.firestore {
 
     // 12. BackupMetadata validation blueprint
     function isValidBackupMetadata(data) {
-      return data.keys().hasAll(['id', 'userId', 'fileName', 'format', 'sha256', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'userId', 'fileName', 'format', 'sha256', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userId', 'fileName', 'format', 'sha256', 'recordCount', 'sizeBytes',
           'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
@@ -468,12 +473,26 @@ service cloud.firestore {
         allow update: if isVerifiedOwner(userId) && isValidId(docId)
           && isValidCustomer(incoming())
           && hasValidBaseUpdate(incoming(), userId, docId)
-          && incoming().diff(existing()).affectedKeys().hasOnly([
+          && (!('clientCreatedAt' in existing()) || !(existing().clientCreatedAt is string) || existing().clientCreatedAt.size() > 64 || ('clientCreatedAt' in incoming() && incoming().clientCreatedAt == existing().clientCreatedAt))
+          && incoming().diff(existing()).addedKeys().hasOnly([
+            'id', 'userId', 'createdAt', 'clientCreatedAt',
             'kodePelanggan', 'nik', 'nama', 'noHp', 'noWa',
             'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'alamatKtp', 'rtRw',
             'kelurahanDesa', 'kecamatan', 'kabupatenKota', 'provinsi', 'agama',
             'statusPerkawinan', 'pekerjaan', 'kewarganegaraan', 'berlakuHingga',
-            'lokasiPenggunaanDefault', 'namaUsaha', 'gpsLat', 'gpsLng', 'gpsAccuracy',
+            'lokasiPenggunaanDefault', 'lokasiPenggunaanLat', 'lokasiPenggunaanLng', 'lokasiPenggunaanMapsUrl',
+            'namaUsaha', 'gpsLat', 'gpsLng', 'gpsAccuracy',
+            'googleMapsUrl', 'fotoKtpDepan', 'fotoKtpBelakang', 'fotoPelanggan',
+            'fotoLokasiFreezer', 'fotoLokasiDepan', 'catatan', 'clientUpdatedAt', 'updatedAt'
+          ])
+          && incoming().diff(existing()).changedKeys().hasOnly([
+            'clientCreatedAt',
+            'kodePelanggan', 'nik', 'nama', 'noHp', 'noWa',
+            'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'alamatKtp', 'rtRw',
+            'kelurahanDesa', 'kecamatan', 'kabupatenKota', 'provinsi', 'agama',
+            'statusPerkawinan', 'pekerjaan', 'kewarganegaraan', 'berlakuHingga',
+            'lokasiPenggunaanDefault', 'lokasiPenggunaanLat', 'lokasiPenggunaanLng', 'lokasiPenggunaanMapsUrl',
+            'namaUsaha', 'gpsLat', 'gpsLng', 'gpsAccuracy',
             'googleMapsUrl', 'fotoKtpDepan', 'fotoKtpBelakang', 'fotoPelanggan',
             'fotoLokasiFreezer', 'fotoLokasiDepan', 'catatan', 'clientUpdatedAt', 'updatedAt'
           ]);

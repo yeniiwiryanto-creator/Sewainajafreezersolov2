@@ -109,8 +109,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const notify = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
+    let displayText = text;
+    if (typeof text === 'string' && text.trim().startsWith('{') && text.includes('"operationType"')) {
+      try {
+        const parsed = JSON.parse(text) as { error?: string; operationType?: string };
+        const errMsg = parsed.error || 'Terjadi kesalahan saat menyimpan ke Firestore.';
+        if (errMsg.toLowerCase().includes('permission')) {
+          displayText = `Izin Firestore ditolak (${parsed.operationType || 'write'}). Muat ulang halaman lalu coba kembali.`;
+        } else {
+          displayText = errMsg;
+        }
+      } catch {
+        // Keep original message
+      }
+    }
     const id = generateId('toast');
-    setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
+    setToasts((prev) => [...prev.slice(-3), { id, type, text: displayText }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4200);

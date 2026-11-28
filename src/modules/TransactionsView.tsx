@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus,
   Crosshair,
@@ -112,6 +112,7 @@ export const TransactionsView: React.FC = () => {
   const [txGoogleMapsUrl, setTxGoogleMapsUrl] = useState('');
   const [txGeoBusy, setTxGeoBusy] = useState(false);
   const [txPinStatus, setTxPinStatus] = useState('');
+  const lastSyncedTxAddressRef = useRef<string>('');
   const [txDocPhotos, setTxDocPhotos] = useState<string[]>(['', '', '']);
   const [tanggalMulai, setTanggalMulai] = useState(todayIsoDate());
   const [durasiHari, setDurasiHari] = useState(30);
@@ -190,11 +191,25 @@ export const TransactionsView: React.FC = () => {
     setEditingTxId(null);
     setNomorInvoice(generateInvoiceCode(data.transactions.map((t) => t.nomorInvoice)));
     setCustomerId(prefillCustomerId);
-    setLokasiPenggunaan(cust?.lokasiPenggunaanDefault || cust?.alamatKtp || '');
-    setTxGpsLat(cust?.gpsLat ?? null);
-    setTxGpsLng(cust?.gpsLng ?? null);
-    setTxGoogleMapsUrl(cust?.googleMapsUrl || buildGoogleMapsUrl(cust?.gpsLat, cust?.gpsLng));
-    setTxPinStatus(cust?.gpsLat != null ? 'Titik awal dari data pelanggan. Geser pin jika lokasi pemasangan berbeda.' : '');
+    const defaultLat = cust?.lokasiPenggunaanLat ?? cust?.gpsLat ?? null;
+    const defaultLng = cust?.lokasiPenggunaanLng ?? cust?.gpsLng ?? null;
+    const defaultMapsUrl =
+      cust?.lokasiPenggunaanMapsUrl ||
+      cust?.googleMapsUrl ||
+      buildGoogleMapsUrl(defaultLat, defaultLng);
+    const initialAddr = (cust?.lokasiPenggunaanDefault || cust?.alamatKtp || '').trim();
+    setLokasiPenggunaan(initialAddr);
+    setTxGpsLat(defaultLat);
+    setTxGpsLng(defaultLng);
+    setTxGoogleMapsUrl(defaultMapsUrl);
+    lastSyncedTxAddressRef.current = defaultLat != null && defaultLng != null ? initialAddr.toUpperCase() : '';
+    setTxPinStatus(
+      defaultLat != null
+        ? cust?.lokasiPenggunaanLat != null
+          ? 'Titik otomatis dari Lokasi Penggunaan Freezer Default pelanggan. Geser pin jika perlu penyesuaian.'
+          : 'Titik awal dari data pelanggan. Geser pin jika lokasi pemasangan berbeda.'
+        : ''
+    );
     setTxDocPhotos(['', '', '']);
     setTanggalMulai(start);
     setDurasiHari(30);
@@ -274,10 +289,16 @@ export const TransactionsView: React.FC = () => {
     setEditingTxId(tx.id);
     setNomorInvoice(tx.nomorInvoice);
     setCustomerId(tx.customerId);
-    setLokasiPenggunaan(tx.lokasiPenggunaan);
+    const existingAddr = (tx.lokasiPenggunaan || '').trim();
+    setLokasiPenggunaan(existingAddr);
     setTxGpsLat(tx.gpsLat ?? null);
     setTxGpsLng(tx.gpsLng ?? null);
     setTxGoogleMapsUrl(tx.googleMapsUrl || buildGoogleMapsUrl(tx.gpsLat, tx.gpsLng));
+    lastSyncedTxAddressRef.current =
+      typeof tx.gpsLat === 'number' && typeof tx.gpsLng === 'number'
+        ? existingAddr.toUpperCase()
+        : '';
+    setTxPinStatus('');
     setTxDocPhotos([tx.fotoSerahTerima || '', tx.fotoUnitFreezer || '', tx.fotoDepanLokasi || '']);
     setTanggalMulai(tx.tanggalMulai);
     setDurasiHari(tx.durasiHari);
@@ -782,10 +803,13 @@ export const TransactionsView: React.FC = () => {
     tx: Transaction,
     lat: number,
     lng: number,
-    googleMapsUrl: string
+    googleMapsUrl: string,
+    updatedAddress?: string
   ) => {
+    const nextAddress = updatedAddress?.trim() ? updatedAddress.trim().toUpperCase() : tx.lokasiPenggunaan;
     await upsertRecord('transactions', {
       ...tx,
+      lokasiPenggunaan: nextAddress,
       gpsLat: lat,
       gpsLng: lng,
       googleMapsUrl,
@@ -798,6 +822,7 @@ export const TransactionsView: React.FC = () => {
         if (unit) {
           await upsertRecord('freezer_units', {
             ...unit,
+            lokasiUnit: nextAddress || unit.lokasiUnit,
             gpsLat: lat,
             gpsLng: lng,
           });
@@ -814,10 +839,11 @@ export const TransactionsView: React.FC = () => {
         selectedTx,
         detailPinDraft.lat,
         detailPinDraft.lng,
-        detailPinDraft.googleMapsUrl
+        detailPinDraft.googleMapsUrl,
+        detailPinDraft.formattedAddress
       );
       setDetailPinDraft(null);
-      notify('Koordinat lokasi pemasangan transaksi berhasil diperbarui.', 'success');
+      notify('Alamat & koordinat lokasi pemasangan transaksi berhasil diperbarui.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memperbarui koordinat transaksi.', 'error');
     } finally {
@@ -841,22 +867,66 @@ export const TransactionsView: React.FC = () => {
     }
   };
 
+  // Auto-sync map marker whenever user edits the address text input in the form (debounced, loop-guarded)
+  useEffect(() => {
+    if (!showForm) return;
+    const trimmed = lokasiPenggunaan.trim();
+    if (trimmed.length < 5) return;
+    if (trimmed.toUpperCase() === lastSyncedTxAddressRef.current.toUpperCase()) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        setTxGeoBusy(true);
+        setTxPinStatus('Menyelaraskan marker peta dengan alamat input...');
+        const res = await geocodeAddressViaProxy(trimmed, controller.signal);
+        if (controller.signal.aborted) return;
+        if (res.found && res.result) {
+          const lat = Number(res.result.lat.toFixed(6));
+          const lng = Number(res.result.lng.toFixed(6));
+          lastSyncedTxAddressRef.current = trimmed.toUpperCase();
+          setTxGpsLat(lat);
+          setTxGpsLng(lng);
+          setTxGoogleMapsUrl(buildGoogleMapsUrl(lat, lng));
+          setTxPinStatus('Marker peta otomatis disinkronkan dengan alamat. Geser marker jika perlu presisi.');
+        } else {
+          setTxPinStatus('Alamat belum ditemukan otomatis — klik "Cari dari Alamat" atau geser marker di peta.');
+        }
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === 'AbortError')) {
+          setTxPinStatus('Gagal menyelaraskan alamat otomatis. Anda dapat menggeser marker langsung di peta.');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setTxGeoBusy(false);
+        }
+      }
+    }, 850);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [showForm, lokasiPenggunaan]);
+
   const handleGeocodeTxAddress = async () => {
-    if (!lokasiPenggunaan.trim() || lokasiPenggunaan.trim().length < 4) {
+    const trimmed = lokasiPenggunaan.trim();
+    if (!trimmed || trimmed.length < 4) {
       notify('Ketik alamat lokasi penggunaan terlebih dahulu.', 'warning');
       return;
     }
     setTxGeoBusy(true);
     setTxPinStatus('Mencari koordinat otomatis dari alamat...');
     try {
-      const res = await geocodeAddressViaProxy(lokasiPenggunaan);
+      const res = await geocodeAddressViaProxy(trimmed);
       if (res.found && res.result) {
         const lat = Number(res.result.lat.toFixed(6));
         const lng = Number(res.result.lng.toFixed(6));
+        lastSyncedTxAddressRef.current = trimmed.toUpperCase();
         setTxGpsLat(lat);
         setTxGpsLng(lng);
         setTxGoogleMapsUrl(buildGoogleMapsUrl(lat, lng));
-        setTxPinStatus('Koordinat ditemukan otomatis. Geser marker di peta jika perlu presisi lebih akurat.');
+        setTxPinStatus('Marker peta berhasil disinkronkan dengan alamat. Geser marker jika perlu presisi.');
         notify('Koordinat lokasi ditemukan di Google Maps.', 'success');
       } else {
         setTxPinStatus(res.error || 'Alamat belum ditemukan. Geser marker langsung di peta.');
@@ -1357,8 +1427,16 @@ export const TransactionsView: React.FC = () => {
                           Lokasi Pemasangan Freezer (Pin Dapat Digeser)
                         </h4>
                         <p className="text-xs text-slate-600 mt-0.5">
-                          {selectedTx.lokasiPenggunaan || txCust?.lokasiPenggunaanDefault || '-'}
+                          {detailPinDraft?.formattedAddress ||
+                            selectedTx.lokasiPenggunaan ||
+                            txCust?.lokasiPenggunaanDefault ||
+                            '-'}
                         </p>
+                        {detailPinDraft?.formattedAddress && (
+                          <p className="text-[11px] font-medium text-emerald-700 mt-0.5">
+                            Alamat diperbarui otomatis dari posisi marker baru — klik Simpan untuk menerapkan.
+                          </p>
+                        )}
                         {mapsHref && (
                           <a
                             href={mapsHref}
@@ -1378,18 +1456,26 @@ export const TransactionsView: React.FC = () => {
                           className="min-h-[38px] px-3 rounded-lg bg-[#10B981] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-600 disabled:opacity-60 shrink-0"
                         >
                           <Save className="w-3.5 h-3.5" />
-                          {savingDetailPin ? 'Menyimpan...' : 'Simpan Titik GPS'}
+                          {savingDetailPin ? 'Menyimpan...' : 'Simpan Titik & Alamat'}
                         </button>
                       )}
                     </div>
                     <GoogleMapPicker
                       lat={resolvedLat}
                       lng={resolvedLng}
+                      reverseGeocodeOnMove
                       heightClass="h-[210px] sm:h-[240px]"
                       markerLabel={`Lokasi ${selectedTx.nomorInvoice} (geser untuk menyesuaikan)`}
-                      helperText="Geser marker di peta (atau aktifkan mode Satelit) jika titik otomatis kurang presisi, lalu klik Simpan Titik GPS."
-                      onSelectLocation={({ lat, lng, googleMapsUrl }) => {
-                        setDetailPinDraft({ lat, lng, googleMapsUrl });
+                      helperText="Geser marker di peta (atau aktifkan mode Satelit) untuk memperbarui alamat & koordinat secara otomatis, lalu klik Simpan."
+                      onSelectLocation={({ lat, lng, googleMapsUrl, formattedAddress }) => {
+                        setDetailPinDraft((prev) => ({
+                          lat,
+                          lng,
+                          googleMapsUrl,
+                          formattedAddress: formattedAddress
+                            ? formattedAddress.trim().toUpperCase()
+                            : prev?.formattedAddress,
+                        }));
                       }}
                     />
                   </div>
@@ -1602,10 +1688,26 @@ export const TransactionsView: React.FC = () => {
                       setCustomerId(e.target.value);
                       const c = data.customers.find((x) => x.id === e.target.value);
                       if (c) {
-                        setLokasiPenggunaan(c.lokasiPenggunaanDefault || c.alamatKtp || '');
-                        setTxGpsLat(c.gpsLat ?? null);
-                        setTxGpsLng(c.gpsLng ?? null);
-                        setTxGoogleMapsUrl(c.googleMapsUrl || buildGoogleMapsUrl(c.gpsLat, c.gpsLng));
+                        const defaultLat = c.lokasiPenggunaanLat ?? c.gpsLat ?? null;
+                        const defaultLng = c.lokasiPenggunaanLng ?? c.gpsLng ?? null;
+                        const defaultMapsUrl =
+                          c.lokasiPenggunaanMapsUrl ||
+                          c.googleMapsUrl ||
+                          buildGoogleMapsUrl(defaultLat, defaultLng);
+                        const nextAddr = (c.lokasiPenggunaanDefault || c.alamatKtp || '').trim();
+                        lastSyncedTxAddressRef.current =
+                          defaultLat != null && defaultLng != null ? nextAddr.toUpperCase() : '';
+                        setLokasiPenggunaan(nextAddr);
+                        setTxGpsLat(defaultLat);
+                        setTxGpsLng(defaultLng);
+                        setTxGoogleMapsUrl(defaultMapsUrl);
+                        setTxPinStatus(
+                          defaultLat != null
+                            ? c.lokasiPenggunaanLat != null
+                              ? 'Titik otomatis dari Lokasi Penggunaan Freezer Default pelanggan. Geser pin jika lokasi pemasangan berbeda.'
+                              : 'Titik awal dari data pelanggan. Geser pin jika lokasi pemasangan berbeda.'
+                            : ''
+                        );
                       }
                     }}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
@@ -1627,7 +1729,7 @@ export const TransactionsView: React.FC = () => {
                       </label>
                       <p className="text-[11px] text-slate-500">
                         {txPinStatus ||
-                          'Cari alamat di Google Maps, lalu tahan & geser marker di peta jika titik otomatis kurang presisi.'}
+                          'Ketik/cari alamat atau geser marker di peta — alamat input & posisi marker otomatis sinkron dua arah.'}
                       </p>
                     </div>
                     <button
@@ -1647,31 +1749,40 @@ export const TransactionsView: React.FC = () => {
 
                   <GoogleMapPicker
                     showSearch
+                    reverseGeocodeOnMove
                     addressText={lokasiPenggunaan}
-                    onAddressInputChange={setLokasiPenggunaan}
+                    onAddressInputChange={(val) => {
+                      setLokasiPenggunaan(val);
+                    }}
                     lat={txGpsLat}
                     lng={txGpsLng}
                     heightClass="h-[230px] sm:h-[260px]"
                     markerLabel="Geser marker untuk lokasi pemasangan freezer yang akurat"
-                    searchPlaceholder="Cari alamat lokasi pemasangan (saran otomatis Google Maps)..."
-                    helperText="Tahan & geser marker di peta (atau gunakan mode Satelit) untuk memilih koordinat paling akurat."
+                    searchPlaceholder="Cari atau ketik alamat lokasi pemasangan (sinkron otomatis dengan marker)..."
+                    helperText="Geser marker di peta untuk otomatis memperbarui alamat input (reverse geocoding), atau ketik alamat untuk memindahkan marker."
                     onSelectLocation={({ lat, lng, googleMapsUrl, formattedAddress, source }) => {
                       setTxGpsLat(lat);
                       setTxGpsLng(lng);
                       setTxGoogleMapsUrl(googleMapsUrl);
-                      if (formattedAddress && source === 'search') {
-                        setLokasiPenggunaan(formattedAddress);
-                      } else if (formattedAddress && !lokasiPenggunaan.trim()) {
-                        setLokasiPenggunaan(formattedAddress);
+                      if (formattedAddress) {
+                        const normalizedAddr = formattedAddress.trim().toUpperCase();
+                        lastSyncedTxAddressRef.current = normalizedAddr;
+                        setLokasiPenggunaan(normalizedAddr);
                       }
                       setTxPinStatus(
                         source === 'marker-drag'
-                          ? 'Koordinat disesuaikan akurat dengan menggeser marker.'
+                          ? formattedAddress
+                            ? 'Alamat teks & koordinat otomatis diperbarui dari posisi marker (reverse geocoding).'
+                            : 'Marker digeser — mencari alamat otomatis untuk titik koordinat baru...'
                           : source === 'search'
-                            ? 'Koordinat dari pencarian Google Maps. Geser marker jika perlu penyesuaian.'
+                            ? 'Alamat & marker disinkronkan dari pencarian Google Maps. Geser marker jika perlu penyesuaian.'
                             : source === 'gps'
-                              ? 'Koordinat diambil dari GPS perangkat.'
-                              : 'Koordinat dipilih manual pada peta.'
+                              ? formattedAddress
+                                ? 'Alamat & koordinat diambil dari GPS perangkat.'
+                                : 'Koordinat diambil dari GPS perangkat.'
+                              : formattedAddress
+                                ? 'Alamat teks & koordinat otomatis diperbarui dari titik peta.'
+                                : 'Koordinat dipilih manual — mencari alamat otomatis...'
                       );
                     }}
                   />

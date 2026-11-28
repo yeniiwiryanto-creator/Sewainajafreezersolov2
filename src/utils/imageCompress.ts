@@ -68,6 +68,20 @@ export async function compressImageFile(
       output = canvas.toDataURL('image/jpeg', currentQuality);
     }
 
+    // If still larger than ceiling at minimum quality, downscale dimensions cleanly
+    let scaleAttempts = 0;
+    while (output.length > maxBase64Chars && scaleAttempts < 4 && width > 320 && height > 320) {
+      scaleAttempts += 1;
+      width = Math.max(320, Math.round(width * 0.78));
+      height = Math.max(320, Math.round(height * 0.78));
+      canvas.width = width;
+      canvas.height = height;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      output = canvas.toDataURL('image/jpeg', 0.45);
+    }
+
     return {
       dataUrl: output,
       mimeType: 'image/jpeg',

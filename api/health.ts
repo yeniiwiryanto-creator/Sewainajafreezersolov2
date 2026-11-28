@@ -13,7 +13,23 @@ export default function handler(req: IncomingMessage, res: VercelResponse) {
     return;
   }
 
-  const payload = { ok: true, service: 'sewain-aja-freezer-soc', runtime: 'vercel' };
+  const hasMapsKey = [
+    process.env.GOOGLE_MAPS_SERVER_API_KEY,
+    process.env.GOOGLE_MAPS_API_KEY,
+    process.env.GMAPS_API_KEY,
+    process.env.MAPS_API_KEY,
+    process.env.VITE_GOOGLE_MAPS_API_KEY,
+  ].some((raw) => {
+    const cleaned = (raw || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+    return cleaned.length >= 20 && !/^(MY_|YOUR_|REPLACE_|CHANGE_ME|PLACEHOLDER)/i.test(cleaned);
+  });
+
+  const payload = {
+    ok: true,
+    service: 'sewain-aja-freezer-soc',
+    runtime: 'vercel',
+    mapsConfigured: hasMapsKey,
+  };
   res.setHeader('Cache-Control', 'no-store');
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     res.status(200);

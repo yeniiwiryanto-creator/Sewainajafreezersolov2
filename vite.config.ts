@@ -6,7 +6,19 @@ import {defineConfig, loadEnv} from 'vite';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const mapsApiKey = env.VITE_GOOGLE_MAPS_API_KEY || env.GOOGLE_MAPS_API_KEY || '';
+  const sanitizeMapsKey = (raw?: string): string => {
+    const cleaned = (raw || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+    if (!cleaned || cleaned.length < 20) return '';
+    if (/^(MY_|YOUR_|REPLACE_|CHANGE_ME|PLACEHOLDER)/i.test(cleaned)) return '';
+    return cleaned;
+  };
+  const mapsApiKey =
+    sanitizeMapsKey(env.VITE_GOOGLE_MAPS_API_KEY) ||
+    sanitizeMapsKey(env.GOOGLE_MAPS_BROWSER_API_KEY) ||
+    sanitizeMapsKey(env.GOOGLE_MAPS_API_KEY) ||
+    sanitizeMapsKey(env.GMAPS_API_KEY) ||
+    sanitizeMapsKey(env.MAPS_API_KEY) ||
+    '';
   return {
     define: {
       'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(mapsApiKey),

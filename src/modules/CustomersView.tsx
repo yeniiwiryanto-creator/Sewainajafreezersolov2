@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   Contact,
+  Copy,
   Crosshair,
   Edit3,
   ExternalLink,
@@ -69,6 +70,9 @@ const EMPTY_CUSTOMER = (userId: string, existingCodes: string[]): Customer => ({
   kewarganegaraan: 'WNI',
   berlakuHingga: 'SEUMUR HIDUP',
   lokasiPenggunaanDefault: '',
+  lokasiPenggunaanLat: null,
+  lokasiPenggunaanLng: null,
+  lokasiPenggunaanMapsUrl: '',
   namaUsaha: '',
   gpsLat: null,
   gpsLng: null,
@@ -153,6 +157,11 @@ export const CustomersView: React.FC = () => {
   const [pinMode, setPinMode] = useState<'auto' | 'manual' | 'gps' | null>(null);
   const manualPinAddrRef = useRef<string | null>(null);
   const initialEditAddrRef = useRef<string | null>(null);
+
+  // Default freezer usage location geocode & visual map state
+  const [usageGeoLoading, setUsageGeoLoading] = useState(false);
+  const [usageGeoStatus, setUsageGeoStatus] = useState('');
+  const [usagePinMode, setUsagePinMode] = useState<'auto' | 'manual' | 'gps' | 'ktp' | null>(null);
 
   useEffect(() => {
     setDetailPinDraft(null);
@@ -274,6 +283,109 @@ export const CustomersView: React.FC = () => {
     }
   };
 
+  const handleGeocodeUsageLocation = async () => {
+    if (!editing) return;
+    const query = (editing.lokasiPenggunaanDefault || '').trim();
+    if (query.length < 4) {
+      notify('Isi alamat lokasi penggunaan freezer terlebih dahulu (min. 4 karakter).', 'warning');
+      return;
+    }
+    setUsageGeoLoading(true);
+    setUsageGeoStatus('Mencari koordinat lokasi penggunaan freezer...');
+    try {
+      const res = await geocodeAddressViaProxy(query);
+      if (res.found && res.result) {
+        const lat = Number(res.result.lat.toFixed(6));
+        const lng = Number(res.result.lng.toFixed(6));
+        const mapsUrl = buildGoogleMapsUrl(lat, lng);
+        setEditing((prev) =>
+          prev
+            ? {
+                ...prev,
+                lokasiPenggunaanLat: lat,
+                lokasiPenggunaanLng: lng,
+                lokasiPenggunaanMapsUrl: mapsUrl,
+                googleMapsUrl: prev.googleMapsUrl || mapsUrl,
+              }
+            : prev
+        );
+        setUsagePinMode('auto');
+        setUsageGeoStatus('Titik koordinat ditemukan dari alamat lokasi penggunaan. Geser marker untuk presisi.');
+        notify('Titik peta lokasi penggunaan freezer berhasil ditemukan.', 'success');
+      } else {
+        setUsageGeoStatus(res.error || 'Alamat lokasi tidak ditemukan. Silakan cari lewat kolom peta atau klik peta manual.');
+        notify(res.error || 'Alamat lokasi penggunaan tidak ditemukan di Google Maps.', 'warning');
+      }
+    } catch {
+      setUsageGeoStatus('Gagal mencari koordinat lokasi penggunaan.');
+    } finally {
+      setUsageGeoLoading(false);
+    }
+  };
+
+  const handleCaptureUsageGps = () => {
+    if (!editing) return;
+    if (!navigator.geolocation) {
+      notify('Geolocation tidak tersedia di browser ini.', 'error');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const mapsUrl = buildGoogleMapsUrl(lat, lng);
+        setEditing((prev) =>
+          prev
+            ? {
+                ...prev,
+                lokasiPenggunaanLat: lat,
+                lokasiPenggunaanLng: lng,
+                lokasiPenggunaanMapsUrl: mapsUrl,
+                gpsAccuracy: Math.round(pos.coords.accuracy),
+                googleMapsUrl: prev.googleMapsUrl || mapsUrl,
+              }
+            : prev
+        );
+        setUsagePinMode('gps');
+        setUsageGeoStatus(`Koordinat GPS perangkat direkam (±${Math.round(pos.coords.accuracy)}m).`);
+        notify(`GPS lokasi penggunaan direkam (±${Math.round(pos.coords.accuracy)}m).`, 'success');
+      },
+      (err) => notify(`Gagal mengambil GPS: ${err.message}`, 'error'),
+      { enableHighAccuracy: true, timeout: 12000 }
+    );
+  };
+
+  const handleCopyFromKtpLocation = () => {
+    if (!editing) return;
+    const fullKtpAddr = ktpAddressQuery || editing.alamatKtp.trim();
+    const hasKtpCoords =
+      typeof editing.gpsLat === 'number' &&
+      typeof editing.gpsLng === 'number' &&
+      Number.isFinite(editing.gpsLat) &&
+      Number.isFinite(editing.gpsLng);
+    if (!fullKtpAddr && !hasKtpCoords) {
+      notify('Alamat atau titik koordinat KTP belum diisi.', 'warning');
+      return;
+    }
+    const mapsUrl = hasKtpCoords
+      ? buildGoogleMapsUrl(editing.gpsLat, editing.gpsLng)
+      : editing.googleMapsUrl || '';
+    setEditing((prev) =>
+      prev
+        ? {
+            ...prev,
+            lokasiPenggunaanDefault: fullKtpAddr || prev.lokasiPenggunaanDefault,
+            lokasiPenggunaanLat: hasKtpCoords ? prev.gpsLat : prev.lokasiPenggunaanLat,
+            lokasiPenggunaanLng: hasKtpCoords ? prev.gpsLng : prev.lokasiPenggunaanLng,
+            lokasiPenggunaanMapsUrl: mapsUrl || prev.lokasiPenggunaanMapsUrl,
+          }
+        : prev
+    );
+    setUsagePinMode('ktp');
+    setUsageGeoStatus('Alamat & titik koordinat disalin dari data KTP. Anda tetap dapat menggeser pin di peta.');
+    notify('Lokasi penggunaan default disamakan dengan alamat & titik KTP.', 'success');
+  };
+
   useEffect(() => {
     if (!ocrLoading) return;
     setOcrElapsedSec(0);
@@ -313,20 +425,25 @@ export const CustomersView: React.FC = () => {
 
   const mappedCustomerPoints = useMemo<OverviewMapPoint[]>(() => {
     return filtered
+      .map((c) => {
+        const lat = c.lokasiPenggunaanLat ?? c.gpsLat;
+        const lng = c.lokasiPenggunaanLng ?? c.gpsLng;
+        return { c, lat, lng };
+      })
       .filter(
-        (c) =>
-          typeof c.gpsLat === 'number' &&
-          typeof c.gpsLng === 'number' &&
-          Number.isFinite(c.gpsLat) &&
-          Number.isFinite(c.gpsLng)
+        ({ lat, lng }) =>
+          typeof lat === 'number' &&
+          typeof lng === 'number' &&
+          Number.isFinite(lat) &&
+          Number.isFinite(lng)
       )
-      .map((c) => ({
+      .map(({ c, lat, lng }) => ({
         id: c.id,
         title: c.nama,
         subtitle: `${c.kodePelanggan}${c.namaUsaha ? ` · ${c.namaUsaha}` : ''}`,
         address: c.lokasiPenggunaanDefault || c.alamatKtp || '-',
-        lat: c.gpsLat as number,
-        lng: c.gpsLng as number,
+        lat: lat as number,
+        lng: lng as number,
       }));
   }, [filtered]);
 
@@ -336,13 +453,16 @@ export const CustomersView: React.FC = () => {
     try {
       const updated = await upsertRecord('customers', {
         ...selectedDetail,
-        gpsLat: detailPinDraft.lat,
-        gpsLng: detailPinDraft.lng,
+        lokasiPenggunaanLat: detailPinDraft.lat,
+        lokasiPenggunaanLng: detailPinDraft.lng,
+        lokasiPenggunaanMapsUrl: detailPinDraft.googleMapsUrl,
+        gpsLat: selectedDetail.gpsLat ?? detailPinDraft.lat,
+        gpsLng: selectedDetail.gpsLng ?? detailPinDraft.lng,
         googleMapsUrl: detailPinDraft.googleMapsUrl,
       });
       setSelectedDetail(updated);
       setDetailPinDraft(null);
-      notify('Koordinat lokasi pelanggan berhasil diperbarui.', 'success');
+      notify('Koordinat lokasi penggunaan freezer default berhasil diperbarui.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memperbarui koordinat pelanggan.', 'error');
     } finally {
@@ -361,12 +481,15 @@ export const CustomersView: React.FC = () => {
     try {
       const updated = await upsertRecord('customers', {
         ...target,
-        gpsLat: lat,
-        gpsLng: lng,
+        lokasiPenggunaanLat: lat,
+        lokasiPenggunaanLng: lng,
+        lokasiPenggunaanMapsUrl: googleMapsUrl,
+        gpsLat: target.gpsLat ?? lat,
+        gpsLng: target.gpsLng ?? lng,
         googleMapsUrl,
       });
       if (selectedDetail?.id === updated.id) setSelectedDetail(updated);
-      notify(`Titik GPS ${target.nama} diperbarui (${lat.toFixed(5)}, ${lng.toFixed(5)}).`, 'success');
+      notify(`Titik lokasi freezer ${target.nama} diperbarui (${lat.toFixed(5)}, ${lng.toFixed(5)}).`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memperbarui titik GPS.', 'error');
     }
@@ -389,6 +512,9 @@ export const CustomersView: React.FC = () => {
     manualPinAddrRef.current = null;
     initialEditAddrRef.current = null;
     setGeoStatus('');
+    setPinMode(null);
+    setUsageGeoStatus('');
+    setUsagePinMode(null);
     setEditing(
       EMPTY_CUSTOMER(
         user?.uid || '',
@@ -412,7 +538,17 @@ export const CustomersView: React.FC = () => {
       .filter(Boolean)
       .join(', ');
     setGeoStatus('');
-    setEditing({ ...c });
+    setPinMode(null);
+    setUsageGeoStatus('');
+    setUsagePinMode(null);
+    setEditing({
+      ...c,
+      lokasiPenggunaanLat: c.lokasiPenggunaanLat ?? null,
+      lokasiPenggunaanLng: c.lokasiPenggunaanLng ?? null,
+      lokasiPenggunaanMapsUrl:
+        c.lokasiPenggunaanMapsUrl ||
+        buildGoogleMapsUrl(c.lokasiPenggunaanLat ?? null, c.lokasiPenggunaanLng ?? null),
+    });
     setIsNew(false);
   };
 
@@ -584,34 +720,6 @@ export const CustomersView: React.FC = () => {
     }
   };
 
-  const handleCaptureGps = () => {
-    if (!editing) return;
-    if (!navigator.geolocation) {
-      notify('Geolocation tidak tersedia.', 'error');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setEditing((prev) =>
-          prev
-            ? {
-                ...prev,
-                gpsLat: lat,
-                gpsLng: lng,
-                gpsAccuracy: Math.round(pos.coords.accuracy),
-                googleMapsUrl: buildGoogleMapsUrl(lat, lng),
-              }
-            : prev
-        );
-        notify(`GPS pelanggan direkam (±${Math.round(pos.coords.accuracy)}m).`, 'success');
-      },
-      (err) => notify(`Gagal mengambil GPS: ${err.message}`, 'error'),
-      { enableHighAccuracy: true, timeout: 12000 }
-    );
-  };
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
@@ -636,13 +744,24 @@ export const CustomersView: React.FC = () => {
     try {
       const normHp = normalizeIndonesianPhone(editing.noHp);
       const normWa = normalizeIndonesianPhone(editing.noWa || editing.noHp);
+      const usageLat = editing.lokasiPenggunaanLat ?? null;
+      const usageLng = editing.lokasiPenggunaanLng ?? null;
+      const resolvedUsageMapsUrl =
+        (editing.lokasiPenggunaanMapsUrl || '').trim() ||
+        buildGoogleMapsUrl(usageLat, usageLng);
+      const resolvedPrimaryMapsUrl =
+        resolvedUsageMapsUrl ||
+        editing.googleMapsUrl ||
+        buildGoogleMapsUrl(usageLat ?? editing.gpsLat, usageLng ?? editing.gpsLng);
       const saved = await upsertRecord('customers', {
         ...editing,
         nama: editing.nama.trim(),
         noHp: normHp,
         noWa: normWa,
-        googleMapsUrl:
-          editing.googleMapsUrl || buildGoogleMapsUrl(editing.gpsLat, editing.gpsLng),
+        lokasiPenggunaanLat: usageLat,
+        lokasiPenggunaanLng: usageLng,
+        lokasiPenggunaanMapsUrl: resolvedUsageMapsUrl,
+        googleMapsUrl: resolvedPrimaryMapsUrl,
       });
       setEditing(null);
       if (selectedDetail?.id === saved.id) setSelectedDetail(saved);
@@ -974,29 +1093,56 @@ export const CustomersView: React.FC = () => {
                 <p><strong>TTL:</strong> {selectedDetail.tempatLahir || '-'}, {selectedDetail.tanggalLahir || '-'} ({selectedDetail.jenisKelamin || '-'})</p>
                 <p><strong>HP / WA:</strong> <span className="font-mono">{selectedDetail.noHp || '-'} / {selectedDetail.noWa || '-'}</span></p>
                 <p><strong>Alamat KTP:</strong> {selectedDetail.alamatKtp || '-'} RT/RW {selectedDetail.rtRw || '-'}, {selectedDetail.kelurahanDesa}, {selectedDetail.kecamatan}, {selectedDetail.kabupatenKota}</p>
-                <p><strong>Lokasi Penggunaan:</strong> {selectedDetail.lokasiPenggunaanDefault || '-'}</p>
-                {(detailPinDraft?.googleMapsUrl || selectedDetail.googleMapsUrl) && (
-                  <a
-                    href={detailPinDraft?.googleMapsUrl || selectedDetail.googleMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[#0284C7] font-semibold underline pt-1"
-                  >
-                    Buka Lokasi di Google Maps <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
+                <p>
+                  <strong>Lokasi Penggunaan Freezer Default:</strong>{' '}
+                  {selectedDetail.lokasiPenggunaanDefault || '-'}
+                  {selectedDetail.namaUsaha ? ` (${selectedDetail.namaUsaha})` : ''}
+                </p>
+                {(() => {
+                  const effLat = detailPinDraft
+                    ? detailPinDraft.lat
+                    : (selectedDetail.lokasiPenggunaanLat ?? selectedDetail.gpsLat);
+                  const effLng = detailPinDraft
+                    ? detailPinDraft.lng
+                    : (selectedDetail.lokasiPenggunaanLng ?? selectedDetail.gpsLng);
+                  const effUrl =
+                    detailPinDraft?.googleMapsUrl ||
+                    selectedDetail.lokasiPenggunaanMapsUrl ||
+                    selectedDetail.googleMapsUrl ||
+                    buildGoogleMapsUrl(effLat, effLng);
+                  return (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+                      {typeof effLat === 'number' && typeof effLng === 'number' && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0284C7]">
+                          <MapPin className="w-3 h-3" />
+                          {effLat.toFixed(6)}, {effLng.toFixed(6)}
+                        </span>
+                      )}
+                      {effUrl && (
+                        <a
+                          href={effUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[#0284C7] font-semibold underline"
+                        >
+                          Buka Lokasi di Google Maps <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
-              {/* Interactive Draggable Google Map in Customer Detail */}
+              {/* Interactive Draggable Google Map for Default Freezer Usage Location */}
               <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-[#0284C7]" />
-                      Peta Lokasi Pelanggan (Pin Dapat Digeser)
+                      Peta Lokasi Penggunaan Freezer Default (Pin Dapat Digeser)
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      Geser marker atau klik peta untuk menyesuaikan koordinat jika titik otomatis kurang presisi.
+                      Geser marker, klik peta, atau ubah angka Latitude/Longitude untuk menyesuaikan titik pemasangan default.
                     </p>
                   </div>
                   {detailPinDraft && (
@@ -1007,16 +1153,90 @@ export const CustomersView: React.FC = () => {
                       className="min-h-[38px] px-3 rounded-lg bg-[#10B981] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-600 disabled:opacity-60"
                     >
                       <Save className="w-3.5 h-3.5" />
-                      {savingDetailPin ? 'Menyimpan...' : 'Simpan Titik GPS'}
+                      {savingDetailPin ? 'Menyimpan...' : 'Simpan Titik Lokasi'}
                     </button>
                   )}
                 </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Latitude Lokasi Default
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={
+                        detailPinDraft
+                          ? detailPinDraft.lat
+                          : (selectedDetail.lokasiPenggunaanLat ?? selectedDetail.gpsLat ?? '')
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const parsed = Number(raw);
+                        if (raw === '' || !Number.isFinite(parsed)) return;
+                        const currentLng =
+                          detailPinDraft?.lng ??
+                          selectedDetail.lokasiPenggunaanLng ??
+                          selectedDetail.gpsLng ??
+                          110.8167;
+                        setDetailPinDraft({
+                          lat: parsed,
+                          lng: currentLng,
+                          googleMapsUrl: buildGoogleMapsUrl(parsed, currentLng),
+                        });
+                      }}
+                      placeholder="-7.566600"
+                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Longitude Lokasi Default
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={
+                        detailPinDraft
+                          ? detailPinDraft.lng
+                          : (selectedDetail.lokasiPenggunaanLng ?? selectedDetail.gpsLng ?? '')
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const parsed = Number(raw);
+                        if (raw === '' || !Number.isFinite(parsed)) return;
+                        const currentLat =
+                          detailPinDraft?.lat ??
+                          selectedDetail.lokasiPenggunaanLat ??
+                          selectedDetail.gpsLat ??
+                          -7.5666;
+                        setDetailPinDraft({
+                          lat: currentLat,
+                          lng: parsed,
+                          googleMapsUrl: buildGoogleMapsUrl(currentLat, parsed),
+                        });
+                      }}
+                      placeholder="110.816700"
+                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                    />
+                  </div>
+                </div>
                 <GoogleMapPicker
-                  lat={detailPinDraft ? detailPinDraft.lat : selectedDetail.gpsLat}
-                  lng={detailPinDraft ? detailPinDraft.lng : selectedDetail.gpsLng}
-                  heightClass="h-[220px] sm:h-[250px]"
-                  markerLabel={`Lokasi ${selectedDetail.nama} (geser untuk menyesuaikan)`}
-                  helperText="Tahan & geser marker di peta (atau aktifkan mode Satelit) lalu klik Simpan Titik GPS."
+                  lat={
+                    detailPinDraft
+                      ? detailPinDraft.lat
+                      : (selectedDetail.lokasiPenggunaanLat ?? selectedDetail.gpsLat)
+                  }
+                  lng={
+                    detailPinDraft
+                      ? detailPinDraft.lng
+                      : (selectedDetail.lokasiPenggunaanLng ?? selectedDetail.gpsLng)
+                  }
+                  showSearch
+                  searchPlaceholder="Cari alamat / outlet lokasi penggunaan freezer..."
+                  heightClass="h-[230px] sm:h-[260px]"
+                  markerLabel={`Lokasi Freezer Default — ${selectedDetail.nama} (geser untuk menyesuaikan)`}
+                  helperText="Tahan & geser marker di peta (atau aktifkan mode Satelit) lalu klik Simpan Titik Lokasi."
                   onSelectLocation={({ lat, lng, googleMapsUrl }) => {
                     setDetailPinDraft({ lat, lng, googleMapsUrl });
                   }}
@@ -1625,19 +1845,51 @@ export const CustomersView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Lokasi Penggunaan Default */}
-              <div className="pt-4 border-t border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-[#0A2540]">Lokasi Penggunaan Freezer Default</h4>
-                  <button
-                    type="button"
-                    onClick={handleCaptureGps}
-                    className="min-h-[38px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Crosshair className="w-3.5 h-3.5" />
-                    Ambil GPS Perangkat
-                  </button>
+              {/* Lokasi Penggunaan Freezer Default dengan Visual Koordinat & Google Maps Interaktif */}
+              <div className="pt-4 border-t border-slate-200 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4 text-[#0284C7]" />
+                      Lokasi Penggunaan Freezer Default
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Tentukan alamat outlet/pemasangan beserta titik koordinat &amp; peta interaktif agar otomatis terpakai saat transaksi.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCopyFromKtpLocation}
+                      className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-slate-50"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-[#0284C7]" />
+                      Samakan dgn KTP
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGeocodeUsageLocation}
+                      disabled={usageGeoLoading}
+                      className="min-h-[36px] px-2.5 rounded-lg border border-[#0284C7] bg-white text-[#0284C7] text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
+                    >
+                      {usageGeoLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
+                      Cari dari Alamat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCaptureUsageGps}
+                      className="min-h-[36px] px-2.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1]"
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      Ambil GPS Perangkat
+                    </button>
+                  </div>
                 </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nama Usaha / Toko</label>
@@ -1649,14 +1901,42 @@ export const CustomersView: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Link Google Maps</label>
-                    <input
-                      type="url"
-                      value={editing.googleMapsUrl}
-                      onChange={(e) => setEditing({ ...editing, googleMapsUrl: e.target.value })}
-                      placeholder="https://www.google.com/maps?q=..."
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-                    />
+                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+                      Link Google Maps Lokasi Penggunaan
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        value={
+                          editing.lokasiPenggunaanMapsUrl ||
+                          buildGoogleMapsUrl(editing.lokasiPenggunaanLat, editing.lokasiPenggunaanLng)
+                        }
+                        onChange={(e) =>
+                          setEditing({
+                            ...editing,
+                            lokasiPenggunaanMapsUrl: e.target.value,
+                            googleMapsUrl: e.target.value || editing.googleMapsUrl,
+                          })
+                        }
+                        placeholder="https://www.google.com/maps?q=..."
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      />
+                      {(editing.lokasiPenggunaanMapsUrl ||
+                        buildGoogleMapsUrl(editing.lokasiPenggunaanLat, editing.lokasiPenggunaanLng)) && (
+                        <a
+                          href={
+                            editing.lokasiPenggunaanMapsUrl ||
+                            buildGoogleMapsUrl(editing.lokasiPenggunaanLat, editing.lokasiPenggunaanLng)
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Buka di Google Maps"
+                          className="min-h-[44px] px-3 rounded-xl border border-[#0284C7] bg-sky-50 text-[#0284C7] inline-flex items-center justify-center hover:bg-sky-100 shrink-0"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      )}
+                    </div>
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-[#172B4D] mb-1">
@@ -1667,9 +1947,142 @@ export const CustomersView: React.FC = () => {
                       onChange={(e) =>
                         setEditing({ ...editing, lokasiPenggunaanDefault: e.target.value })
                       }
+                      placeholder="Jl. Slamet Riyadi No. ..., Kel. ..., Kec. ..., Surakarta"
                       className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                     />
                   </div>
+                </div>
+
+                {/* Visual Koordinat & Google Maps Interaktif untuk Lokasi Penggunaan Freezer Default */}
+                <div className="rounded-xl border border-sky-200 bg-[#F8FAFC] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-[#0A2540]">
+                        Visual Titik Koordinat &amp; Peta Lokasi Penggunaan Freezer
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {usageGeoLoading
+                          ? 'Mencari koordinat lokasi penggunaan...'
+                          : usageGeoStatus ||
+                            'Cari alamat di peta, klik lokasi, atau geser pin marker agar titik lokasi freezer akurat.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {typeof editing.lokasiPenggunaanLat === 'number' &&
+                      typeof editing.lokasiPenggunaanLng === 'number' &&
+                      Number.isFinite(editing.lokasiPenggunaanLat) &&
+                      Number.isFinite(editing.lokasiPenggunaanLng) ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-mono font-semibold text-emerald-700">
+                          <MapPin className="w-3 h-3" />
+                          {editing.lokasiPenggunaanLat.toFixed(6)}, {editing.lokasiPenggunaanLng.toFixed(6)}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-medium text-amber-700">
+                          Titik koordinat belum disetel
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Latitude Lokasi Freezer (Otomatis / Manual)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={editing.lokasiPenggunaanLat ?? ''}
+                        onChange={(e) => {
+                          const nextLat = e.target.value === '' ? null : Number(e.target.value);
+                          const nextUrl = buildGoogleMapsUrl(nextLat, editing.lokasiPenggunaanLng);
+                          setUsagePinMode('manual');
+                          setEditing({
+                            ...editing,
+                            lokasiPenggunaanLat: nextLat,
+                            lokasiPenggunaanMapsUrl: nextUrl,
+                            googleMapsUrl: nextUrl || editing.googleMapsUrl,
+                          });
+                        }}
+                        placeholder="-7.566600"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Longitude Lokasi Freezer (Otomatis / Manual)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={editing.lokasiPenggunaanLng ?? ''}
+                        onChange={(e) => {
+                          const nextLng = e.target.value === '' ? null : Number(e.target.value);
+                          const nextUrl = buildGoogleMapsUrl(editing.lokasiPenggunaanLat, nextLng);
+                          setUsagePinMode('manual');
+                          setEditing({
+                            ...editing,
+                            lokasiPenggunaanLng: nextLng,
+                            lokasiPenggunaanMapsUrl: nextUrl,
+                            googleMapsUrl: nextUrl || editing.googleMapsUrl,
+                          });
+                        }}
+                        placeholder="110.816700"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <GoogleMapPicker
+                    lat={editing.lokasiPenggunaanLat ?? editing.gpsLat}
+                    lng={editing.lokasiPenggunaanLng ?? editing.gpsLng}
+                    showSearch
+                    reverseGeocodeOnMove
+                    addressText={editing.lokasiPenggunaanDefault}
+                    searchPlaceholder="Cari alamat toko / outlet lokasi penggunaan freezer..."
+                    onAddressInputChange={(val) =>
+                      setEditing((prev) =>
+                        prev ? { ...prev, lokasiPenggunaanDefault: val } : prev
+                      )
+                    }
+                    heightClass="h-[250px] sm:h-[290px]"
+                    markerLabel="Lokasi Penggunaan Freezer Default (tahan & geser untuk presisi)"
+                    helperText={
+                      usagePinMode === 'manual'
+                        ? 'Titik lokasi freezer disesuaikan manual lewat peta. Geser marker atau ganti ke mode Satelit untuk presisi tinggi.'
+                        : usagePinMode === 'ktp'
+                          ? 'Titik disalin dari KTP. Anda bisa menggeser marker jika lokasi pemasangan freezer berbeda.'
+                          : 'Cari alamat di kotak peta, klik titik lokasi, atau tahan & geser marker ke posisi pemasangan freezer.'
+                    }
+                    onSelectLocation={({ lat, lng, googleMapsUrl, formattedAddress, source }) => {
+                      setUsagePinMode(source === 'gps' ? 'gps' : source === 'search' ? 'auto' : 'manual');
+                      setUsageGeoStatus(
+                        source === 'marker-drag'
+                          ? 'Titik lokasi penggunaan disesuaikan dengan menggeser marker.'
+                          : source === 'gps'
+                            ? 'Titik lokasi penggunaan diambil dari GPS perangkat.'
+                            : source === 'search'
+                              ? 'Titik & alamat lokasi penggunaan dipilih dari pencarian Google Maps.'
+                              : 'Titik lokasi penggunaan dipilih manual di peta.'
+                      );
+                      setEditing((prev) => {
+                        if (!prev) return prev;
+                        const shouldUpdateAddress =
+                          Boolean(formattedAddress) &&
+                          (source === 'search' || !prev.lokasiPenggunaanDefault.trim());
+                        return {
+                          ...prev,
+                          lokasiPenggunaanDefault: shouldUpdateAddress
+                            ? (formattedAddress as string)
+                            : prev.lokasiPenggunaanDefault,
+                          lokasiPenggunaanLat: lat,
+                          lokasiPenggunaanLng: lng,
+                          lokasiPenggunaanMapsUrl: googleMapsUrl,
+                          googleMapsUrl: googleMapsUrl || prev.googleMapsUrl,
+                        };
+                      });
+                    }}
+                  />
                 </div>
               </div>
 

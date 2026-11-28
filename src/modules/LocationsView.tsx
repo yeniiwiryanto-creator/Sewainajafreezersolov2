@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { buildGoogleMapsUrl } from '../utils/format';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
+import { GoogleMapPicker } from '../components/GoogleMapPicker';
 
 export const LocationsView: React.FC = () => {
   const { data, upsertRecord, notify } = useApp();
@@ -48,8 +49,10 @@ export const LocationsView: React.FC = () => {
     if (!cust) return;
     setNamaUsaha(cust.namaUsaha || '');
     setAlamatLokasi(cust.lokasiPenggunaanDefault || '');
-    setGpsLat(typeof cust.gpsLat === 'number' ? String(cust.gpsLat) : '');
-    setGpsLng(typeof cust.gpsLng === 'number' ? String(cust.gpsLng) : '');
+    const effLat = cust.lokasiPenggunaanLat ?? cust.gpsLat;
+    const effLng = cust.lokasiPenggunaanLng ?? cust.gpsLng;
+    setGpsLat(typeof effLat === 'number' ? String(effLat) : '');
+    setGpsLng(typeof effLng === 'number' ? String(effLng) : '');
     setGpsAccuracy(cust.gpsAccuracy ?? null);
     setFotoLokasi([cust.fotoLokasiFreezer || '', cust.fotoLokasiDepan || '']);
   };
@@ -103,8 +106,11 @@ export const LocationsView: React.FC = () => {
             ...cust,
             namaUsaha: namaUsaha.trim() || cust.namaUsaha,
             lokasiPenggunaanDefault: alamatLokasi.trim() || cust.lokasiPenggunaanDefault,
-            gpsLat: latNum,
-            gpsLng: lngNum,
+            lokasiPenggunaanLat: latNum,
+            lokasiPenggunaanLng: lngNum,
+            lokasiPenggunaanMapsUrl: mapsUrl || cust.lokasiPenggunaanMapsUrl || '',
+            gpsLat: cust.gpsLat ?? latNum,
+            gpsLng: cust.gpsLng ?? lngNum,
             gpsAccuracy,
             googleMapsUrl: mapsUrl || cust.googleMapsUrl,
             fotoLokasiFreezer: fotoLokasi[0] || cust.fotoLokasiFreezer,
@@ -267,6 +273,36 @@ export const LocationsView: React.FC = () => {
               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600"
             />
           </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5">
+          <div>
+            <p className="text-xs font-bold text-[#0A2540]">
+              Peta Interaktif Lokasi Penggunaan Freezer (Geser Marker)
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Cari alamat di kolom peta, klik titik lokasi, atau tahan &amp; geser pin marker untuk menyelaraskan koordinat.
+            </p>
+          </div>
+          <GoogleMapPicker
+            lat={gpsLat !== '' && Number.isFinite(Number(gpsLat)) ? Number(gpsLat) : null}
+            lng={gpsLng !== '' && Number.isFinite(Number(gpsLng)) ? Number(gpsLng) : null}
+            showSearch
+            reverseGeocodeOnMove
+            addressText={alamatLokasi}
+            searchPlaceholder="Cari alamat outlet / lokasi pemasangan freezer..."
+            onAddressInputChange={setAlamatLokasi}
+            heightClass="h-[240px] sm:h-[280px]"
+            markerLabel="Lokasi Penggunaan Freezer (geser marker untuk menyesuaikan)"
+            helperText="Tahan & geser marker di peta (atau aktifkan mode Satelit) lalu klik Simpan Lokasi & GPS."
+            onSelectLocation={({ lat, lng, formattedAddress, source }) => {
+              setGpsLat(lat.toFixed(6));
+              setGpsLng(lng.toFixed(6));
+              if (formattedAddress && (source === 'search' || !alamatLokasi.trim())) {
+                setAlamatLokasi(formattedAddress);
+              }
+            }}
+          />
         </div>
 
         <div className="pt-2">
