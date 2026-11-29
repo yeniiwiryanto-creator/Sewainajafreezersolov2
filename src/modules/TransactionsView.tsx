@@ -1358,6 +1358,7 @@ export const TransactionsView: React.FC = () => {
                       const itemsSnapshot = selectedTxItems;
                       const customerSnapshot = data.customers.find((c) => c.id === txSnapshot.customerId);
                       const sigSnapshot = selectedTxSig;
+                      const paymentProofsSnapshot = data.payment_proofs;
                       if (autoOpenPdf) {
                         setPdfPreviewDoc({
                           title: `Invoice — ${txSnapshot.nomorInvoice}`,
@@ -1372,6 +1373,7 @@ export const TransactionsView: React.FC = () => {
                               items: itemsSnapshot,
                               customer: customerSnapshot,
                               signature: clean.signature,
+                              paymentProofs: paymentProofsSnapshot,
                               settings: clean.settings,
                             });
                           },
@@ -1391,6 +1393,7 @@ export const TransactionsView: React.FC = () => {
                               items: itemsSnapshot,
                               customer: customerSnapshot,
                               signature: clean.signature,
+                              paymentProofs: paymentProofsSnapshot,
                               settings: clean.settings,
                               mode: 'download',
                             });
@@ -1426,6 +1429,7 @@ export const TransactionsView: React.FC = () => {
                       const itemsSnapshot = selectedTxItems;
                       const customerSnapshot = data.customers.find((c) => c.id === txSnapshot.customerId);
                       const sigSnapshot = selectedTxSig;
+                      const paymentProofsSnapshot = data.payment_proofs;
                       if (autoOpenPdf) {
                         setPdfPreviewDoc({
                           title: `Surat Perjanjian — ${txSnapshot.nomorInvoice}`,
@@ -1440,6 +1444,7 @@ export const TransactionsView: React.FC = () => {
                               items: itemsSnapshot,
                               customer: customerSnapshot,
                               signature: clean.signature,
+                              paymentProofs: paymentProofsSnapshot,
                               settings: clean.settings,
                             });
                           },
@@ -1459,6 +1464,7 @@ export const TransactionsView: React.FC = () => {
                               items: itemsSnapshot,
                               customer: customerSnapshot,
                               signature: clean.signature,
+                              paymentProofs: paymentProofsSnapshot,
                               settings: clean.settings,
                               mode: 'download',
                             });
@@ -1492,6 +1498,7 @@ export const TransactionsView: React.FC = () => {
                       const itemsSnapshot = selectedTxItems;
                       const customerSnapshot = data.customers.find((c) => c.id === txSnapshot.customerId);
                       const sigSnapshot = selectedTxSig;
+                      const paymentProofsSnapshot = data.payment_proofs;
                       setPdfDownloading('print');
                       requestAnimationFrame(() => {
                         setTimeout(async () => {
@@ -1506,6 +1513,7 @@ export const TransactionsView: React.FC = () => {
                               items: itemsSnapshot,
                               customer: customerSnapshot,
                               signature: clean.signature,
+                              paymentProofs: paymentProofsSnapshot,
                               settings: clean.settings,
                             });
                             blobUrl = createPdfBlobUrl(preview.data);

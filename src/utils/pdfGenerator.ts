@@ -3,11 +3,13 @@ import type {
   CompanySettings,
   Customer,
   FreezerReturn,
+  PaymentProof,
   Transaction,
   TransactionSignature,
   TransactionUnitItem,
 } from '../types';
 import { formatDateId, formatRupiah } from './format';
+import { getCappedPaymentHistory } from './financials';
 
 type Rgb = [number, number, number];
 type PdfFont = 'helvetica' | 'times' | 'courier';
@@ -36,6 +38,13 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function detectJsPdfImageFormat(dataUrl: string): 'PNG' | 'WEBP' | 'JPEG' {
+  const head = dataUrl.slice(0, 40).toLowerCase();
+  if (head.includes('image/png')) return 'PNG';
+  if (head.includes('image/webp')) return 'WEBP';
+  return 'JPEG';
+}
+
 function tryAddImage(
   pdf: jsPDF,
   dataUrl: string | undefined,
@@ -45,12 +54,39 @@ function tryAddImage(
   h: number
 ) {
   if (!dataUrl || !dataUrl.startsWith('data:image/')) return;
-  const format = dataUrl.includes('image/png') ? 'PNG' : 'JPEG';
+  const format = detectJsPdfImageFormat(dataUrl);
   try {
     pdf.addImage(dataUrl, format, x, y, w, h);
   } catch (err) {
     console.warn('Skipped invalid image in PDF:', err);
   }
+}
+
+function tryAddContainedImage(
+  pdf: jsPDF,
+  dataUrl: string | undefined,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number
+) {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return;
+  const format = detectJsPdfImageFormat(dataUrl);
+  try {
+    const props = pdf.getImageProperties(dataUrl);
+    if (props && props.width > 0 && props.height > 0) {
+      const ratio = Math.min(boxW / props.width, boxH / props.height);
+      const drawW = props.width * ratio;
+      const drawH = props.height * ratio;
+      const drawX = boxX + (boxW - drawW) / 2;
+      const drawY = boxY + (boxH - drawH) / 2;
+      pdf.addImage(dataUrl, format, drawX, drawY, drawW, drawH);
+      return;
+    }
+  } catch {
+    // Fallback to direct fit below if properties cannot be parsed
+  }
+  tryAddImage(pdf, dataUrl, boxX, boxY, boxW, boxH);
 }
 
 function hexToRgb(hex?: string): Rgb | null {
@@ -376,84 +412,220 @@ function addStyledPage(pdf: jsPDF, settings: CompanySettings, style: ResolvedPdf
   applyPdfPageBackground(pdf, settings, style);
 }
 
+export interface PdfAttachmentPhoto {
+  label: string;
+  subtitle?: string;
+  src: string;
+  category: 'documentation' | 'payment';
+}
+
+export function collectTransactionAttachmentPhotos(params: {
+  transaction: Transaction;
+  customer?: Customer;
+  paymentProofs?: PaymentProof[];
+}): PdfAttachmentPhoto[] {
+  const { transaction, customer, paymentProofs = [] } = params;
+  const photos: PdfAttachmentPhoto[] = [];
+
+  if (customer?.fotoKtpDepan && customer.fotoKtpDepan.startsWith('data:image/')) {
+    photos.push({ label: 'Foto KTP Pelanggan', src: customer.fotoKtpDepan, category: 'documentation' });
+  }
+  if (transaction.fotoUnitFreezer && transaction.fotoUnitFreezer.startsWith('data:image/')) {
+    photos.push({ label: 'Foto Unit Freezer', src: transaction.fotoUnitFreezer, category: 'documentation' });
+  }
+  const frontLocation = transaction.fotoDepanLokasi || customer?.fotoLokasiDepan;
+  if (frontLocation && frontLocation.startsWith('data:image/')) {
+    photos.push({ label: 'Foto Depan Lokasi', src: frontLocation, category: 'documentation' });
+  }
+  if (transaction.fotoSerahTerima && transaction.fotoSerahTerima.startsWith('data:image/')) {
+    photos.push({ label: 'Foto Serah Terima Unit', src: transaction.fotoSerahTerima, category: 'documentation' });
+  }
+
+  // Bukti pembayaran / transfer yang tercatat (dibatasi sampai status Lunas)
+  const seenProofIds = new Set<string>();
+  const seenProofSrcs = new Set<string>();
+  const cappedPayments = getCappedPaymentHistory([transaction], paymentProofs).slice().sort((a, b) => {
+    const aDate = (a.tanggalBayar || a.clientCreatedAt || '').slice(0, 10);
+    const bDate = (b.tanggalBayar || b.clientCreatedAt || '').slice(0, 10);
+    if (aDate !== bDate) return aDate.localeCompare(bDate);
+    return (a.clientCreatedAt || '').localeCompare(b.clientCreatedAt || '');
+  });
+
+  let payIdx = 0;
+  for (const p of cappedPayments) {
+    seenProofIds.add(p.id);
+    if (!p.buktiFoto || !p.buktiFoto.startsWith('data:image/')) continue;
+    payIdx += 1;
+    seenProofSrcs.add(p.buktiFoto);
+    const metaParts = [
+      p.tanggalBayar ? formatDateId(p.tanggalBayar) : '',
+      p.metode || '',
+      p.nominal > 0 ? formatRupiah(p.nominal) : '',
+      p.catatan || '',
+    ].filter(Boolean);
+    photos.push({
+      label: `Bukti Pembayaran #${payIdx}`,
+      subtitle: metaParts.join(' · '),
+      src: p.buktiFoto,
+      category: 'payment',
+    });
+  }
+
+  // Sertakan bukti foto lampiran nominal 0 pada transaksi aktif (misal perpanjangan belum lunas yang sudah melampirkan bukti)
+  if (transaction.statusPenyewaan !== 'Dibatalkan') {
+    for (const p of paymentProofs) {
+      if (
+        p.transactionId !== transaction.id ||
+        seenProofIds.has(p.id) ||
+        (Number(p.nominal) || 0) > 0 ||
+        !p.buktiFoto ||
+        !p.buktiFoto.startsWith('data:image/') ||
+        seenProofSrcs.has(p.buktiFoto)
+      ) {
+        continue;
+      }
+      payIdx += 1;
+      seenProofIds.add(p.id);
+      seenProofSrcs.add(p.buktiFoto);
+      const metaParts = [
+        p.tanggalBayar ? formatDateId(p.tanggalBayar) : '',
+        p.metode || '',
+        p.catatan || '',
+      ].filter(Boolean);
+      photos.push({
+        label: `Bukti Transaksi #${payIdx}`,
+        subtitle: metaParts.join(' · '),
+        src: p.buktiFoto,
+        category: 'payment',
+      });
+    }
+
+    // Sertakan bukti transfer dari riwayat perpanjangan pada transaksi induk jika belum tercakup
+    for (const ex of transaction.extensionHistory || []) {
+      if (!ex?.buktiFoto || !ex.buktiFoto.startsWith('data:image/') || seenProofSrcs.has(ex.buktiFoto)) {
+        continue;
+      }
+      payIdx += 1;
+      seenProofSrcs.add(ex.buktiFoto);
+      const metaParts = [
+        ex.tanggalPerpanjangan ? formatDateId(ex.tanggalPerpanjangan) : '',
+        ex.metodePembayaran || '',
+        Number(ex.nominal) > 0 ? formatRupiah(Number(ex.nominal)) : '',
+        ex.catatan || '',
+      ].filter(Boolean);
+      photos.push({
+        label: `Bukti Perpanjangan (${ex.childInvoiceNumber || `#${payIdx}`})`,
+        subtitle: metaParts.join(' · '),
+        src: ex.buktiFoto,
+        category: 'payment',
+      });
+    }
+  }
+
+  return photos;
+}
+
 function appendDocumentationPhotosPage(params: {
   pdf: jsPDF;
   transaction: Transaction;
   customer?: Customer;
+  paymentProofs?: PaymentProof[];
   settings: CompanySettings;
   style: ResolvedPdfStyle;
   docTitle: string;
 }) {
-  const { pdf, transaction, customer, settings, style, docTitle } = params;
-  const photos: Array<{ label: string; src: string }> = [];
-
-  if (customer?.fotoKtpDepan && customer.fotoKtpDepan.startsWith('data:image/')) {
-    photos.push({ label: 'Foto KTP Pelanggan', src: customer.fotoKtpDepan });
-  }
-  if (transaction.fotoUnitFreezer && transaction.fotoUnitFreezer.startsWith('data:image/')) {
-    photos.push({ label: 'Foto Unit Freezer', src: transaction.fotoUnitFreezer });
-  }
-  const frontLocation = transaction.fotoDepanLokasi || customer?.fotoLokasiDepan;
-  if (frontLocation && frontLocation.startsWith('data:image/')) {
-    photos.push({ label: 'Foto Depan Lokasi', src: frontLocation });
-  }
-  if (transaction.fotoSerahTerima && transaction.fotoSerahTerima.startsWith('data:image/')) {
-    photos.push({ label: 'Foto Serah Terima Unit', src: transaction.fotoSerahTerima });
-  }
+  const { pdf, transaction, customer, paymentProofs, settings, style, docTitle } = params;
+  const photos = collectTransactionAttachmentPhotos({
+    transaction,
+    customer,
+    paymentProofs,
+  });
 
   if (photos.length === 0) return;
 
-  addStyledPage(pdf, settings, style);
+  const hasDocPhotos = photos.some((p) => p.category === 'documentation');
+  const hasPayPhotos = photos.some((p) => p.category === 'payment');
+  const baseHeading =
+    hasDocPhotos && hasPayPhotos
+      ? 'LAMPIRAN DOKUMENTASI & BUKTI PEMBAYARAN'
+      : hasPayPhotos
+        ? 'LAMPIRAN BUKTI TRANSAKSI & PEMBAYARAN'
+        : 'LAMPIRAN DOKUMENTASI FOTO';
+
   const pageWidth = pdf.internal.pageSize.getWidth();
-  const { left, right, top } = style.margins;
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const { left, right, top, bottom } = style.margins;
   const contentWidth = pageWidth - left - right;
-  let y = top;
+  const perPage = 4;
+  const totalPages = Math.ceil(photos.length / perPage);
 
-  pdf.setFillColor(...style.headerBgRgb);
-  pdf.rect(left, y, contentWidth, 16, 'F');
-  drawHeaderBackgroundImage(pdf, settings, left, y, contentWidth, 16);
-  pdf.setFillColor(...style.accentRgb);
-  pdf.rect(left, y + 16, contentWidth, 1.2, 'F');
+  for (let pageIdx = 0; pageIdx < totalPages; pageIdx += 1) {
+    addStyledPage(pdf, settings, style);
+    let y = top;
 
-  pdf.setTextColor(...style.headerTextRgb);
-  pdf.setFont(style.font, 'bold');
-  pdf.setFontSize(style.baseFont + 1.5);
-  pdf.text('LAMPIRAN DOKUMENTASI FOTO', left + 5, y + 7);
-  pdf.setFont(style.font, 'bold');
-  pdf.setFontSize(Math.max(7.5, style.baseFont - 2));
-  pdf.text(
-    `${docTitle} · ${transaction.nomorInvoice} · ${transaction.customerNama || customer?.nama || '-'}`,
-    left + 5,
-    y + 12.5
-  );
+    pdf.setFillColor(...style.headerBgRgb);
+    pdf.rect(left, y, contentWidth, 16, 'F');
+    drawHeaderBackgroundImage(pdf, settings, left, y, contentWidth, 16);
+    pdf.setFillColor(...style.accentRgb);
+    pdf.rect(left, y + 16, contentWidth, 1.2, 'F');
 
-  y += 23;
-  pdf.setTextColor(...style.textRgb);
-
-  const gap = 8;
-  const colW = (contentWidth - gap) / 2;
-  const imgH = 66;
-  const cardH = imgH + 12;
-
-  photos.forEach((photo, idx) => {
-    const col = idx % 2;
-    const row = Math.floor(idx / 2);
-    const x = left + col * (colW + gap);
-    const cardY = y + row * (cardH + 8);
-
-    pdf.setFillColor(255, 255, 255);
-    pdf.setDrawColor(203, 213, 225);
-    pdf.roundedRect(x, cardY, colW, cardH, 2, 2, 'FD');
-
+    pdf.setTextColor(...style.headerTextRgb);
     pdf.setFont(style.font, 'bold');
-    pdf.setFontSize(Math.max(8, style.baseFont - 1));
-    pdf.setTextColor(...style.headerBgRgb);
-    pdf.text(`${idx + 1}. ${photo.label}`, x + 3, cardY + 6.5);
+    pdf.setFontSize(style.baseFont + 1.5);
+    const headingText = totalPages > 1 ? `${baseHeading} (${pageIdx + 1}/${totalPages})` : baseHeading;
+    pdf.text(headingText, left + 5, y + 7);
+    pdf.setFont(style.font, 'bold');
+    pdf.setFontSize(Math.max(7.5, style.baseFont - 2));
+    pdf.text(
+      `${docTitle} · ${transaction.nomorInvoice} · ${transaction.customerNama || customer?.nama || '-'}`,
+      left + 5,
+      y + 12.5
+    );
 
-    tryAddImage(pdf, photo.src, x + 3, cardY + 9, colW - 6, imgH);
-  });
+    y += 22;
+    pdf.setTextColor(...style.textRgb);
 
-  drawFooter(pdf, style);
+    const chunk = photos.slice(pageIdx * perPage, (pageIdx + 1) * perPage);
+    const gap = 8;
+    const rowGap = 6;
+    const colW = (contentWidth - gap) / 2;
+    const footerSafeBottom = pageHeight - Math.max(14, bottom) - 8;
+    const availableH = Math.max(110, footerSafeBottom - y);
+    const maxCardH = Math.min(92, Math.floor((availableH - rowGap) / 2));
+
+    chunk.forEach((photo, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const x = left + col * (colW + gap);
+      const cardY = y + row * (maxCardH + rowGap);
+      const hasSubtitle = Boolean(photo.subtitle);
+      const headerZone = hasSubtitle ? 13.5 : 10;
+      const imgH = Math.max(30, maxCardH - headerZone - 3);
+      const globalNumber = pageIdx * perPage + idx + 1;
+
+      pdf.setFillColor(255, 255, 255);
+      pdf.setDrawColor(203, 213, 225);
+      pdf.roundedRect(x, cardY, colW, maxCardH, 2, 2, 'FD');
+
+      pdf.setFont(style.font, 'bold');
+      pdf.setFontSize(Math.max(7.5, style.baseFont - 1));
+      pdf.setTextColor(...style.headerBgRgb);
+      const titleLines = pdf.splitTextToSize(`${globalNumber}. ${photo.label}`, colW - 6) as string[];
+      pdf.text(titleLines[0] || `${globalNumber}. ${photo.label}`, x + 3, cardY + 5.8);
+
+      if (photo.subtitle) {
+        pdf.setFont(style.font, 'normal');
+        pdf.setFontSize(Math.max(6.5, style.baseFont - 2.5));
+        pdf.setTextColor(...style.mutedRgb);
+        const subLines = pdf.splitTextToSize(photo.subtitle, colW - 6) as string[];
+        pdf.text(subLines[0] || photo.subtitle, x + 3, cardY + 10.2);
+      }
+
+      tryAddContainedImage(pdf, photo.src, x + 3, cardY + headerZone, colW - 6, imgH);
+    });
+
+    drawFooter(pdf, style);
+  }
 }
 
 export interface PdfPreviewResult {
@@ -467,9 +639,10 @@ function buildInvoicePdfDoc(params: {
   items: TransactionUnitItem[];
   customer?: Customer;
   signature?: TransactionSignature;
+  paymentProofs?: PaymentProof[];
   settings: CompanySettings;
 }): { pdf: jsPDF; fileName: string; title: string } {
-  const { transaction, items, customer, signature, settings } = params;
+  const { transaction, items, customer, signature, paymentProofs, settings } = params;
   const style = resolvePdfStyle(settings);
   const { left, right, top, bottom } = style.margins;
   const baseFont = style.baseFont;
@@ -701,11 +874,12 @@ function buildInvoicePdfDoc(params: {
   // Footer note
   drawFooter(pdf, style);
 
-  // Attach KTP, Freezer Unit, and Front Location documentation photos
+  // Attach KTP, Freezer Unit, Front Location, and Payment/Transfer Proof photos
   appendDocumentationPhotosPage({
     pdf,
     transaction,
     customer,
+    paymentProofs,
     settings,
     style,
     docTitle: 'Invoice Sewa',
@@ -723,6 +897,7 @@ export function generateInvoicePdf(params: {
   items: TransactionUnitItem[];
   customer?: Customer;
   signature?: TransactionSignature;
+  paymentProofs?: PaymentProof[];
   settings: CompanySettings;
   mode: 'download' | 'bloburl';
 }): string | void {
@@ -738,6 +913,7 @@ export function generateInvoicePdfPreview(params: {
   items: TransactionUnitItem[];
   customer?: Customer;
   signature?: TransactionSignature;
+  paymentProofs?: PaymentProof[];
   settings: CompanySettings;
 }): PdfPreviewResult {
   const { pdf, fileName, title } = buildInvoicePdfDoc(params);
@@ -753,9 +929,10 @@ function buildContractPdfDoc(params: {
   items: TransactionUnitItem[];
   customer?: Customer;
   signature?: TransactionSignature;
+  paymentProofs?: PaymentProof[];
   settings: CompanySettings;
 }): { pdf: jsPDF; fileName: string; title: string } {
-  const { transaction, items, customer, signature, settings } = params;
+  const { transaction, items, customer, signature, paymentProofs, settings } = params;
   const style = resolvePdfStyle(settings);
   const { left, right, top, bottom } = style.margins;
   const baseFont = style.baseFont;
@@ -957,11 +1134,12 @@ function buildContractPdfDoc(params: {
 
   drawFooter(pdf, style);
 
-  // Attach KTP, Freezer Unit, and Front Location documentation photos
+  // Attach KTP, Freezer Unit, Front Location, and Payment/Transfer Proof photos
   appendDocumentationPhotosPage({
     pdf,
     transaction,
     customer,
+    paymentProofs,
     settings,
     style,
     docTitle: contractHeading,
@@ -979,6 +1157,7 @@ export function generateContractPdf(params: {
   items: TransactionUnitItem[];
   customer?: Customer;
   signature?: TransactionSignature;
+  paymentProofs?: PaymentProof[];
   settings: CompanySettings;
   mode: 'download' | 'bloburl';
 }): string | void {
@@ -994,6 +1173,7 @@ export function generateContractPdfPreview(params: {
   items: TransactionUnitItem[];
   customer?: Customer;
   signature?: TransactionSignature;
+  paymentProofs?: PaymentProof[];
   settings: CompanySettings;
 }): PdfPreviewResult {
   const { pdf, fileName, title } = buildContractPdfDoc(params);

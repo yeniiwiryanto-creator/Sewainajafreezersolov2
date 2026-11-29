@@ -1037,6 +1037,7 @@ export const CustomersView: React.FC = () => {
                     const items = data.transaction_unit_items.filter((i) => i.transactionId === latestTx.id);
                     const sig = data.transaction_signatures.find((s) => s.transactionId === latestTx.id);
                     const customerSnapshot = selectedDetail;
+                    const paymentProofsSnapshot = data.payment_proofs;
                     setPdfPreviewDoc({
                       title: `Pratinjau Surat Perjanjian — ${latestTx.nomorInvoice}`,
                       fileName: `Perjanjian_Sewa_${latestTx.nomorInvoice.replace(/\//g, '-')}.pdf`,
@@ -1050,6 +1051,7 @@ export const CustomersView: React.FC = () => {
                           items,
                           customer: customerSnapshot,
                           signature: clean.signature,
+                          paymentProofs: paymentProofsSnapshot,
                           settings: clean.settings,
                         });
                       },
