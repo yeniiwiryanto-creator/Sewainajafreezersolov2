@@ -61,6 +61,7 @@ import {
   removeImageBackgroundFromDataUrl,
   type BgRemoveMode,
 } from '../utils/imageBgRemove';
+import { NominalInput } from '../components/NumericInput';
 
 const CHECKERBOARD_BG_STYLE: React.CSSProperties = {
   backgroundImage:
@@ -442,7 +443,29 @@ export const SettingsView: React.FC = () => {
   const [resetting, setResetting] = useState(false);
 
   const handleSaveAllSettings = async () => {
-    await saveSettings(form);
+    const clampMargin = (val: number | undefined, fallback: number) =>
+      val && val > 0 ? Math.min(35, Math.max(8, Math.trunc(val))) : fallback;
+    const baseMargin = clampMargin(form.pdfTemplate.marginMm, 14);
+    const sanitized: CompanySettings = {
+      ...form,
+      pdfTemplate: {
+        ...form.pdfTemplate,
+        marginMm: baseMargin,
+        marginTopMm: clampMargin(form.pdfTemplate.marginTopMm, baseMargin),
+        marginBottomMm: clampMargin(form.pdfTemplate.marginBottomMm, baseMargin),
+        marginLeftMm: clampMargin(form.pdfTemplate.marginLeftMm, baseMargin),
+        marginRightMm: clampMargin(form.pdfTemplate.marginRightMm, baseMargin),
+      },
+      notifications: {
+        ...form.notifications,
+        remindDaysBefore:
+          form.notifications.remindDaysBefore > 0
+            ? Math.min(14, Math.max(1, Math.trunc(form.notifications.remindDaysBefore)))
+            : 3,
+      },
+    };
+    setForm(sanitized);
+    await saveSettings(sanitized);
   };
 
   const handleSmartImportFile = async (file?: File) => {
@@ -1445,19 +1468,21 @@ export const SettingsView: React.FC = () => {
                             <label className="block text-[11px] font-semibold mb-1 text-slate-700">
                               {m.label}
                             </label>
-                            <input
-                              type="number"
+                            <NominalInput
                               min={8}
                               max={35}
                               value={val}
-                              onChange={(e) => {
-                                const num = Math.min(35, Math.max(8, Number(e.target.value) || 14));
+                              onChange={(num) => {
                                 updatePdfTemplate({
                                   [m.key]: num,
                                   marginPreset: 'custom',
-                                  marginMm: m.key === 'marginLeftMm' ? num : form.pdfTemplate.marginMm,
+                                  marginMm:
+                                    m.key === 'marginLeftMm' && num > 0
+                                      ? num
+                                      : form.pdfTemplate.marginMm,
                                 });
                               }}
+                              placeholder="14"
                               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono tabular-nums"
                             />
                           </div>
@@ -2523,22 +2548,22 @@ export const SettingsView: React.FC = () => {
 
               <div className="max-w-xs">
                 <label className="block text-xs font-semibold mb-1">
-                  Ingatkan H-{form.notifications.remindDaysBefore} sebelum jatuh tempo
+                  Ingatkan H-{form.notifications.remindDaysBefore || 3} sebelum jatuh tempo
                 </label>
-                <input
-                  type="number"
+                <NominalInput
                   min={1}
                   max={14}
                   value={form.notifications.remindDaysBefore}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setForm({
                       ...form,
                       notifications: {
                         ...form.notifications,
-                        remindDaysBefore: Number(e.target.value) || 3,
+                        remindDaysBefore: val,
                       },
                     })
                   }
+                  placeholder="3"
                   className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono tabular-nums"
                 />
               </div>

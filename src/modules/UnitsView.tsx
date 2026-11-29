@@ -23,6 +23,7 @@ import {
 import { buildGoogleMapsUrl, formatRupiah, generateId, generateUnitCode } from '../utils/format';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
+import { DecimalInput, NominalInput } from '../components/NumericInput';
 
 const EMPTY_UNIT = (userId: string, existingCodes: string[]): FreezerUnit => ({
   id: generateId('unit'),
@@ -33,8 +34,8 @@ const EMPTY_UNIT = (userId: string, existingCodes: string[]): FreezerUnit => ({
   merek: 'Gea',
   model: '',
   nomorSeri: '',
-  kapasitasLiter: 200,
-  kapasitas: 200,
+  kapasitasLiter: 0,
+  kapasitas: 0,
   kodePelanggan: '',
   namaPelanggan: '',
   owner: 'Internal',
@@ -96,9 +97,9 @@ export const UnitsView: React.FC = () => {
   const [deleting, setDeleting] = useState(false);
 
   // Price tier quick add state
-  const [tierDays, setTierDays] = useState(30);
+  const [tierDays, setTierDays] = useState(0);
   const [tierProgram, setTierProgram] = useState<RentalProgram>('Sewa Reguler');
-  const [tierPrice, setTierPrice] = useState(250000);
+  const [tierPrice, setTierPrice] = useState(0);
   const [tierLabel, setTierLabel] = useState('');
 
   const resolveBrandMode = (merek?: string) => {
@@ -152,6 +153,9 @@ export const UnitsView: React.FC = () => {
     );
     setEditingUnit(fresh);
     setBrandMode('Gea');
+    setTierDays(0);
+    setTierPrice(0);
+    setTierLabel('');
     setIsNew(true);
   };
 
@@ -168,6 +172,9 @@ export const UnitsView: React.FC = () => {
       maintenanceLogs: u.maintenanceLogs || [],
     });
     setBrandMode(resolveBrandMode(u.merek));
+    setTierDays(0);
+    setTierPrice(0);
+    setTierLabel('');
     setIsNew(false);
   };
 
@@ -268,15 +275,23 @@ export const UnitsView: React.FC = () => {
   };
 
   const addPriceTier = () => {
-    if (!editingUnit || tierPrice <= 0) return;
+    if (!editingUnit) return;
+    const price = Number(tierPrice) || 0;
+    const days = Number(tierDays) > 0 ? Number(tierDays) : 30;
+    if (price <= 0) {
+      notify('Masukkan nominal harga sewa terlebih dahulu.', 'warning');
+      return;
+    }
     const tier: UnitPriceTier = {
       id: generateId('prc'),
-      durasiHari: Number(tierDays) || 30,
+      durasiHari: days,
       programSewa: tierProgram,
-      harga: Number(tierPrice),
-      label: tierLabel.trim() || `${tierDays} Hari (${tierProgram})`,
+      harga: price,
+      label: tierLabel.trim() || `${days} Hari (${tierProgram})`,
     };
     setEditingUnit({ ...editingUnit, priceList: [...(editingUnit.priceList || []), tier] });
+    setTierDays(0);
+    setTierPrice(0);
     setTierLabel('');
   };
 
@@ -586,13 +601,12 @@ export const UnitsView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kapasitas (Liter)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <NominalInput
                     value={editingUnit.kapasitasLiter}
-                    onChange={(e) =>
-                      setEditingUnit({ ...editingUnit, kapasitasLiter: Number(e.target.value) || 0 })
+                    onChange={(val) =>
+                      setEditingUnit({ ...editingUnit, kapasitasLiter: val, kapasitas: val })
                     }
+                    placeholder="Contoh: 200"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                   />
                 </div>
@@ -652,36 +666,28 @@ export const UnitsView: React.FC = () => {
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-[#172B4D] mb-1">Latitude GPS</label>
-                        <input
-                          type="number"
-                          step="any"
-                          value={editingUnit.gpsLat ?? ''}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            const num = Number(raw);
+                        <DecimalInput
+                          value={editingUnit.gpsLat}
+                          onChange={(val) =>
                             setEditingUnit({
                               ...editingUnit,
-                              gpsLat: raw === '' || !Number.isFinite(num) ? null : num,
-                            });
-                          }}
+                              gpsLat: val,
+                            })
+                          }
                           placeholder="-7.5666"
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-[#172B4D] mb-1">Longitude GPS</label>
-                        <input
-                          type="number"
-                          step="any"
-                          value={editingUnit.gpsLng ?? ''}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            const num = Number(raw);
+                        <DecimalInput
+                          value={editingUnit.gpsLng}
+                          onChange={(val) =>
                             setEditingUnit({
                               ...editingUnit,
-                              gpsLng: raw === '' || !Number.isFinite(num) ? null : num,
-                            });
-                          }}
+                              gpsLng: val,
+                            })
+                          }
                           placeholder="110.8167"
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                         />
@@ -709,11 +715,10 @@ export const UnitsView: React.FC = () => {
                   Pengaturan Daftar Harga Sewa Unit
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <input
-                    type="number"
+                  <NominalInput
                     min={1}
                     value={tierDays}
-                    onChange={(e) => setTierDays(Number(e.target.value) || 30)}
+                    onChange={setTierDays}
                     placeholder="Durasi (hari)"
                     className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
                   />
@@ -725,11 +730,9 @@ export const UnitsView: React.FC = () => {
                     <option value="Sewa Reguler">Sewa Reguler</option>
                     <option value="Sewa Hak Milik">Sewa Hak Milik</option>
                   </select>
-                  <input
-                    type="number"
-                    min={0}
+                  <NominalInput
                     value={tierPrice}
-                    onChange={(e) => setTierPrice(Number(e.target.value) || 0)}
+                    onChange={setTierPrice}
                     placeholder="Harga (Rp)"
                     className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
                   />

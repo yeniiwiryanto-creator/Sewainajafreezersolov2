@@ -5,6 +5,7 @@ import { buildGoogleMapsUrl } from '../utils/format';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 import { GoogleMapPicker } from '../components/GoogleMapPicker';
+import { parseSignedDecimalInput } from '../utils/numericInput';
 
 export const LocationsView: React.FC = () => {
   const { data, upsertRecord, notify } = useApp();
@@ -80,8 +81,10 @@ export const LocationsView: React.FC = () => {
       notify('Pilih minimal satu Unit Freezer atau Pelanggan untuk menyimpan lokasi.', 'error');
       return;
     }
-    const latNum = gpsLat !== '' ? Number(gpsLat) : null;
-    const lngNum = gpsLng !== '' ? Number(gpsLng) : null;
+    const latParsed = gpsLat !== '' ? Number(gpsLat) : null;
+    const lngParsed = gpsLng !== '' ? Number(gpsLng) : null;
+    const latNum = latParsed !== null && Number.isFinite(latParsed) ? latParsed : null;
+    const lngNum = lngParsed !== null && Number.isFinite(lngParsed) ? lngParsed : null;
     const mapsUrl = buildGoogleMapsUrl(latNum, lngNum);
 
     setSaving(true);
@@ -246,10 +249,10 @@ export const LocationsView: React.FC = () => {
           <div>
             <label className="block text-xs font-semibold text-[#172B4D] mb-1">Latitude</label>
             <input
-              type="number"
-              step="any"
+              type="text"
+              inputMode="decimal"
               value={gpsLat}
-              onChange={(e) => setGpsLat(e.target.value)}
+              onChange={(e) => setGpsLat(parseSignedDecimalInput(e.target.value).display)}
               placeholder="-7.566600"
               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
             />
@@ -257,10 +260,10 @@ export const LocationsView: React.FC = () => {
           <div>
             <label className="block text-xs font-semibold text-[#172B4D] mb-1">Longitude</label>
             <input
-              type="number"
-              step="any"
+              type="text"
+              inputMode="decimal"
               value={gpsLng}
-              onChange={(e) => setGpsLng(e.target.value)}
+              onChange={(e) => setGpsLng(parseSignedDecimalInput(e.target.value).display)}
               placeholder="110.816700"
               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
             />

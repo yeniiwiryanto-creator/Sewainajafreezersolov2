@@ -46,6 +46,7 @@ import {
   geocodeAddressViaProxy,
   type OverviewMapPoint,
 } from '../components/GoogleMapPicker';
+import { DecimalInput } from '../components/NumericInput';
 
 const EMPTY_CUSTOMER = (userId: string, existingCodes: string[]): Customer => ({
   id: generateId('cust'),
@@ -129,8 +130,8 @@ export const CustomersView: React.FC = () => {
   const [editing, setEditing] = useState<Customer | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<Customer | null>(null);
   const [detailPinDraft, setDetailPinDraft] = useState<{
-    lat: number;
-    lng: number;
+    lat: number | null;
+    lng: number | null;
     googleMapsUrl: string;
   } | null>(null);
   const [savingDetailPin, setSavingDetailPin] = useState(false);
@@ -449,6 +450,10 @@ export const CustomersView: React.FC = () => {
 
   const handleSaveDetailPin = async () => {
     if (!selectedDetail || !detailPinDraft) return;
+    if ((detailPinDraft.lat === null) !== (detailPinDraft.lng === null)) {
+      notify('Isi kedua Latitude dan Longitude, atau kosongkan keduanya.', 'warning');
+      return;
+    }
     setSavingDetailPin(true);
     try {
       const updated = await upsertRecord('customers', {
@@ -456,8 +461,8 @@ export const CustomersView: React.FC = () => {
         lokasiPenggunaanLat: detailPinDraft.lat,
         lokasiPenggunaanLng: detailPinDraft.lng,
         lokasiPenggunaanMapsUrl: detailPinDraft.googleMapsUrl,
-        gpsLat: selectedDetail.gpsLat ?? detailPinDraft.lat,
-        gpsLng: selectedDetail.gpsLng ?? detailPinDraft.lng,
+        gpsLat: detailPinDraft.lat === null ? selectedDetail.gpsLat : (selectedDetail.gpsLat ?? detailPinDraft.lat),
+        gpsLng: detailPinDraft.lng === null ? selectedDetail.gpsLng : (selectedDetail.gpsLng ?? detailPinDraft.lng),
         googleMapsUrl: detailPinDraft.googleMapsUrl,
       });
       setSelectedDetail(updated);
@@ -1164,27 +1169,21 @@ export const CustomersView: React.FC = () => {
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       Latitude Lokasi Default
                     </label>
-                    <input
-                      type="number"
-                      step="any"
+                    <DecimalInput
                       value={
                         detailPinDraft
                           ? detailPinDraft.lat
-                          : (selectedDetail.lokasiPenggunaanLat ?? selectedDetail.gpsLat ?? '')
+                          : (selectedDetail.lokasiPenggunaanLat ?? selectedDetail.gpsLat ?? null)
                       }
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const parsed = Number(raw);
-                        if (raw === '' || !Number.isFinite(parsed)) return;
+                      onChange={(nextLat) => {
                         const currentLng =
-                          detailPinDraft?.lng ??
-                          selectedDetail.lokasiPenggunaanLng ??
-                          selectedDetail.gpsLng ??
-                          110.8167;
+                          detailPinDraft !== null
+                            ? detailPinDraft.lng
+                            : (selectedDetail.lokasiPenggunaanLng ?? selectedDetail.gpsLng ?? null);
                         setDetailPinDraft({
-                          lat: parsed,
+                          lat: nextLat,
                           lng: currentLng,
-                          googleMapsUrl: buildGoogleMapsUrl(parsed, currentLng),
+                          googleMapsUrl: buildGoogleMapsUrl(nextLat, currentLng),
                         });
                       }}
                       placeholder="-7.566600"
@@ -1195,27 +1194,21 @@ export const CustomersView: React.FC = () => {
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       Longitude Lokasi Default
                     </label>
-                    <input
-                      type="number"
-                      step="any"
+                    <DecimalInput
                       value={
                         detailPinDraft
                           ? detailPinDraft.lng
-                          : (selectedDetail.lokasiPenggunaanLng ?? selectedDetail.gpsLng ?? '')
+                          : (selectedDetail.lokasiPenggunaanLng ?? selectedDetail.gpsLng ?? null)
                       }
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const parsed = Number(raw);
-                        if (raw === '' || !Number.isFinite(parsed)) return;
+                      onChange={(nextLng) => {
                         const currentLat =
-                          detailPinDraft?.lat ??
-                          selectedDetail.lokasiPenggunaanLat ??
-                          selectedDetail.gpsLat ??
-                          -7.5666;
+                          detailPinDraft !== null
+                            ? detailPinDraft.lat
+                            : (selectedDetail.lokasiPenggunaanLat ?? selectedDetail.gpsLat ?? null);
                         setDetailPinDraft({
                           lat: currentLat,
-                          lng: parsed,
-                          googleMapsUrl: buildGoogleMapsUrl(currentLat, parsed),
+                          lng: nextLng,
+                          googleMapsUrl: buildGoogleMapsUrl(currentLat, nextLng),
                         });
                       }}
                       placeholder="110.816700"
@@ -1772,12 +1765,9 @@ export const CustomersView: React.FC = () => {
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                         Latitude (Otomatis / Manual)
                       </label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={editing.gpsLat ?? ''}
-                        onChange={(e) => {
-                          const nextLat = e.target.value === '' ? null : Number(e.target.value);
+                      <DecimalInput
+                        value={editing.gpsLat}
+                        onChange={(nextLat) => {
                           manualPinAddrRef.current = ktpAddressQuery;
                           setEditing({
                             ...editing,
@@ -1793,12 +1783,9 @@ export const CustomersView: React.FC = () => {
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                         Longitude (Otomatis / Manual)
                       </label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={editing.gpsLng ?? ''}
-                        onChange={(e) => {
-                          const nextLng = e.target.value === '' ? null : Number(e.target.value);
+                      <DecimalInput
+                        value={editing.gpsLng}
+                        onChange={(nextLng) => {
                           manualPinAddrRef.current = ktpAddressQuery;
                           setEditing({
                             ...editing,
@@ -1992,12 +1979,9 @@ export const CustomersView: React.FC = () => {
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                         Latitude Lokasi Freezer (Otomatis / Manual)
                       </label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={editing.lokasiPenggunaanLat ?? ''}
-                        onChange={(e) => {
-                          const nextLat = e.target.value === '' ? null : Number(e.target.value);
+                      <DecimalInput
+                        value={editing.lokasiPenggunaanLat}
+                        onChange={(nextLat) => {
                           const nextUrl = buildGoogleMapsUrl(nextLat, editing.lokasiPenggunaanLng);
                           setUsagePinMode('manual');
                           setEditing({
@@ -2015,12 +1999,9 @@ export const CustomersView: React.FC = () => {
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                         Longitude Lokasi Freezer (Otomatis / Manual)
                       </label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={editing.lokasiPenggunaanLng ?? ''}
-                        onChange={(e) => {
-                          const nextLng = e.target.value === '' ? null : Number(e.target.value);
+                      <DecimalInput
+                        value={editing.lokasiPenggunaanLng}
+                        onChange={(nextLng) => {
                           const nextUrl = buildGoogleMapsUrl(editing.lokasiPenggunaanLat, nextLng);
                           setUsagePinMode('manual');
                           setEditing({

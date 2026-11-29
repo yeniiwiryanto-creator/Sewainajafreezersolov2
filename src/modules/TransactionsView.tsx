@@ -66,6 +66,8 @@ import {
   geocodeAddressViaProxy,
   type OverviewMapPoint,
 } from '../components/GoogleMapPicker';
+import { DecimalInput, NominalInput } from '../components/NumericInput';
+import { parseCleanIntegerInput } from '../utils/numericInput';
 
 interface DraftUnitSelection {
   id: string;
@@ -261,8 +263,9 @@ export const TransactionsView: React.FC = () => {
       notify('Hanya unit berstatus "Tersedia" yang dapat dipilih ke transaksi.', 'error');
       return;
     }
+    const targetDays = Number(durasiHari) > 0 ? Number(durasiHari) : 30;
     const matchedTier =
-      unit.priceList?.find((p) => p.programSewa === 'Sewa Reguler' && p.durasiHari === durasiHari) ||
+      unit.priceList?.find((p) => p.programSewa === 'Sewa Reguler' && p.durasiHari === targetDays) ||
       unit.priceList?.[0];
 
     setSelectedUnits((prev) => [
@@ -275,8 +278,8 @@ export const TransactionsView: React.FC = () => {
         programSewa: 'Sewa Reguler',
         periodeHakMilikBulan: 12,
         pembayaranKe: 1,
-        durasiHari,
-        hargaSewa: matchedTier?.harga || 250000,
+        durasiHari: targetDays,
+        hargaSewa: matchedTier?.harga ?? 0,
       },
     ]);
   };
@@ -413,14 +416,15 @@ export const TransactionsView: React.FC = () => {
           namaUnit: item.namaUnit,
           programSewa: item.programSewa,
           periodeHakMilikBulan: item.programSewa === 'Sewa Hak Milik' ? item.periodeHakMilikBulan : 0,
-          pembayaranKe: item.programSewa === 'Sewa Hak Milik' ? item.pembayaranKe : 0,
+          pembayaranKe:
+            item.programSewa === 'Sewa Hak Milik' ? Math.max(1, Number(item.pembayaranKe) || 1) : 0,
           statusHakMilik:
             item.programSewa === 'Sewa Hak Milik'
-              ? item.pembayaranKe >= item.periodeHakMilikBulan
+              ? Math.max(1, Number(item.pembayaranKe) || 1) >= item.periodeHakMilikBulan
                 ? 'Lunas / Hak Milik'
                 : 'Berjalan'
               : '',
-          durasiHari: item.durasiHari,
+          durasiHari: item.durasiHari > 0 ? item.durasiHari : Number(durasiHari) || 30,
           hargaSewa: Number(item.hargaSewa) || 0,
           dibayarAlokasi: existingItem?.dibayarAlokasi || 0,
           catatan: '',
@@ -462,15 +466,8 @@ export const TransactionsView: React.FC = () => {
     }
   };
 
-  const parseNominalInput = (raw: string): { display: string; value: number } => {
-    const digitsOnly = raw.replace(/[^\d]/g, '');
-    const stripped = digitsOnly.replace(/^0+(?=\d)/, '');
-    const value = stripped === '' ? 0 : Number(stripped);
-    return {
-      display: stripped,
-      value: Number.isFinite(value) ? value : 0,
-    };
-  };
+  const parseNominalInput = (raw: string): { display: string; value: number } =>
+    parseCleanIntegerInput(raw);
 
   // Open Payment Allocation Modal
   const openPaymentAllocation = () => {
@@ -765,7 +762,8 @@ export const TransactionsView: React.FC = () => {
     try {
       const newInv = generateInvoiceCode(data.transactions.map((t) => t.nomorInvoice));
       const newStart = selectedTx.tanggalAkhir || todayIsoDate();
-      const newEnd = addDaysIso(newStart, extDays);
+      const safeExtDays = Number(extDays) > 0 ? Number(extDays) : 30;
+      const newEnd = addDaysIso(newStart, safeExtDays);
       const childId = generateId('tx');
       const nominalVal = Number(extNominal) || 0;
       const isPaidNow = extMarkPaid && nominalVal > 0;
@@ -782,7 +780,7 @@ export const TransactionsView: React.FC = () => {
         tanggalMulai: newStart,
         tanggalAkhir: newEnd,
         tanggalJatuhTempo: newEnd,
-        durasiHari: extDays,
+        durasiHari: safeExtDays,
         subtotalSewa: nominalVal,
         ongkir: 0,
         deposit: 0,
@@ -837,7 +835,7 @@ export const TransactionsView: React.FC = () => {
           createdAt: undefined,
           updatedAt: undefined,
           transactionId: childId,
-          durasiHari: extDays,
+          durasiHari: safeExtDays,
           hargaSewa: itemPrice,
           dibayarAlokasi: isPaidNow ? itemPrice : 0,
           pembayaranKe: nextKe,
@@ -872,7 +870,7 @@ export const TransactionsView: React.FC = () => {
           tanggalPerpanjangan: todayIsoDate(),
           childTransactionId: childId,
           childInvoiceNumber: newInv,
-          durasiHariTambahan: extDays,
+          durasiHariTambahan: safeExtDays,
           tanggalJatuhTempoBaru: newEnd,
           nominal: nominalVal,
           metodePembayaran: extPayMethod,
@@ -1982,13 +1980,9 @@ export const TransactionsView: React.FC = () => {
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                         Latitude (Otomatis / Geser Pin)
                       </label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={txGpsLat ?? ''}
-                        onChange={(e) => {
-                          const parsed = e.target.value === '' ? null : Number(e.target.value);
-                          const nextLat = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+                      <DecimalInput
+                        value={txGpsLat}
+                        onChange={(nextLat) => {
                           setTxGpsLat(nextLat);
                           setTxGoogleMapsUrl(buildGoogleMapsUrl(nextLat, txGpsLng));
                         }}
@@ -2000,13 +1994,9 @@ export const TransactionsView: React.FC = () => {
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                         Longitude (Otomatis / Geser Pin)
                       </label>
-                      <input
-                        type="number"
-                        step="any"
-                        value={txGpsLng ?? ''}
-                        onChange={(e) => {
-                          const parsed = e.target.value === '' ? null : Number(e.target.value);
-                          const nextLng = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+                      <DecimalInput
+                        value={txGpsLng}
+                        onChange={(nextLng) => {
                           setTxGpsLng(nextLng);
                           setTxGoogleMapsUrl(buildGoogleMapsUrl(txGpsLat, nextLng));
                         }}
@@ -2024,7 +2014,8 @@ export const TransactionsView: React.FC = () => {
                     value={tanggalMulai}
                     onChange={(e) => {
                       setTanggalMulai(e.target.value);
-                      const end = addDaysIso(e.target.value, durasiHari);
+                      const activeDays = Number(durasiHari) > 0 ? Number(durasiHari) : 30;
+                      const end = addDaysIso(e.target.value, activeDays);
                       setTanggalAkhir(end);
                       setTanggalJatuhTempo(end);
                     }}
@@ -2033,17 +2024,18 @@ export const TransactionsView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Durasi (Hari)</label>
-                  <input
-                    type="number"
+                  <NominalInput
                     min={1}
                     value={durasiHari}
-                    onChange={(e) => {
-                      const d = Math.max(1, Number(e.target.value) || 30);
+                    onChange={(d) => {
                       setDurasiHari(d);
-                      const end = addDaysIso(tanggalMulai, d);
-                      setTanggalAkhir(end);
-                      setTanggalJatuhTempo(end);
+                      if (d > 0) {
+                        const end = addDaysIso(tanggalMulai, d);
+                        setTanggalAkhir(end);
+                        setTanggalJatuhTempo(end);
+                      }
                     }}
+                    placeholder="30"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                   />
                 </div>
@@ -2154,18 +2146,18 @@ export const TransactionsView: React.FC = () => {
                                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                   Pembayaran Ke-
                                 </label>
-                                <input
-                                  type="number"
+                                <NominalInput
                                   min={1}
                                   max={u.periodeHakMilikBulan}
                                   value={u.pembayaranKe}
-                                  onChange={(e) =>
+                                  onChange={(val) =>
                                     setSelectedUnits((prev) =>
                                       prev.map((item, i) =>
-                                        i === idx ? { ...item, pembayaranKe: Number(e.target.value) || 1 } : item
+                                        i === idx ? { ...item, pembayaranKe: val } : item
                                       )
                                     )
                                   }
+                                  placeholder="1"
                                   className="w-full min-h-[40px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
                                 />
                               </div>
@@ -2176,17 +2168,16 @@ export const TransactionsView: React.FC = () => {
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                               Harga Sewa Unit (Rp)
                             </label>
-                            <input
-                              type="number"
-                              min={0}
+                            <NominalInput
                               value={u.hargaSewa}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 setSelectedUnits((prev) =>
                                   prev.map((item, i) =>
-                                    i === idx ? { ...item, hargaSewa: Number(e.target.value) || 0 } : item
+                                    i === idx ? { ...item, hargaSewa: val } : item
                                   )
                                 )
                               }
+                              placeholder="0"
                               className="w-full min-h-[40px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
                             />
                           </div>
@@ -2201,31 +2192,28 @@ export const TransactionsView: React.FC = () => {
               <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Ongkir (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <NominalInput
                     value={ongkir}
-                    onChange={(e) => setOngkir(Number(e.target.value) || 0)}
+                    onChange={setOngkir}
+                    placeholder="0"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Deposit (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <NominalInput
                     value={deposit}
-                    onChange={(e) => setDeposit(Number(e.target.value) || 0)}
+                    onChange={setDeposit}
+                    placeholder="0"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Diskon (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <NominalInput
                     value={diskon}
-                    onChange={(e) => setDiskon(Number(e.target.value) || 0)}
+                    onChange={setDiskon}
+                    placeholder="0"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                   />
                 </div>
@@ -2594,21 +2582,20 @@ export const TransactionsView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Tambahan Durasi (Hari)</label>
-                  <input
-                    type="number"
+                  <NominalInput
                     min={1}
                     value={extDays}
-                    onChange={(e) => setExtDays(Number(e.target.value) || 30)}
+                    onChange={setExtDays}
+                    placeholder="30"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Nominal Perpanjangan (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <NominalInput
                     value={extNominal}
-                    onChange={(e) => setExtNominal(Number(e.target.value) || 0)}
+                    onChange={setExtNominal}
+                    placeholder="0"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                   />
                 </div>
