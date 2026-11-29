@@ -37,7 +37,7 @@
       if ('caches' in window) {
         caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k === 'sewain-freezer-soc-v1') {
+            if (k.indexOf('sewain-freezer-soc-') === 0 && k !== 'sewain-freezer-soc-v17') {
               caches.delete(k);
             }
           });
@@ -49,8 +49,8 @@
       if ('serviceWorker' in navigator) {
         var hadController = Boolean(navigator.serviceWorker.controller);
         navigator.serviceWorker.addEventListener('controllerchange', function () {
-          if (hadController && !sessionStorage.getItem('sw_v2_reloaded')) {
-            sessionStorage.setItem('sw_v2_reloaded', '1');
+          if (hadController && !sessionStorage.getItem('sw_reloaded_v17')) {
+            sessionStorage.setItem('sw_reloaded_v17', '1');
             window.location.reload();
           }
         });

@@ -14,7 +14,7 @@ export async function compressImageFile(
   const quality = options.quality ?? 0.72;
   const maxBase64Chars = options.maxBytes
     ? Math.round((options.maxBytes * 4) / 3)
-    : 220000;
+    : 175000;
 
   let objectUrl: string | null = null;
   let imgSrc = '';

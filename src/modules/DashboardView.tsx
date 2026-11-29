@@ -31,6 +31,7 @@ import {
   formatRupiah,
   sendBrowserNotification,
 } from '../utils/format';
+import { computeTotalCashIn, getMonthlyRevenuePerInvoice } from '../utils/financials';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 
 const RENTED_STATUSES = new Set(['Sedang disewa', 'Disewa', 'Dipesan', 'Dalam pengiriman']);
@@ -59,7 +60,7 @@ export const DashboardView: React.FC = () => {
     const totalTagihanAktif = data.transactions
       .filter((t) => t.statusPenyewaan !== 'Dibatalkan')
       .reduce((acc, t) => acc + Number(t.totalTagihan || 0), 0);
-    const totalKasMasuk = data.payment_proofs.reduce((acc, p) => acc + Number(p.nominal || 0), 0);
+    const totalKasMasuk = computeTotalCashIn(data.transactions, data.payment_proofs);
     return { aktif, selesai, totalTagihanAktif, totalKasMasuk };
   }, [data.transactions, data.payment_proofs]);
 
@@ -105,7 +106,7 @@ export const DashboardView: React.FC = () => {
     };
   }, [globalQuery, data.customers, data.freezer_units, data.transactions]);
 
-  // Monthly revenue (last 6 months)
+  // Monthly revenue (last 6 months, per invoice & capped at Lunas)
   const monthlyRevenue = useMemo(() => {
     const months: Array<{ key: string; label: string; pendapatan: number }> = [];
     const now = new Date();
@@ -115,23 +116,7 @@ export const DashboardView: React.FC = () => {
       const label = d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' });
       months.push({ key, label, pendapatan: 0 });
     }
-    const map = new Map(months.map((m) => [m.key, m]));
-
-    if (data.payment_proofs.length > 0) {
-      for (const p of data.payment_proofs) {
-        const key = (p.tanggalBayar || p.clientCreatedAt || '').slice(0, 7);
-        const bucket = map.get(key);
-        if (bucket) bucket.pendapatan += Number(p.nominal || 0);
-      }
-    } else {
-      for (const t of data.transactions) {
-        if (t.statusPenyewaan === 'Dibatalkan') continue;
-        const key = (t.tanggalMulai || t.clientCreatedAt || '').slice(0, 7);
-        const bucket = map.get(key);
-        if (bucket) bucket.pendapatan += Number(t.totalDibayar || 0);
-      }
-    }
-    return months;
+    return getMonthlyRevenuePerInvoice(data.transactions, data.payment_proofs, months);
   }, [data.payment_proofs, data.transactions]);
 
   const donutData = useMemo(

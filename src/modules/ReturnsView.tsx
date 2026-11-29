@@ -19,10 +19,12 @@ export const ReturnsView: React.FC = () => {
   const [kondisiKembali, setKondisiKembali] = useState<ReturnCondition>('Baik / Normal');
   const [statusUnitBaru, setStatusUnitBaru] = useState<'Tersedia' | 'Dalam Perbaikan'>('Tersedia');
   const [catatanKondisi, setCatatanKondisi] = useState('');
-  const [namaPetugas, setNamaPetugas] = useState(user?.displayName || '');
+  const [namaPetugas, setNamaPetugas] = useState(
+    settings.officerName?.trim() || user?.displayName || ''
+  );
   const [fotoSlots, setFotoSlots] = useState<string[]>(['', '', '', '']);
   const [customerSig, setCustomerSig] = useState('');
-  const [officerSig, setOfficerSig] = useState('');
+  const [officerSig, setOfficerSig] = useState(settings.officerSignature || '');
   const [saving, setSaving] = useState(false);
   const [pdfPreviewDoc, setPdfPreviewDoc] = useState<PdfPreviewDoc | null>(null);
   const [downloadingReturnId, setDownloadingReturnId] = useState<string | null>(null);
@@ -80,8 +82,8 @@ export const ReturnsView: React.FC = () => {
         catatanKondisi: catatanKondisi.trim(),
         fotoSlots: fotoSlots.filter(Boolean).slice(0, 4),
         customerSignature: customerSig,
-        officerSignature: officerSig,
-        namaPetugas: namaPetugas.trim() || user.displayName || 'Petugas',
+        officerSignature: officerSig || settings.officerSignature || '',
+        namaPetugas: namaPetugas.trim() || settings.officerName?.trim() || user.displayName || 'Petugas',
       };
 
       await upsertRecord('freezer_returns', retRecord);
@@ -123,7 +125,7 @@ export const ReturnsView: React.FC = () => {
       setCatatanKondisi('');
       setFotoSlots(['', '', '', '']);
       setCustomerSig('');
-      setOfficerSig('');
+      setOfficerSig(settings.officerSignature || '');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan pengembalian.', 'error');
     } finally {
@@ -314,7 +316,10 @@ export const ReturnsView: React.FC = () => {
                           title: `Bukti Pengembalian — ${r.nomorDokumen}`,
                           fileName: `Bukti_Pengembalian_${r.nomorDokumen.replace(/\//g, '-')}.pdf`,
                           generate: async () => {
-                            const cleanRet = await prepareTransparentReturnSignatures(r);
+                            const cleanRet = await prepareTransparentReturnSignatures(
+                              r,
+                              settings.officerSignature
+                            );
                             return generateReturnPdfPreview({ ret: cleanRet, settings });
                           },
                         });
@@ -324,7 +329,10 @@ export const ReturnsView: React.FC = () => {
                       requestAnimationFrame(() => {
                         setTimeout(async () => {
                           try {
-                            const cleanRet = await prepareTransparentReturnSignatures(r);
+                            const cleanRet = await prepareTransparentReturnSignatures(
+                              r,
+                              settings.officerSignature
+                            );
                             generateReturnPdf({ ret: cleanRet, settings, mode: 'download' });
                             notify('PDF Bukti Pengembalian berhasil diunduh.', 'success');
                           } catch {
@@ -359,7 +367,10 @@ export const ReturnsView: React.FC = () => {
                         requestAnimationFrame(() => {
                           setTimeout(async () => {
                             try {
-                              const cleanRet = await prepareTransparentReturnSignatures(r);
+                              const cleanRet = await prepareTransparentReturnSignatures(
+                                r,
+                                settings.officerSignature
+                              );
                               generateReturnPdf({ ret: cleanRet, settings, mode: 'download' });
                               notify('PDF Bukti Pengembalian berhasil diunduh.', 'success');
                             } catch {

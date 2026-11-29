@@ -1845,7 +1845,8 @@ export const CustomersView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Lokasi Penggunaan Freezer Default dengan Visual Koordinat & Google Maps Interaktif */}
+              {/* Lokasi Penggunaan Freezer Default dengan Visual Koordinat & Google Maps Interaktif (hanya tampil saat edit pelanggan lama) */}
+              {!isNew && (
               <div className="pt-4 border-t border-slate-200 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -2085,6 +2086,7 @@ export const CustomersView: React.FC = () => {
                   />
                 </div>
               </div>
+              )}
 
               {/* Foto KTP (1 Slot: Foto KTP Depan) */}
               <div className="pt-4 border-t border-slate-200 space-y-2">

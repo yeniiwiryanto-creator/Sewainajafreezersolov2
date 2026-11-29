@@ -1,31 +1,34 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Building2,
+  CheckCircle2,
+  ChevronRight,
   Cloud,
   CreditCard,
   DatabaseBackup,
   Download,
   Eye,
   FileSpreadsheet,
-  FileText,
   Image as ImageIcon,
+  LayoutTemplate,
   Loader2,
   LogOut,
   Maximize2,
   Palette,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
+  ScrollText,
   ShieldAlert,
   Sparkles,
   Trash2,
   Type,
   Upload,
-  Plus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { BankAccountInfo, CompanySettings } from '../types';
+import type { BankAccountInfo, CompanySettings, FactoryResetScope } from '../types';
 import { createDefaultSettings } from '../services/syncEngine';
 import {
   generateSamplePdf,
@@ -67,6 +70,106 @@ const CHECKERBOARD_BG_STYLE: React.CSSProperties = {
   backgroundColor: '#ffffff',
 };
 
+export const FACTORY_RESET_CONFIRM_CODE = '12345';
+
+export const isResetConfirmationValid = (value: string): boolean =>
+  value.trim() === FACTORY_RESET_CONFIRM_CODE;
+
+type SettingsMenuId =
+  | 'profile'
+  | 'theme'
+  | 'contract'
+  | 'pdf'
+  | 'payment'
+  | 'notifications'
+  | 'image_quality'
+  | 'import_export'
+  | 'backup'
+  | 'reset';
+
+interface SettingsMenuItem {
+  id: SettingsMenuId;
+  title: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+  isConfig: boolean;
+  isDanger?: boolean;
+}
+
+const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
+  {
+    id: 'profile',
+    title: 'Profile Perusahaan',
+    subtitle: 'Profil perusahaan & tanda tangan permanen owner & petugas',
+    icon: Building2,
+    isConfig: true,
+  },
+  {
+    id: 'theme',
+    title: 'Tema Aplikasi',
+    subtitle: 'Pengaturan tampilan & tema',
+    icon: Palette,
+    isConfig: true,
+  },
+  {
+    id: 'contract',
+    title: 'Perjanjian Sewa',
+    subtitle: 'Poin Surat Perjanjian',
+    icon: ScrollText,
+    isConfig: true,
+  },
+  {
+    id: 'pdf',
+    title: 'Custom Template PDF',
+    subtitle: 'Kustomisasi template PDF A4',
+    icon: LayoutTemplate,
+    isConfig: true,
+  },
+  {
+    id: 'payment',
+    title: 'Metode Pembayaran',
+    subtitle: 'Metode Pembayaran (Bank, QRIS & Tunai)',
+    icon: CreditCard,
+    isConfig: true,
+  },
+  {
+    id: 'notifications',
+    title: 'Notifikasi',
+    subtitle: 'Notifikasi pintar',
+    icon: Bell,
+    isConfig: true,
+  },
+  {
+    id: 'image_quality',
+    title: 'Image Quality',
+    subtitle: 'Kualitas & kompresi foto',
+    icon: ImageIcon,
+    isConfig: true,
+  },
+  {
+    id: 'import_export',
+    title: 'Import Export Data',
+    subtitle: 'Smart import/export data Excel & CSV',
+    icon: FileSpreadsheet,
+    isConfig: false,
+  },
+  {
+    id: 'backup',
+    title: 'Backup Data',
+    subtitle: 'Backup & Restore JSON',
+    icon: DatabaseBackup,
+    isConfig: false,
+  },
+  {
+    id: 'reset',
+    title: 'Reset',
+    subtitle: 'Factory reset berkonfirmasi',
+    icon: ShieldAlert,
+    isConfig: false,
+    isDanger: true,
+  },
+];
+
 export const SettingsView: React.FC = () => {
   const {
     user,
@@ -85,6 +188,14 @@ export const SettingsView: React.FC = () => {
   } = useApp();
 
   const [form, setForm] = useState<CompanySettings>(settings);
+  const [activeMenu, setActiveMenu] = useState<SettingsMenuId>('profile');
+  const [profileSubTab, setProfileSubTab] = useState<'company' | 'signatures'>('company');
+  const [pdfSubTab, setPdfSubTab] = useState<'header' | 'typography' | 'background' | 'preview'>('header');
+  const [paymentSubTab, setPaymentSubTab] = useState<'bank' | 'qris_cash'>('bank');
+  const [importExportSubTab, setImportExportSubTab] = useState<'export' | 'import'>('export');
+  const [backupSubTab, setBackupSubTab] = useState<'archive' | 'audit'>('archive');
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
   const [previewDocType, setPreviewDocType] = useState<'invoice' | 'contract'>('invoice');
   const [previewPayStatus, setPreviewPayStatus] = useState<SamplePaymentStatus>('Lunas');
   const [pdfPreviewDoc, setPdfPreviewDoc] = useState<PdfPreviewDoc | null>(null);
@@ -115,6 +226,23 @@ export const SettingsView: React.FC = () => {
   useEffect(() => {
     setForm(settings);
   }, [settings]);
+
+  const hasUnsavedChanges = useMemo(
+    () => JSON.stringify(form) !== JSON.stringify(settings),
+    [form, settings]
+  );
+
+  const currentMenuMeta = useMemo(
+    () => SETTINGS_MENU_ITEMS.find((item) => item.id === activeMenu) || SETTINGS_MENU_ITEMS[0],
+    [activeMenu]
+  );
+
+  const handleSelectMenu = (id: SettingsMenuId) => {
+    setActiveMenu(id);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024 && panelRef.current) {
+      panelRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const updatePdfTemplate = (patch: Partial<CompanySettings['pdfTemplate']>) => {
     setForm((prev) => ({
@@ -309,8 +437,9 @@ export const SettingsView: React.FC = () => {
   const [updateDuplicates, setUpdateDuplicates] = useState(false);
 
   // Factory Reset confirmation
-  const [resetScope, setResetScope] = useState<'settings' | 'transactions' | 'all'>('settings');
+  const [resetScope, setResetScope] = useState<FactoryResetScope>('settings');
   const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetting, setResetting] = useState(false);
 
   const handleSaveAllSettings = async () => {
     await saveSettings(form);
@@ -415,58 +544,75 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleFactoryReset = async () => {
-    if (resetConfirmText.trim().toUpperCase() !== 'KONFIRMASI RESET') {
-      notify('Ketik persis "KONFIRMASI RESET" untuk melanjutkan.', 'error');
+    if (resetting) return;
+    if (!isResetConfirmationValid(resetConfirmText)) {
+      notify(`Ketik angka "${FACTORY_RESET_CONFIRM_CODE}" untuk melanjutkan.`, 'error');
       return;
     }
-    await factoryReset(resetScope);
-    setResetConfirmText('');
+    setResetting(true);
+    try {
+      await factoryReset(resetScope);
+      setResetConfirmText('');
+    } catch {
+      // Notification handled in factoryReset
+    } finally {
+      setResetting(false);
+    }
   };
 
+  const ActiveMenuIcon = currentMenuMeta.icon;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Top Header + Primary Save Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-[#172B4D]">Pengaturan &amp; Sinkronisasi</h2>
           <p className="text-xs text-slate-500">
-            Profil perusahaan, tanda tangan owner, template PDF A4, import/export, dan backup SHA-256.
+            Pilih menu pengaturan di bawah untuk mengelola profil, template PDF A4, metode pembayaran, data, dan sistem.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleSaveAllSettings}
-          className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
-        >
-          <Save className="w-4 h-4" />
-          Simpan Pengaturan
-        </button>
+        <div className="flex items-center gap-3 self-start sm:self-auto">
+          {hasUnsavedChanges && (
+            <span className="text-xs font-semibold text-amber-600 whitespace-nowrap">
+              Perubahan belum disimpan
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleSaveAllSettings}
+            className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+          >
+            <Save className="w-4 h-4" />
+            Simpan Pengaturan
+          </button>
+        </div>
       </div>
 
-      {/* 1. Google Account & Cloud Sync */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-          <Cloud className="w-4 h-4 text-[#0284C7]" />
-          Akun Google &amp; Status Cloud Sync
-        </h3>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Compact Google Account & Cloud Sync Bar */}
+      <section className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {user?.photoURL ? (
               <img
                 src={user.photoURL}
                 alt={user.displayName || 'Akun Google'}
                 referrerPolicy="no-referrer"
-                className="w-11 h-11 rounded-full border border-slate-200 shrink-0"
+                className="w-10 h-10 rounded-full border border-slate-200 shrink-0"
               />
             ) : (
-              <div className="w-11 h-11 rounded-full bg-[#0A2540] text-white font-bold flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-[#0A2540] text-white font-bold flex items-center justify-center shrink-0">
                 {(user?.email || 'U')[0].toUpperCase()}
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-sm font-bold text-[#172B4D] truncate">{user?.displayName || 'Pengguna'}</p>
+              <div className="flex items-center gap-2">
+                <Cloud className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                <p className="text-sm font-bold text-[#172B4D] truncate">{user?.displayName || 'Pengguna'}</p>
+              </div>
               <p className="text-xs text-slate-500 truncate">{user?.email}</p>
-              <p className="text-[11px] font-mono text-slate-400">
-                Status Sync: {syncStatus.toUpperCase()} · Antrean Offline: {pendingSyncCount}
+              <p className="text-[11px] font-mono tabular-nums text-slate-400">
+                Sync: {syncStatus.toUpperCase()} · Antrean Offline: {pendingSyncCount}
               </p>
             </div>
           </div>
@@ -475,7 +621,7 @@ export const SettingsView: React.FC = () => {
             <button
               type="button"
               onClick={syncNow}
-              className="min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50"
+              className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50 whitespace-nowrap"
             >
               <RefreshCw className="w-3.5 h-3.5 text-[#0284C7]" />
               Sinkronkan Sekarang
@@ -483,7 +629,7 @@ export const SettingsView: React.FC = () => {
             <button
               type="button"
               onClick={logout}
-              className="min-h-[42px] px-3.5 rounded-xl border border-red-200 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 hover:bg-red-50"
+              className="min-h-[40px] px-3.5 rounded-xl border border-red-200 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 hover:bg-red-50 whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
               Keluar
@@ -495,1885 +641,2320 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. Profil Perusahaan & TTD Permanen Owner */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-          <Building2 className="w-4 h-4 text-[#0284C7]" />
-          Profil Perusahaan &amp; Tanda Tangan Permanen Owner
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Nama Perusahaan</label>
-            <input
-              value={form.companyName}
-              onChange={(e) => setForm({ ...form, companyName: e.target.value })}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Tagline</label>
-            <input
-              value={form.companyTagline}
-              onChange={(e) => setForm({ ...form, companyTagline: e.target.value })}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Telepon / WhatsApp Kantor</label>
-            <input
-              value={form.companyPhone}
-              onChange={(e) => setForm({ ...form, companyPhone: e.target.value })}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Email Kantor</label>
-            <input
-              type="email"
-              value={form.companyEmail}
-              onChange={(e) => setForm({ ...form, companyEmail: e.target.value })}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold mb-1">Alamat Kantor / Gudang</label>
-            <input
-              value={form.companyAddress}
-              onChange={(e) => setForm({ ...form, companyAddress: e.target.value })}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Nama Owner</label>
-            <input
-              value={form.ownerName}
-              onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Jabatan Owner</label>
-            <input
-              value={form.ownerTitle}
-              onChange={(e) => setForm({ ...form, ownerTitle: e.target.value })}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
-            />
-          </div>
-        </div>
-
-        <PhotoUploader
-          labels={['Logo Perusahaan (Untuk Header & PDF)']}
-          values={[form.companyLogo]}
-          onChange={([logo]) => setForm({ ...form, companyLogo: logo || '' })}
-          entityType="company_settings"
-          entityId="logo"
-        />
-
-        <SignaturePad
-          label="Tanda Tangan Permanen Owner (Otomatis Disematkan ke Invoice & Perjanjian PDF)"
-          value={form.ownerSignature}
-          onChange={(sig) => setForm({ ...form, ownerSignature: sig })}
-          height={130}
-        />
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Lebar TTD ({form.ownerSigWidth}mm)</label>
-            <input
-              type="range"
-              min={20}
-              max={65}
-              value={form.ownerSigWidth}
-              onChange={(e) => setForm({ ...form, ownerSigWidth: Number(e.target.value) })}
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Tinggi TTD ({form.ownerSigHeight}mm)</label>
-            <input
-              type="range"
-              min={10}
-              max={35}
-              value={form.ownerSigHeight}
-              onChange={(e) => setForm({ ...form, ownerSigHeight: Number(e.target.value) })}
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Offset X ({form.ownerSigOffsetX}mm)</label>
-            <input
-              type="range"
-              min={-15}
-              max={15}
-              value={form.ownerSigOffsetX}
-              onChange={(e) => setForm({ ...form, ownerSigOffsetX: Number(e.target.value) })}
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Offset Y ({form.ownerSigOffsetY}mm)</label>
-            <input
-              type="range"
-              min={-10}
-              max={10}
-              value={form.ownerSigOffsetY}
-              onChange={(e) => setForm({ ...form, ownerSigOffsetY: Number(e.target.value) })}
-              className="w-full"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Pengaturan Tampilan */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-          <Palette className="w-4 h-4 text-[#0284C7]" />
-          Pengaturan Tampilan &amp; Tema
-        </h3>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {[
-            { id: 'blue-ocean', label: 'Blue Ocean Navy', swatch: '#0284C7' },
-            { id: 'emerald-mint', label: 'Emerald Cold', swatch: '#059669' },
-            { id: 'slate-graphite', label: 'Slate Graphite', swatch: '#334155' },
-            { id: 'royal-indigo', label: 'Royal Indigo', swatch: '#4F46E5' },
-          ].map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => setForm({ ...form, themePreset: preset.id as CompanySettings['themePreset'] })}
-              className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-                form.themePreset === preset.id
-                  ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                  : 'border-slate-200 text-slate-600'
-              }`}
-            >
-              <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: preset.swatch }} />
-              <span className="truncate">{preset.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Tipografi Utama</label>
-            <select
-              value={form.fontFamily}
-              onChange={(e) =>
-                setForm({ ...form, fontFamily: e.target.value as CompanySettings['fontFamily'] })
-              }
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
-            >
-              <option value="Plus Jakarta Sans">Plus Jakarta Sans (Default)</option>
-              <option value="System Sans">System Sans</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Warna Latar Belakang Custom</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={form.customBgColor || '#F8FAFC'}
-                onChange={(e) => setForm({ ...form, customBgColor: e.target.value })}
-                className="h-11 w-14 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer"
-              />
-              <input
-                value={form.customBgColor}
-                onChange={(e) => setForm({ ...form, customBgColor: e.target.value })}
-                className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. Poin Surat Perjanjian Sewa & Customize Template PDF */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-          <FileText className="w-4 h-4 text-[#0284C7]" />
-          Poin Surat Perjanjian &amp; Kustomisasi Template PDF A4
-        </h3>
-
-        <div className="space-y-2">
-          <label className="block text-xs font-semibold">Daftar Pasal / Poin Perjanjian Sewa</label>
-          <div className="space-y-2">
-            {(form.contractClauses || []).map((clause, idx) => (
-              <div key={idx} className="flex items-start gap-2">
-                <span className="text-xs font-mono font-bold text-slate-400 pt-2.5 w-5">{idx + 1}.</span>
-                <textarea
-                  rows={2}
-                  value={clause}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      contractClauses: form.contractClauses.map((c, i) => (i === idx ? e.target.value : c)),
-                    })
-                  }
-                  className="flex-1 p-2.5 rounded-xl border border-slate-300 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm({
-                      ...form,
-                      contractClauses: form.contractClauses.filter((_, i) => i !== idx),
-                    })
-                  }
-                  className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 text-red-500 flex items-center justify-center"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <input
-              value={newClause}
-              onChange={(e) => setNewClause(e.target.value)}
-              placeholder="Tambah poin perjanjian baru..."
-              className="flex-1 min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (!newClause.trim()) return;
-                setForm({ ...form, contractClauses: [...(form.contractClauses || []), newClause.trim()] });
-                setNewClause('');
-              }}
-              className="min-h-[42px] px-3.5 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" /> Tambah
-            </button>
-          </div>
-        </div>
-
-        {/* A. Judul Dokumen, Footer & Elemen Tampilan */}
-        <div className="pt-3 border-t border-slate-100 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-bold text-[#0A2540]">Identitas Header, Footer &amp; Opsi Elemen PDF</h4>
-              <p className="text-[11px] text-slate-500">
-                Berlaku untuk dokumen Invoice Sewa dan Surat Perjanjian Sewa Freezer (A4).
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleResetPdfTemplate}
-              className="min-h-[38px] px-3 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset Default
-            </button>
+      {/* Main Settings Menu (Left Sidebar / Responsive Grid) + Active Panel (Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-5 items-start">
+        {/* Menu Navigation */}
+        <nav
+          aria-label="Menu Pengaturan"
+          className="rounded-2xl bg-white border border-slate-200 p-2.5 lg:sticky lg:top-4"
+        >
+          <div className="px-2 pt-1 pb-2 border-b border-slate-100 mb-2">
+            <p className="text-xs font-bold text-[#0A2540]">Menu Pengaturan</p>
+            <p className="text-[11px] text-slate-500">10 kategori pengaturan sistem</p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Judul Kop / Header Invoice</label>
-              <input
-                value={form.pdfTemplate.headerTitle}
-                onChange={(e) => updatePdfTemplate({ headerTitle: e.target.value })}
-                placeholder="SEWAin Aja Freezer SOC"
-                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Judul Surat Perjanjian Sewa</label>
-              <input
-                value={form.pdfTemplate.contractTitle || 'SURAT PERJANJIAN SEWA FREEZER'}
-                onChange={(e) => updatePdfTemplate({ contractTitle: e.target.value })}
-                placeholder="SURAT PERJANJIAN SEWA FREEZER"
-                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold mb-1">Catatan Kaki (Footer Semua Halaman PDF)</label>
-              <input
-                value={form.pdfTemplate.footerNote}
-                onChange={(e) => updatePdfTemplate({ footerNote: e.target.value })}
-                placeholder="Terima kasih telah mempercayakan kebutuhan freezer Anda..."
-                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-4 text-xs pt-1">
-            <label className="inline-flex items-center gap-2 min-h-[36px] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.pdfTemplate.showLogo}
-                onChange={(e) => updatePdfTemplate({ showLogo: e.target.checked })}
-                className="w-4 h-4 accent-[#0284C7]"
-              />
-              Tampilkan Logo Perusahaan di Header PDF
-            </label>
-            <label className="inline-flex items-center gap-2 min-h-[36px] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.pdfTemplate.showQris}
-                onChange={(e) => updatePdfTemplate({ showQris: e.target.checked })}
-                className="w-4 h-4 accent-[#0284C7]"
-              />
-              Tampilkan QRIS Pembayaran di Invoice PDF
-            </label>
-          </div>
-        </div>
-
-        {/* B. Pengaturan Font & Tipografi PDF */}
-        <div className="pt-3 border-t border-slate-100 space-y-3">
-          <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-            <Type className="w-3.5 h-3.5 text-[#0284C7]" />
-            Pengaturan Font &amp; Ukuran Teks PDF
-          </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {[
-              {
-                id: 'helvetica' as const,
-                name: 'Helvetica',
-                desc: 'Modern Sans-Serif · Bersih & rapi',
-                sampleClass: 'font-sans',
-              },
-              {
-                id: 'times' as const,
-                name: 'Times Roman',
-                desc: 'Formal Serif · Ideal untuk perjanjian',
-                sampleClass: 'font-serif',
-              },
-              {
-                id: 'courier' as const,
-                name: 'Courier',
-                desc: 'Monospace · Gaya struk / teknis',
-                sampleClass: 'font-mono',
-              },
-            ].map((f) => {
-              const active = (form.pdfTemplate.fontFamily || 'helvetica') === f.id;
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+            {SETTINGS_MENU_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeMenu === item.id;
               return (
                 <button
-                  key={f.id}
+                  key={item.id}
                   type="button"
-                  onClick={() => updatePdfTemplate({ fontFamily: f.id })}
-                  className={`min-h-[58px] p-3 rounded-xl border text-left transition-colors ${
-                    active
-                      ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  onClick={() => handleSelectMenu(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`w-full min-h-[48px] p-2.5 rounded-xl text-left transition-colors flex items-center gap-2.5 border ${
+                    isActive
+                      ? item.isDanger
+                        ? 'bg-[#EF4444] border-[#EF4444] text-white'
+                        : 'bg-[#0A2540] border-[#0A2540] text-white'
+                      : item.isDanger
+                        ? 'bg-white border-transparent text-red-600 hover:bg-red-50 hover:border-red-100'
+                        : 'bg-white border-transparent text-[#172B4D] hover:bg-slate-50 hover:border-slate-200'
                   }`}
                 >
-                  <p className={`text-sm font-bold ${f.sampleClass}`}>{f.name}</p>
-                  <p className="text-[11px] text-slate-500">{f.desc}</p>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex-1">
-              <div className="flex items-center justify-between text-xs mb-1">
-                <span className="font-semibold text-[#172B4D]">Ukuran Font Dasar Dokumen</span>
-                <span className="font-mono font-bold text-[#0284C7]">{form.pdfTemplate.fontSizePt} pt</span>
-              </div>
-              <input
-                type="range"
-                min={8}
-                max={13}
-                step={0.5}
-                value={form.pdfTemplate.fontSizePt}
-                onChange={(e) => updatePdfTemplate({ fontSizePt: Number(e.target.value) || 10 })}
-                className="w-full accent-[#0284C7]"
-              />
-              <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-                <span>8 pt (Padat)</span>
-                <span>10 pt (Standar)</span>
-                <span>13 pt (Besar)</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* C. Pengaturan Warna Teks, Header & Aksen PDF */}
-        <div className="pt-3 border-t border-slate-100 space-y-3">
-          <div>
-            <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-[#0284C7]" />
-              Warna Teks, Header &amp; Aksen Dokumen
-            </h4>
-            <p className="text-[11px] text-slate-500">
-              Pilih palet profesional siap pakai atau sesuaikan warna teks isi, footer, header banner, dan garis aksen.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {[
-              {
-                label: 'Navy Eksekutif',
-                headerBgColor: '#0A2540',
-                headerTextColor: '#FFFFFF',
-                accentColor: '#0284C7',
-                textColor: '#172B4D',
-                mutedTextColor: '#64748B',
-              },
-              {
-                label: 'Emerald Korporat',
-                headerBgColor: '#064E3B',
-                headerTextColor: '#FFFFFF',
-                accentColor: '#059669',
-                textColor: '#1E293B',
-                mutedTextColor: '#64748B',
-              },
-              {
-                label: 'Charcoal Klasik',
-                headerBgColor: '#1E293B',
-                headerTextColor: '#FFFFFF',
-                accentColor: '#475569',
-                textColor: '#0F172A',
-                mutedTextColor: '#64748B',
-              },
-              {
-                label: 'Royal Indigo',
-                headerBgColor: '#1E1B4B',
-                headerTextColor: '#FFFFFF',
-                accentColor: '#4F46E5',
-                textColor: '#1E293B',
-                mutedTextColor: '#64748B',
-              },
-            ].map((pal) => {
-              const isSelected =
-                (form.pdfTemplate.headerBgColor || '#0A2540').toUpperCase() === pal.headerBgColor &&
-                (form.pdfTemplate.accentColor || '#0284C7').toUpperCase() === pal.accentColor;
-              return (
-                <button
-                  key={pal.label}
-                  type="button"
-                  onClick={() =>
-                    updatePdfTemplate({
-                      headerBgColor: pal.headerBgColor,
-                      headerTextColor: pal.headerTextColor,
-                      accentColor: pal.accentColor,
-                      textColor: pal.textColor,
-                      mutedTextColor: pal.mutedTextColor,
-                    })
-                  }
-                  className={`min-h-[44px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center gap-2 ${
-                    isSelected
-                      ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="flex items-center -space-x-1 shrink-0">
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-white"
-                      style={{ backgroundColor: pal.headerBgColor }}
-                    />
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-white"
-                      style={{ backgroundColor: pal.accentColor }}
-                    />
-                  </span>
-                  <span className="truncate">{pal.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {[
-              { key: 'textColor' as const, label: 'Warna Teks Utama', fallback: '#172B4D' },
-              { key: 'mutedTextColor' as const, label: 'Warna Teks Sekunder / Footer', fallback: '#64748B' },
-              { key: 'headerBgColor' as const, label: 'Warna Header / Judul Utama', fallback: '#0A2540' },
-              { key: 'headerTextColor' as const, label: 'Warna Teks Banner Header', fallback: '#FFFFFF' },
-              { key: 'accentColor' as const, label: 'Warna Aksen & Garis Tabel', fallback: '#0284C7' },
-            ].map((item) => {
-              const currentVal = form.pdfTemplate[item.key] || item.fallback;
-              return (
-                <div key={item.key}>
-                  <label className="block text-[11px] font-semibold mb-1 text-slate-700">{item.label}</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={currentVal}
-                      onChange={(e) => updatePdfTemplate({ [item.key]: e.target.value })}
-                      className="h-11 w-12 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer shrink-0"
-                    />
-                    <input
-                      value={currentVal}
-                      onChange={(e) => updatePdfTemplate({ [item.key]: e.target.value })}
-                      className="flex-1 min-w-0 min-h-[44px] px-2.5 rounded-xl border border-slate-300 text-xs font-mono uppercase"
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* D. Opsi Margin Halaman A4 (mm) */}
-        <div className="pt-3 border-t border-slate-100 space-y-3">
-          <div>
-            <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-              <Maximize2 className="w-3.5 h-3.5 text-[#0284C7]" />
-              Opsi Margin Halaman A4 (milimeter)
-            </h4>
-            <p className="text-[11px] text-slate-500">
-              Atur ruang tepi kertas A4 menggunakan preset cepat atau kustomisasi terpisah untuk sisi atas, bawah, kiri, dan kanan (8–35 mm).
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {[
-              { id: 'narrow' as const, label: 'Sempit (10 mm)' },
-              { id: 'standard' as const, label: 'Standar (14 mm)' },
-              { id: 'wide' as const, label: 'Lebar (20 mm)' },
-              { id: 'custom' as const, label: 'Kustom' },
-            ].map((p) => {
-              const active = (form.pdfTemplate.marginPreset || 'standard') === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    if (p.id === 'custom') {
-                      updatePdfTemplate({ marginPreset: 'custom' });
-                    } else {
-                      applyMarginPreset(p.id);
-                    }
-                  }}
-                  className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold ${
-                    active
-                      ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {[
-              { key: 'marginTopMm' as const, label: 'Margin Atas (mm)' },
-              { key: 'marginBottomMm' as const, label: 'Margin Bawah (mm)' },
-              { key: 'marginLeftMm' as const, label: 'Margin Kiri (mm)' },
-              { key: 'marginRightMm' as const, label: 'Margin Kanan (mm)' },
-            ].map((m) => {
-              const val = form.pdfTemplate[m.key] ?? form.pdfTemplate.marginMm ?? 14;
-              return (
-                <div key={m.key}>
-                  <label className="block text-[11px] font-semibold mb-1 text-slate-700">{m.label}</label>
-                  <input
-                    type="number"
-                    min={8}
-                    max={35}
-                    value={val}
-                    onChange={(e) => {
-                      const num = Math.min(35, Math.max(8, Number(e.target.value) || 14));
-                      updatePdfTemplate({
-                        [m.key]: num,
-                        marginPreset: 'custom',
-                        marginMm: m.key === 'marginLeftMm' ? num : form.pdfTemplate.marginMm,
-                      });
-                    }}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* E. Customize Header Background & Page Background PDF (with Remove Background) */}
-        <div className="pt-3 border-t border-slate-100 space-y-4">
-          <div>
-            <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-              <ImageIcon className="w-3.5 h-3.5 text-[#0284C7]" />
-              Kustomisasi Background Header &amp; Halaman PDF (Upload Galeri + Remove Background)
-            </h4>
-            <p className="text-[11px] text-slate-500">
-              Unggah background khusus untuk Header PDF maupun Background/Watermark halaman A4 dari galeri dengan fitur hapus background otomatis.
-            </p>
-          </div>
-
-          {/* E1. Background Header PDF (Upload Galeri) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-bold text-[#0A2540]">Background Header PDF (Upload Galeri)</p>
-                <p className="text-[11px] text-slate-500">
-                  Tampil di belakang kop/banner Header Invoice, Surat Perjanjian, Bukti Pengembalian &amp; Lampiran Foto.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="min-h-[38px] px-3 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0369A1]">
-                  {processingHeaderBg ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Upload className="w-3.5 h-3.5" />
-                  )}
-                  <span>{processingHeaderBg ? 'Memproses...' : 'Pilih dari Galeri'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={processingHeaderBg}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      void handleUploadHeaderBg(f);
-                    }}
-                    className="hidden"
-                  />
-                </label>
-                {form.pdfTemplate.headerBackgroundImage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updatePdfTemplate({ headerBackgroundImage: '' });
-                      setHeaderBgRawSource('');
-                    }}
-                    className="min-h-[38px] px-2.5 rounded-xl border border-red-200 bg-white text-red-600 text-xs font-semibold inline-flex items-center gap-1 hover:bg-red-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Hapus
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 text-[11px]">
-              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={headerBgAutoRemove}
-                  onChange={(e) => setHeaderBgAutoRemove(e.target.checked)}
-                  className="w-4 h-4 accent-[#0284C7]"
-                />
-                Auto Remove Background saat Upload
-              </label>
-              {form.pdfTemplate.headerBackgroundImage && (
-                <>
-                  <button
-                    type="button"
-                    disabled={processingHeaderBg}
-                    onClick={() => void handleRemoveHeaderBgNow()}
-                    className="min-h-[34px] px-2.5 rounded-lg border border-sky-300 bg-sky-50 text-[#0369A1] font-semibold inline-flex items-center gap-1 hover:bg-sky-100 disabled:opacity-50"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Hapus BG Sekarang
-                  </button>
-                  {headerBgRawSource && (
-                    <button
-                      type="button"
-                      disabled={processingHeaderBg}
-                      onClick={() => void handleRestoreHeaderBgRaw()}
-                      className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold inline-flex items-center gap-1 hover:bg-slate-100 disabled:opacity-50"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Gambar Asli
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-
-            {form.pdfTemplate.headerBackgroundImage && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div
-                  className="h-24 rounded-xl border border-slate-300 overflow-hidden flex items-center justify-center relative"
-                  style={CHECKERBOARD_BG_STYLE}
-                >
-                  <img
-                    src={form.pdfTemplate.headerBackgroundImage}
-                    alt="Preview Background Header PDF"
-                    className="w-full h-full object-cover"
-                    style={{ opacity: form.pdfTemplate.headerBackgroundOpacity ?? 0.4 }}
-                  />
-                  <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
-                    Header BG ({Math.round((form.pdfTemplate.headerBackgroundOpacity ?? 0.4) * 100)}%)
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <div>
-                    <label className="block text-[11px] font-semibold mb-1 text-slate-700">
-                      Opasitas Background Header ({Math.round((form.pdfTemplate.headerBackgroundOpacity ?? 0.4) * 100)}%)
-                    </label>
-                    <input
-                      type="range"
-                      min={0.1}
-                      max={1}
-                      step={0.05}
-                      value={form.pdfTemplate.headerBackgroundOpacity ?? 0.4}
-                      onChange={(e) => updatePdfTemplate({ headerBackgroundOpacity: Number(e.target.value) })}
-                      className="w-full accent-[#0284C7]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {[
-                      { id: 'smart-edge' as const, label: 'BG: Tepi Cerdas' },
-                      { id: 'white-all' as const, label: 'BG: Hapus Putih' },
-                    ].map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          setHeaderBgRemoveMode(m.id);
-                          void handleRemoveHeaderBgNow(m.id, headerBgTolerance);
-                        }}
-                        className={`min-h-[32px] px-2 rounded-lg border text-[10px] font-semibold ${
-                          headerBgRemoveMode === m.id
-                            ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                            : 'border-slate-200 bg-white text-slate-600'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600">
-                      Sensitivitas Remove BG ({headerBgTolerance})
-                    </label>
-                    <input
-                      type="range"
-                      min={15}
-                      max={80}
-                      step={2}
-                      value={headerBgTolerance}
-                      onChange={(e) => setHeaderBgTolerance(Number(e.target.value))}
-                      className="w-full accent-[#0284C7]"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* E2. Warna & Gambar Background Halaman PDF (with Remove Background) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold">Warna Background Halaman PDF</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={form.pdfTemplate.backgroundColor || '#FFFFFF'}
-                  onChange={(e) => updatePdfTemplate({ backgroundColor: e.target.value })}
-                  className="h-11 w-14 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer"
-                />
-                <input
-                  value={form.pdfTemplate.backgroundColor || '#FFFFFF'}
-                  onChange={(e) => updatePdfTemplate({ backgroundColor: e.target.value })}
-                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono uppercase"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { hex: '#FFFFFF', label: 'Putih Bersih' },
-                  { hex: '#F0F9FF', label: 'Ice Blue' },
-                  { hex: '#FFFBEB', label: 'Warm Cream' },
-                  { hex: '#F8FAFC', label: 'Slate Soft' },
-                ].map((sw) => (
-                  <button
-                    key={sw.hex}
-                    type="button"
-                    onClick={() => updatePdfTemplate({ backgroundColor: sw.hex })}
-                    className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 ${
-                      (form.pdfTemplate.backgroundColor || '#FFFFFF').toUpperCase() === sw.hex
-                        ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                        : 'border-slate-200 bg-white text-slate-600'
+                  <span
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                      isActive
+                        ? item.isDanger
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#0284C7] text-white'
+                        : item.isDanger
+                          ? 'bg-red-50 text-red-600'
+                          : 'bg-sky-50 text-[#0284C7]'
                     }`}
                   >
-                    <span
-                      className="w-3 h-3 rounded-full border border-slate-300"
-                      style={{ backgroundColor: sw.hex }}
-                    />
-                    {sw.label}
-                  </button>
-                ))}
-              </div>
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={`text-xs font-bold leading-tight truncate ${
+                        isActive ? 'text-white' : item.isDanger ? 'text-red-700' : 'text-[#172B4D]'
+                      }`}
+                    >
+                      {item.title}
+                    </p>
+                    <p
+                      className={`text-[10px] leading-snug line-clamp-1 mt-0.5 ${
+                        isActive ? 'text-sky-100' : 'text-slate-500'
+                      }`}
+                    >
+                      {item.subtitle}
+                    </p>
+                  </div>
+                  <ChevronRight
+                    className={`w-4 h-4 shrink-0 hidden lg:block ${
+                      isActive ? 'text-white/90' : 'text-slate-300'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
-              {/* Info Aturan Watermark Status Pembayaran Invoice */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 mt-2">
-                <p className="text-[11px] font-bold text-[#0A2540]">
-                  Watermark Status Pembayaran Invoice (Otomatis · Setengah Halaman A4)
-                </p>
-                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-bold text-center">
-                  <span className="py-1 px-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700">
-                    HIJAU = LUNAS
-                  </span>
-                  <span className="py-1 px-1.5 rounded-lg border border-yellow-400 bg-yellow-50 text-yellow-700">
-                    KUNING = SEBAGIAN
-                  </span>
-                  <span className="py-1 px-1.5 rounded-lg border border-red-300 bg-red-50 text-red-700">
-                    MERAH = BELUM BAYAR
-                  </span>
-                </div>
+        {/* Active Settings Content Panel */}
+        <div
+          ref={panelRef}
+          className={`rounded-2xl bg-white border ${
+            currentMenuMeta.isDanger ? 'border-red-200' : 'border-slate-200'
+          } p-4 sm:p-6 space-y-5 min-w-0`}
+        >
+          {/* Active Panel Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  currentMenuMeta.isDanger
+                    ? 'bg-red-50 text-[#EF4444]'
+                    : 'bg-sky-50 text-[#0284C7]'
+                }`}
+              >
+                <ActiveMenuIcon className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3
+                  className={`text-base font-bold ${
+                    currentMenuMeta.isDanger ? 'text-[#EF4444]' : 'text-[#172B4D]'
+                  }`}
+                >
+                  {currentMenuMeta.title}
+                </h3>
+                <p className="text-xs text-slate-500">{currentMenuMeta.subtitle}</p>
               </div>
             </div>
+          </div>
 
-            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold text-[#0A2540]">
-                  Background / Watermark Halaman PDF
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <label className="min-h-[36px] px-3 rounded-xl bg-[#0A2540] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#172B4D]">
-                    {processingPageBg ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5" />
-                    )}
-                    <span>{processingPageBg ? 'Memproses...' : 'Upload Galeri'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={processingPageBg}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = '';
-                        void handleUploadPageBg(f);
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-                  {form.pdfTemplate.backgroundImage && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updatePdfTemplate({ backgroundImage: '' });
-                        setPageBgRawSource('');
-                      }}
-                      className="min-h-[36px] px-2 rounded-xl border border-red-200 bg-white text-red-600 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+          {/* 1. PROFILE PERUSAHAAN */}
+          {activeMenu === 'profile' && (
+            <div className="space-y-5">
+              {/* Submenu Tabs */}
+              <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setProfileSubTab('company')}
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                    profileSubTab === 'company'
+                      ? 'bg-white text-[#0A2540] shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  Identitas Perusahaan &amp; Logo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProfileSubTab('signatures')}
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                    profileSubTab === 'signatures'
+                      ? 'bg-white text-[#0A2540] shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  Tanda Tangan Permanen Owner &amp; Petugas
+                </button>
               </div>
 
-              <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={pageBgAutoRemove}
-                  onChange={(e) => setPageBgAutoRemove(e.target.checked)}
-                  className="w-4 h-4 accent-[#0284C7]"
-                />
-                Auto Remove Background saat Upload Gambar
-              </label>
-
-              {form.pdfTemplate.backgroundImage ? (
-                <div className="space-y-2.5">
-                  <div
-                    className="h-28 rounded-xl border border-slate-300 overflow-hidden flex items-center justify-center relative"
-                    style={CHECKERBOARD_BG_STYLE}
-                  >
-                    <img
-                      src={form.pdfTemplate.backgroundImage}
-                      alt="Preview Background Halaman PDF"
-                      className="max-h-full max-w-full object-contain"
-                    />
-                    <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
-                      Transparan Siap PDF
-                    </span>
-                  </div>
-
-                  {/* Remove Background controls */}
-                  <div className="rounded-lg bg-white border border-slate-200 p-2.5 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-[11px] font-bold text-[#0A2540] flex items-center gap-1">
-                        <Sparkles className="w-3.5 h-3.5 text-[#0284C7]" />
-                        Remove Background
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={processingPageBg}
-                          onClick={() => void handleRemovePageBgNow()}
-                          className="min-h-[32px] px-2.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0369A1] disabled:opacity-50"
-                        >
-                          {processingPageBg ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Sparkles className="w-3 h-3" />
-                          )}
-                          Hapus BG
-                        </button>
-                        {pageBgRawSource && (
-                          <button
-                            type="button"
-                            disabled={processingPageBg}
-                            onClick={() => void handleRestorePageBgRaw()}
-                            className="min-h-[32px] px-2 rounded-lg border border-slate-300 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-slate-50 disabled:opacity-50"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            Asli
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {[
-                        { id: 'smart-edge' as const, label: 'Tepi Cerdas (Logo)' },
-                        { id: 'white-all' as const, label: 'Hapus Putih Global' },
-                      ].map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          disabled={processingPageBg}
-                          onClick={() => {
-                            setPageBgRemoveMode(m.id);
-                            void handleRemovePageBgNow(m.id, pageBgTolerance);
-                          }}
-                          className={`min-h-[34px] px-2 rounded-lg border text-[10px] font-semibold ${
-                            pageBgRemoveMode === m.id
-                              ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                              : 'border-slate-200 bg-white text-slate-600'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
+              {profileSubTab === 'company' ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Nama Perusahaan</label>
+                      <input
+                        value={form.companyName}
+                        onChange={(e) => setForm({ ...form, companyName: e.target.value })}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      />
                     </div>
                     <div>
-                      <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
-                        <span>Sensitivitas Hapus Background</span>
-                        <span className="font-mono text-[#0284C7]">{pageBgTolerance}</span>
-                      </div>
+                      <label className="block text-xs font-semibold mb-1">Tagline</label>
                       <input
-                        type="range"
-                        min={15}
-                        max={80}
-                        step={2}
-                        value={pageBgTolerance}
-                        onChange={(e) => setPageBgTolerance(Number(e.target.value))}
-                        className="w-full accent-[#0284C7]"
+                        value={form.companyTagline}
+                        onChange={(e) => setForm({ ...form, companyTagline: e.target.value })}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Telepon / WhatsApp Kantor</label>
+                      <input
+                        value={form.companyPhone}
+                        onChange={(e) => setForm({ ...form, companyPhone: e.target.value })}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Email Kantor</label>
+                      <input
+                        type="email"
+                        value={form.companyEmail}
+                        onChange={(e) => setForm({ ...form, companyEmail: e.target.value })}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold mb-1">Alamat Kantor / Gudang</label>
+                      <input
+                        value={form.companyAddress}
+                        onChange={(e) => setForm({ ...form, companyAddress: e.target.value })}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
                     </div>
                   </div>
 
-                  {/* Background Fit & Opacity */}
-                  <div>
-                    <label className="block text-[11px] font-semibold mb-1.5 text-slate-700">
-                      Mode Gambar Background
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { id: 'cover' as const, label: 'Penuh Halaman' },
-                        { id: 'watermark' as const, label: 'Watermark Tengah' },
-                      ].map((modeOpt) => {
-                        const active = (form.pdfTemplate.backgroundFit || 'cover') === modeOpt.id;
-                        return (
-                          <button
-                            key={modeOpt.id}
-                            type="button"
-                            onClick={() => updatePdfTemplate({ backgroundFit: modeOpt.id })}
-                            className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-semibold ${
-                              active
-                                ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                                : 'border-slate-200 bg-white text-slate-600'
-                            }`}
-                          >
-                            {modeOpt.label}
-                          </button>
-                        );
-                      })}
+                  <PhotoUploader
+                    labels={['Logo Perusahaan (Untuk Header & PDF)']}
+                    values={[form.companyLogo]}
+                    onChange={([logo]) => setForm({ ...form, companyLogo: logo || '' })}
+                    entityType="company_settings"
+                    entityId="logo"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {/* Data Nama Owner & Petugas */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Nama Owner</label>
+                      <input
+                        value={form.ownerName}
+                        onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Jabatan Owner</label>
+                      <input
+                        value={form.ownerTitle}
+                        onChange={(e) => setForm({ ...form, ownerTitle: e.target.value })}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold mb-1">
+                        Nama Petugas Lapangan Tetap (Otomatis untuk Transaksi &amp; PDF)
+                      </label>
+                      <input
+                        value={form.officerName || ''}
+                        onChange={(e) => setForm({ ...form, officerName: e.target.value })}
+                        placeholder="Contoh: Andi Pratama (jika kosong menggunakan nama akun Google)"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      />
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold mb-1 text-slate-700">
-                      Transparansi / Opasitas ({Math.round((form.pdfTemplate.backgroundOpacity ?? 0.15) * 100)}%)
-                    </label>
-                    <input
-                      type="range"
-                      min={0.05}
-                      max={1}
-                      step={0.05}
-                      value={form.pdfTemplate.backgroundOpacity ?? 0.15}
-                      onChange={(e) => updatePdfTemplate({ backgroundOpacity: Number(e.target.value) })}
-                      className="w-full accent-[#0284C7]"
+
+                  {/* Tanda Tangan Permanen Owner */}
+                  <div className="pt-3 border-t border-slate-100 space-y-4">
+                    <SignaturePad
+                      label="Tanda Tangan Permanen Owner (Otomatis Disematkan ke Invoice & Perjanjian PDF)"
+                      value={form.ownerSignature}
+                      onChange={(sig) => setForm({ ...form, ownerSignature: sig })}
+                      height={130}
+                    />
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
+                      <div>
+                        <label className="block font-semibold mb-1">Lebar TTD ({form.ownerSigWidth}mm)</label>
+                        <input
+                          type="range"
+                          min={20}
+                          max={65}
+                          value={form.ownerSigWidth}
+                          onChange={(e) => setForm({ ...form, ownerSigWidth: Number(e.target.value) })}
+                          className="w-full accent-[#0284C7]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Tinggi TTD ({form.ownerSigHeight}mm)</label>
+                        <input
+                          type="range"
+                          min={10}
+                          max={35}
+                          value={form.ownerSigHeight}
+                          onChange={(e) => setForm({ ...form, ownerSigHeight: Number(e.target.value) })}
+                          className="w-full accent-[#0284C7]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Offset X ({form.ownerSigOffsetX}mm)</label>
+                        <input
+                          type="range"
+                          min={-15}
+                          max={15}
+                          value={form.ownerSigOffsetX}
+                          onChange={(e) => setForm({ ...form, ownerSigOffsetX: Number(e.target.value) })}
+                          className="w-full accent-[#0284C7]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Offset Y ({form.ownerSigOffsetY}mm)</label>
+                        <input
+                          type="range"
+                          min={-10}
+                          max={10}
+                          value={form.ownerSigOffsetY}
+                          onChange={(e) => setForm({ ...form, ownerSigOffsetY: Number(e.target.value) })}
+                          className="w-full accent-[#0284C7]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Tanda Tangan Permanen Petugas */}
+                  <div className="pt-3 border-t border-slate-100">
+                    <SignaturePad
+                      label="Tanda Tangan Permanen Petugas (Otomatis Disematkan ke Transaksi, Invoice & Perjanjian PDF)"
+                      value={form.officerSignature || ''}
+                      onChange={(sig) => setForm({ ...form, officerSignature: sig })}
+                      height={130}
                     />
                   </div>
                 </div>
-              ) : (
-                <p className="text-[11px] text-slate-500">
-                  Belum ada gambar background halaman. Unggah logo/ornamen dari galeri — latar belakang akan otomatis dihapus jika opsi di atas aktif.
-                </p>
               )}
             </div>
-          </div>
-        </div>
+          )}
 
-        {/* F. Live Interactive A4 Preview (Invoice & Surat Perjanjian) */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-bold text-[#0A2540]">Live Preview Template PDF (A4)</p>
-              <p className="text-[11px] text-slate-500">
-                Pratinjau langsung margin, font, warna teks, header, dan background sebelum mencetak.
-              </p>
-            </div>
-            <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={() => setPreviewDocType('invoice')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
-                  previewDocType === 'invoice'
-                    ? 'bg-[#0A2540] text-white'
-                    : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                Invoice Sewa
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewDocType('contract')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
-                  previewDocType === 'contract'
-                    ? 'bg-[#0A2540] text-white'
-                    : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                Surat Perjanjian
-              </button>
-            </div>
-          </div>
+          {/* 2. TEMA APLIKASI */}
+          {activeMenu === 'theme' && (
+            <div className="space-y-5">
+              <div>
+                <label className="block text-xs font-semibold text-[#0A2540] mb-2">
+                  Preset Palet Warna Aplikasi
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {[
+                    { id: 'blue-ocean', label: 'Blue Ocean Navy', swatch: '#0284C7' },
+                    { id: 'emerald-mint', label: 'Emerald Cold', swatch: '#059669' },
+                    { id: 'slate-graphite', label: 'Slate Graphite', swatch: '#334155' },
+                    { id: 'royal-indigo', label: 'Royal Indigo', swatch: '#4F46E5' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        setForm({ ...form, themePreset: preset.id as CompanySettings['themePreset'] })
+                      }
+                      className={`min-h-[46px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors ${
+                        form.themePreset === preset.id
+                          ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full shrink-0"
+                        style={{ backgroundColor: preset.swatch }}
+                      />
+                      <span className="truncate">{preset.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {previewDocType === 'invoice' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2">
-              <span className="text-[11px] font-semibold text-slate-600">
-                Uji Watermark Status Bayar (Setengah Halaman):
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    {
-                      id: 'Lunas',
-                      label: 'LUNAS (Hijau)',
-                      activeCls: 'border-emerald-600 bg-emerald-600 text-white',
-                      idleCls: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-                    },
-                    {
-                      id: 'Dibayar Sebagian',
-                      label: 'DIBAYAR SEBAGIAN (Kuning)',
-                      activeCls: 'border-yellow-500 bg-yellow-500 text-white',
-                      idleCls: 'border-yellow-300 bg-yellow-50 text-yellow-700',
-                    },
-                    {
-                      id: 'Belum Bayar',
-                      label: 'BELUM BAYAR (Merah)',
-                      activeCls: 'border-red-600 bg-red-600 text-white',
-                      idleCls: 'border-red-200 bg-red-50 text-red-700',
-                    },
-                  ] as const
-                ).map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setPreviewPayStatus(st.id)}
-                    className={`min-h-[32px] px-2.5 rounded-lg border text-[10px] font-bold transition-colors ${
-                      previewPayStatus === st.id ? st.activeCls : st.idleCls
-                    }`}
+              <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Tipografi Utama</label>
+                  <select
+                    value={form.fontFamily}
+                    onChange={(e) =>
+                      setForm({ ...form, fontFamily: e.target.value as CompanySettings['fontFamily'] })
+                    }
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
                   >
-                    {st.label}
-                  </button>
-                ))}
+                    <option value="Plus Jakarta Sans">Plus Jakarta Sans (Default)</option>
+                    <option value="System Sans">System Sans</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Warna Latar Belakang Custom</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={form.customBgColor || '#F8FAFC'}
+                      onChange={(e) => setForm({ ...form, customBgColor: e.target.value })}
+                      className="h-11 w-14 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer"
+                    />
+                    <input
+                      value={form.customBgColor}
+                      onChange={(e) => setForm({ ...form, customBgColor: e.target.value })}
+                      className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           )}
 
-          {(() => {
-            const tpl = form.pdfTemplate;
-            const previewFontClass =
-              tpl.fontFamily === 'times'
-                ? 'font-serif'
-                : tpl.fontFamily === 'courier'
-                  ? 'font-mono'
-                  : 'font-sans';
-            const padT = Math.max(8, Math.round((tpl.marginTopMm ?? tpl.marginMm ?? 14) * 1.1));
-            const padB = Math.max(8, Math.round((tpl.marginBottomMm ?? tpl.marginMm ?? 14) * 1.1));
-            const padL = Math.max(8, Math.round((tpl.marginLeftMm ?? tpl.marginMm ?? 14) * 1.1));
-            const padR = Math.max(8, Math.round((tpl.marginRightMm ?? tpl.marginMm ?? 14) * 1.1));
-            const headerBg = tpl.headerBgColor || '#0A2540';
-            const headerText = tpl.headerTextColor || '#FFFFFF';
-            const accent = tpl.accentColor || '#0284C7';
-            const bodyText = tpl.textColor || '#172B4D';
-            const mutedText = tpl.mutedTextColor || '#64748B';
-            const fontScale = Math.max(9, Math.min(13, tpl.fontSizePt || 10));
-
-            const wmStyle =
-              previewPayStatus === 'Lunas'
-                ? {
-                    text: 'LUNAS',
-                    border: 'rgba(22, 163, 74, 0.34)',
-                    color: 'rgba(22, 163, 74, 0.28)',
-                    bg: 'rgba(34, 197, 94, 0.06)',
-                  }
-                : previewPayStatus === 'Dibayar Sebagian'
-                  ? {
-                      text: 'DIBAYAR SEBAGIAN',
-                      border: 'rgba(202, 138, 4, 0.42)',
-                      color: 'rgba(202, 138, 4, 0.36)',
-                      bg: 'rgba(250, 204, 21, 0.11)',
-                    }
-                  : {
-                      text: 'BELUM BAYAR',
-                      border: 'rgba(220, 38, 38, 0.34)',
-                      color: 'rgba(220, 38, 38, 0.28)',
-                      bg: 'rgba(239, 68, 68, 0.06)',
-                    };
-
-            return (
-              <div
-                className={`relative border border-slate-300 rounded-lg shadow-sm overflow-hidden transition-all ${previewFontClass}`}
-                style={{
-                  paddingTop: `${padT}px`,
-                  paddingBottom: `${padB}px`,
-                  paddingLeft: `${padL}px`,
-                  paddingRight: `${padR}px`,
-                  backgroundColor: tpl.backgroundColor || '#FFFFFF',
-                  color: bodyText,
-                  fontSize: `${fontScale}px`,
-                }}
-              >
-                {tpl.backgroundImage && (
-                  <img
-                    src={tpl.backgroundImage}
-                    alt="Background PDF"
-                    className={`absolute pointer-events-none ${
-                      tpl.backgroundFit === 'watermark'
-                        ? 'inset-0 m-auto w-36 h-36 object-contain'
-                        : 'inset-0 w-full h-full object-cover'
-                    }`}
-                    style={{ opacity: tpl.backgroundOpacity ?? 0.15 }}
-                  />
-                )}
-
-                {previewDocType === 'invoice' && (
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[5] overflow-hidden">
-                    <div
-                      className="px-6 py-4 rounded-2xl border-4 text-center font-black tracking-widest uppercase select-none"
-                      style={{
-                        transform: 'rotate(-25deg)',
-                        width: '78%',
-                        borderColor: wmStyle.border,
-                        color: wmStyle.color,
-                        backgroundColor: wmStyle.bg,
-                        fontSize: previewPayStatus === 'Dibayar Sebagian' ? '22px' : '30px',
-                        lineHeight: 1.1,
-                      }}
-                    >
-                      {wmStyle.text}
-                    </div>
-                  </div>
-                )}
-
-                <div className="relative z-10 space-y-3">
-                  {previewDocType === 'invoice' ? (
-                    <>
-                      <div
-                        className="relative rounded overflow-hidden"
-                        style={{ backgroundColor: headerBg, color: headerText }}
-                      >
-                        {tpl.headerBackgroundImage && (
-                          <img
-                            src={tpl.headerBackgroundImage}
-                            alt="Header Background PDF"
-                            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-                            style={{ opacity: tpl.headerBackgroundOpacity ?? 0.4 }}
-                          />
-                        )}
-                        <div className="relative z-10 p-3 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {tpl.showLogo && form.companyLogo && (
-                              <img
-                                src={form.companyLogo}
-                                alt="Logo"
-                                className="w-9 h-9 rounded object-cover bg-white shrink-0"
-                              />
-                            )}
-                            <div className="min-w-0 space-y-0.5">
-                              <p
-                                className="font-bold truncate"
-                                style={{ fontSize: `${fontScale + 2.5}px` }}
-                              >
-                                {tpl.headerTitle || form.companyName}
-                              </p>
-                              <p className="text-[10px] font-bold opacity-95 truncate">
-                                {form.companyTagline || 'Freezer Rental Management — Solo Raya'}
-                              </p>
-                              <p className="text-[10px] font-bold opacity-90 leading-snug">
-                                {form.companyAddress || '-'}
-                              </p>
-                              <p className="text-[10px] font-bold opacity-95">
-                                Telp/WA: {form.companyPhone || '-'}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <p className="font-bold" style={{ fontSize: `${fontScale + 1.5}px` }}>
-                              INVOICE SEWA
-                            </p>
-                            <p className="text-[10px] font-bold opacity-95">INV/SAF/2026/0001</p>
-                          </div>
-                        </div>
-                        <div className="relative z-10 h-1 w-full" style={{ backgroundColor: accent }} />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-[10px]">
-                        <div>
-                          <p className="font-bold" style={{ color: headerBg }}>Kepada Yth:</p>
-                          <p>Nama: Budi Santoso</p>
-                          <p>Lokasi: Jl. Adi Sucipto, Solo</p>
-                        </div>
-                        <div>
-                          <p className="font-bold" style={{ color: headerBg }}>Detail Transaksi:</p>
-                          <p>Periode: 30 Hari</p>
-                          <p>Status Bayar: {previewPayStatus}</p>
-                        </div>
-                      </div>
-
-                      <div className="rounded border overflow-hidden" style={{ borderColor: accent }}>
-                        <div
-                          className="grid grid-cols-4 px-2 py-1.5 font-bold bg-slate-100/80 text-[10px]"
-                          style={{ color: headerBg }}
-                        >
-                          <span className="col-span-2">Unit Freezer</span>
-                          <span>Durasi</span>
-                          <span className="text-right">Harga</span>
-                        </div>
-                        <div className="grid grid-cols-4 px-2 py-1.5 border-t border-slate-200 bg-white/60 text-[10px]">
-                          <span className="col-span-2 truncate">FRZ-CF-001 · Chest Freezer 300L</span>
-                          <span>30 hr</span>
-                          <span className="text-right font-semibold">Rp 350.000</span>
-                        </div>
-                      </div>
-
-                      <div className="flex justify-end">
-                        <div className="w-48 space-y-0.5 text-[10px]">
-                          <div className="flex justify-between">
-                            <span>Subtotal Sewa</span>
-                            <span>Rp 350.000</span>
-                          </div>
-                          <div
-                            className="flex justify-between font-bold pt-1 border-t"
-                            style={{ borderColor: accent, color: accent }}
-                          >
-                            <span>TOTAL TAGIHAN</span>
-                            <span>Rp 475.000</span>
-                          </div>
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="relative rounded overflow-hidden text-center space-y-1 p-2">
-                        {tpl.headerBackgroundImage && (
-                          <img
-                            src={tpl.headerBackgroundImage}
-                            alt="Header Background Surat Perjanjian"
-                            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-                            style={{ opacity: tpl.headerBackgroundOpacity ?? 0.4 }}
-                          />
-                        )}
-                        <div className="relative z-10 flex items-center justify-center gap-2">
-                          {tpl.showLogo && form.companyLogo && (
-                            <img
-                              src={form.companyLogo}
-                              alt="Logo"
-                              className="w-8 h-8 rounded object-cover border border-slate-200 bg-white"
-                            />
-                          )}
-                          <div className="space-y-0.5">
-                            <p
-                              className="font-bold tracking-wide"
-                              style={{ color: headerBg, fontSize: `${fontScale + 2.5}px` }}
-                            >
-                              {tpl.contractTitle || 'SURAT PERJANJIAN SEWA FREEZER'}
-                            </p>
-                            <p className="text-[10px] font-bold" style={{ color: mutedText }}>
-                              {tpl.headerTitle || form.companyName} — No. Ref: INV/SAF/2026/0001
-                            </p>
-                            <p className="text-[10px] font-bold" style={{ color: mutedText }}>
-                              {form.companyAddress || '-'}
-                            </p>
-                            <p className="text-[10px] font-bold" style={{ color: mutedText }}>
-                              Telp/WA: {form.companyPhone || '-'}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="relative z-10 pt-1 space-y-0.5">
-                          <div className="h-[2px] w-full" style={{ backgroundColor: accent }} />
-                          <div className="h-[1px] w-full" style={{ backgroundColor: headerBg }} />
-                        </div>
-                      </div>
-
-                      <div className="space-y-2 text-[10px] leading-relaxed">
-                        <p>Pada hari ini, yang bertanda tangan di bawah ini:</p>
-                        <div>
-                          <p className="font-bold" style={{ color: headerBg }}>PIHAK PERTAMA (Pemilik):</p>
-                          <p className="pl-2">{form.companyName} ({form.ownerName})</p>
-                        </div>
-                        <div>
-                          <p className="font-bold" style={{ color: headerBg }}>PIHAK KEDUA (Penyewa):</p>
-                          <p className="pl-2">Budi Santoso · NIK 3372011205880001</p>
-                        </div>
-                        <div>
-                          <p className="font-bold" style={{ color: headerBg }}>PASAL &amp; KETENTUAN PERJANJIAN:</p>
-                          <p className="pl-2 line-clamp-2">
-                            1. {(form.contractClauses || [])[0] || 'Penyewa wajib menjaga kebersihan dan keamanan unit freezer.'}
-                          </p>
-                        </div>
-                      </div>
-                    </>
-                  )}
-
-                  <div
-                    className="pt-2 border-t border-slate-200 text-center text-[9px]"
-                    style={{ color: mutedText }}
-                  >
-                    {tpl.footerNote || 'SEWAin Aja Freezer SOC — Solo Raya'}
-                  </div>
-                </div>
+          {/* 3. PERJANJIAN SEWA */}
+          {activeMenu === 'contract' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-[#0A2540]">
+                  Daftar Pasal / Poin Surat Perjanjian Sewa Freezer
+                </label>
+                <span className="text-xs font-mono tabular-nums text-slate-500">
+                  {(form.contractClauses || []).length} pasal aktif
+                </span>
               </div>
-            );
-          })()}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="space-y-1">
-              <p className="text-[11px] text-slate-500">
-                Margin aktif: Atas {form.pdfTemplate.marginTopMm ?? form.pdfTemplate.marginMm}mm · Bawah{' '}
-                {form.pdfTemplate.marginBottomMm ?? form.pdfTemplate.marginMm}mm · Kiri{' '}
-                {form.pdfTemplate.marginLeftMm ?? form.pdfTemplate.marginMm}mm · Kanan{' '}
-                {form.pdfTemplate.marginRightMm ?? form.pdfTemplate.marginMm}mm
-              </p>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#172B4D] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={autoOpenPdf}
-                  onChange={(e) => setAutoOpenPdf(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[#0284C7]"
-                />
-                Auto-Buka PDF otomatis saat membuat Invoice / Surat Perjanjian (Blob Preview)
-              </label>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={downloadingSample !== null}
-                onClick={() => {
-                  const docKind = previewDocType;
-                  const statusSnapshot = previewPayStatus;
-                  const formSnapshot = form;
-                  setPdfPreviewDoc({
-                    title:
-                      docKind === 'invoice'
-                        ? `Pratinjau Contoh PDF Invoice — ${statusSnapshot}`
-                        : 'Pratinjau Contoh Surat Perjanjian (A4)',
-                    fileName:
-                      docKind === 'invoice'
-                        ? `Contoh_Invoice_${statusSnapshot.replace(/\s+/g, '_')}_A4.pdf`
-                        : 'Contoh_Perjanjian_Sewa_A4.pdf',
-                    generate: async () => {
-                      const clean = await prepareTransparentPdfSignatures({ settings: formSnapshot });
-                      return generateSamplePdfPreview(docKind, clean.settings, statusSnapshot);
-                    },
-                  });
-                }}
-                className="min-h-[40px] px-3 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1] disabled:opacity-60"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                Pratinjau PDF {previewDocType === 'invoice' ? 'Invoice' : 'Perjanjian'}
-              </button>
-              <button
-                type="button"
-                disabled={downloadingSample !== null}
-                onClick={() => {
-                  const statusSnapshot = previewPayStatus;
-                  setDownloadingSample('invoice');
-                  requestAnimationFrame(() => {
-                    setTimeout(async () => {
-                      try {
-                        const clean = await prepareTransparentPdfSignatures({ settings: form });
-                        generateSamplePdf('invoice', clean.settings, 'download', statusSnapshot);
-                        notify(`Contoh PDF Invoice (${statusSnapshot}) berhasil diunduh.`, 'success');
-                      } catch {
-                        notify('Gagal membuat contoh PDF Invoice.', 'error');
-                      } finally {
-                        setDownloadingSample(null);
-                      }
-                    }, 40);
-                  });
-                }}
-                className="min-h-[40px] px-3 rounded-xl border border-[#0284C7] bg-white text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
-              >
-                {downloadingSample === 'invoice' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                {downloadingSample === 'invoice' ? 'Membuat Invoice...' : 'Unduh Contoh Invoice'}
-              </button>
-              <button
-                type="button"
-                disabled={downloadingSample !== null}
-                onClick={() => {
-                  setDownloadingSample('contract');
-                  requestAnimationFrame(() => {
-                    setTimeout(async () => {
-                      try {
-                        const clean = await prepareTransparentPdfSignatures({ settings: form });
-                        generateSamplePdf('contract', clean.settings, 'download');
-                        notify('Contoh PDF Surat Perjanjian berhasil diunduh.', 'success');
-                      } catch {
-                        notify('Gagal membuat contoh PDF Surat Perjanjian.', 'error');
-                      } finally {
-                        setDownloadingSample(null);
-                      }
-                    }, 40);
-                  });
-                }}
-                className="min-h-[40px] px-3 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0284C7] disabled:opacity-60"
-              >
-                {downloadingSample === 'contract' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                {downloadingSample === 'contract' ? 'Membuat Perjanjian...' : 'Unduh Contoh Perjanjian'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. Metode Pembayaran (Bank, QRIS, Tunai) */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-          <CreditCard className="w-4 h-4 text-[#0284C7]" />
-          Metode Pembayaran (Bank, QRIS &amp; Tunai)
-        </h3>
-        <div className="space-y-2">
-          {(form.paymentMethods.banks || []).map((b, i) => (
-            <div key={i} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-              <div>
-                <p className="font-bold text-[#172B4D]">{b.bankName} — <span className="font-mono">{b.accountNumber}</span></p>
-                <p className="text-slate-500">a.n {b.accountHolder}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setForm({
-                    ...form,
-                    paymentMethods: {
-                      ...form.paymentMethods,
-                      banks: form.paymentMethods.banks.filter((_, idx) => idx !== i),
-                    },
-                  })
-                }
-                className="text-red-500 font-semibold"
-              >
-                Hapus
-              </button>
-            </div>
-          ))}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <input
-              value={newBank.bankName}
-              onChange={(e) => setNewBank({ ...newBank, bankName: e.target.value })}
-              placeholder="Nama Bank (BCA/BRI)"
-              className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs"
-            />
-            <input
-              value={newBank.accountNumber}
-              onChange={(e) => setNewBank({ ...newBank, accountNumber: e.target.value })}
-              placeholder="No. Rekening"
-              className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
-            />
-            <input
-              value={newBank.accountHolder}
-              onChange={(e) => setNewBank({ ...newBank, accountHolder: e.target.value })}
-              placeholder="Atas Nama"
-              className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (!newBank.bankName || !newBank.accountNumber) return;
-                setForm({
-                  ...form,
-                  paymentMethods: {
-                    ...form.paymentMethods,
-                    banks: [...(form.paymentMethods.banks || []), newBank],
-                  },
-                });
-                setNewBank({ bankName: '', accountNumber: '', accountHolder: '' });
-              }}
-              className="min-h-[42px] rounded-xl bg-[#0A2540] text-white text-xs font-semibold"
-            >
-              + Tambah Rekening
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-4 text-xs">
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.paymentMethods.cashEnabled}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  paymentMethods: { ...form.paymentMethods, cashEnabled: e.target.checked },
-                })
-              }
-            />
-            Aktifkan Pembayaran Tunai
-          </label>
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.paymentMethods.qrisEnabled}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  paymentMethods: { ...form.paymentMethods, qrisEnabled: e.target.checked },
-                })
-              }
-            />
-            Aktifkan QRIS (Tampil di Invoice PDF)
-          </label>
-        </div>
-
-        {form.paymentMethods.qrisEnabled && (
-          <PhotoUploader
-            labels={['Gambar QRIS Pembayaran']}
-            values={[form.paymentMethods.qrisImage]}
-            onChange={([qr]) =>
-              setForm({
-                ...form,
-                paymentMethods: { ...form.paymentMethods, qrisImage: qr || '' },
-              })
-            }
-          />
-        )}
-      </section>
-
-      {/* 6. Notifikasi Pintar & Kualitas Kompresi Foto */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3">
-          <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-            <Bell className="w-4 h-4 text-[#0284C7]" />
-            Notifikasi Pintar
-          </h3>
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={form.notifications.enabled}
-              onChange={(e) =>
-                setForm({ ...form, notifications: { ...form.notifications, enabled: e.target.checked } })
-              }
-            />
-            Aktifkan pengingat jatuh tempo browser
-          </label>
-          <div>
-            <label className="block text-xs font-semibold mb-1">
-              Ingatkan H-{form.notifications.remindDaysBefore} sebelum jatuh tempo
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={14}
-              value={form.notifications.remindDaysBefore}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  notifications: { ...form.notifications, remindDaysBefore: Number(e.target.value) || 3 },
-                })
-              }
-              className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              const res = await sendBrowserNotification(
-                'Tes Notifikasi SEWAin Aja Freezer SOC',
-                'Notifikasi pintar aktif untuk jadwal jatuh tempo penyewaan.'
-              );
-              notify(res.ok ? 'Notifikasi tes berhasil dikirim.' : res.reason || 'Ditolak.', res.ok ? 'success' : 'warning');
-            }}
-            className="min-h-[40px] px-3.5 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold"
-          >
-            Tes Izin &amp; Notifikasi Browser
-          </button>
-        </div>
-
-        <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3">
-          <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-            <ImageIcon className="w-4 h-4 text-[#0284C7]" />
-            Kualitas &amp; Kompresi Foto
-          </h3>
-          <div>
-            <label className="block text-xs font-semibold mb-1">
-              Dimensi Maksimal ({form.photoCompression.maxDimensionPx} px)
-            </label>
-            <input
-              type="range"
-              min={600}
-              max={1400}
-              step={100}
-              value={form.photoCompression.maxDimensionPx}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  photoCompression: {
-                    ...form.photoCompression,
-                    maxDimensionPx: Number(e.target.value),
-                  },
-                })
-              }
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">
-              Kualitas JPEG ({Math.round(form.photoCompression.quality * 100)}%)
-            </label>
-            <input
-              type="range"
-              min={0.4}
-              max={0.9}
-              step={0.05}
-              value={form.photoCompression.quality}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  photoCompression: {
-                    ...form.photoCompression,
-                    quality: Number(e.target.value),
-                  },
-                })
-              }
-              className="w-full"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* 7. Smart Import / Export Excel & CSV dengan Deteksi Duplikat */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-          <FileSpreadsheet className="w-4 h-4 text-[#10B981]" />
-          Smart Import / Export Excel &amp; CSV (Deteksi Duplikat)
-        </h3>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              exportRowsToSpreadsheet(
-                data.freezer_units.map((u) => ({
-                  kodeUnit: u.kodeUnit,
-                  namaUnit: u.namaUnit,
-                  jenisUnit: u.jenisUnit,
-                  merek: u.merek,
-                  model: u.model,
-                  kapasitasLiter: u.kapasitasLiter,
-                  owner: u.owner,
-                  hargaPembelian: u.hargaPembelian,
-                  statusUnit: u.statusUnit,
-                  lokasiUnit: u.lokasiUnit,
-                })),
-                'Inventaris_Unit_SEWAin',
-                'xlsx'
-              )
-            }
-            className="min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-semibold hover:bg-slate-50"
-          >
-            Export Unit (XLSX)
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              exportRowsToSpreadsheet(
-                data.customers.map((c) => ({
-                  kodePelanggan: c.kodePelanggan,
-                  nik: c.nik,
-                  nama: c.nama,
-                  noHp: c.noHp,
-                  noWa: c.noWa,
-                  alamatKtp: c.alamatKtp,
-                  lokasiPenggunaanDefault: c.lokasiPenggunaanDefault,
-                })),
-                'Pelanggan_SEWAin',
-                'xlsx'
-              )
-            }
-            className="min-h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-semibold hover:bg-slate-50"
-          >
-            Export Pelanggan (XLSX)
-          </button>
-        </div>
-
-        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-          <select
-            value={importTarget}
-            onChange={(e) => {
-              setImportTarget(e.target.value as 'units' | 'customers');
-              setImportPreview(null);
-            }}
-            className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
-          >
-            <option value="units">Import Data Unit (Cek duplikat Kode Unit)</option>
-            <option value="customers">Import Pelanggan (Cek duplikat NIK)</option>
-          </select>
-          <label className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0369A1]">
-            <Upload className="w-4 h-4" />
-            Pilih File XLSX / CSV
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              className="hidden"
-              onChange={(e) => handleSmartImportFile(e.target.files?.[0])}
-            />
-          </label>
-        </div>
-
-        {importPreview && (
-          <div className="rounded-xl bg-sky-50 border border-sky-200 p-3.5 text-xs space-y-2.5">
-            <p className="font-bold text-[#0A2540]">
-              Hasil Deteksi: {importPreview.newCount} data baru · {importPreview.dupCount} duplikat ditemukan
-            </p>
-            {importPreview.dupCount > 0 && (
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={updateDuplicates}
-                  onChange={(e) => setUpdateDuplicates(e.target.checked)}
-                />
-                Timpa / perbarui data duplikat (jika tidak dicentang, duplikat dilewati)
-              </label>
-            )}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={handleConfirmImport}
-                className="min-h-[38px] px-3.5 rounded-lg bg-[#0284C7] text-white font-semibold"
-              >
-                Jalankan Import
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportPreview(null)}
-                className="min-h-[38px] px-3 rounded-lg border border-slate-300 bg-white"
-              >
-                Batal
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* 8. Backup & Restore JSON/ZIP + SHA-256 + Audit Log */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-          <DatabaseBackup className="w-4 h-4 text-[#0284C7]" />
-          Backup &amp; Restore JSON/ZIP (Checksum SHA-256)
-        </h3>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => handleCreateBackup('json')}
-            className="min-h-[42px] px-4 rounded-xl bg-[#0A2540] text-white text-xs font-semibold hover:bg-[#0284C7]"
-          >
-            Unduh Backup JSON
-          </button>
-          <button
-            type="button"
-            onClick={() => handleCreateBackup('zip')}
-            className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold hover:bg-[#0369A1]"
-          >
-            Unduh Backup ZIP + SHA-256
-          </button>
-          <label className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-[#172B4D] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50">
-            <Upload className="w-4 h-4" />
-            Restore JSON / ZIP
-            <input
-              type="file"
-              accept=".json,.zip"
-              className="hidden"
-              onChange={(e) => handleRestoreFile(e.target.files?.[0])}
-            />
-          </label>
-        </div>
-
-        {data.backup_audit_logs.length > 0 && (
-          <div className="space-y-1.5 pt-2">
-            <p className="text-xs font-semibold text-slate-600">Audit Log Backup &amp; Restore</p>
-            <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 text-xs">
-              {data.backup_audit_logs
-                .slice()
-                .sort((a, b) => (b.clientCreatedAt || '').localeCompare(a.clientCreatedAt || ''))
-                .slice(0, 15)
-                .map((log) => (
-                  <div key={log.id} className="p-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-[#172B4D]">
-                        {log.action} · <span className="text-slate-500 font-normal">{log.detail}</span>
-                      </p>
-                      {log.checksum && (
-                        <p className="font-mono text-[10px] text-slate-400 truncate">
-                          SHA-256: {log.checksum}
-                        </p>
-                      )}
-                    </div>
-                    <span className="font-mono text-[11px] text-slate-500 shrink-0">
-                      {formatDateId(log.clientCreatedAt)}
+              <div className="space-y-2.5">
+                {(form.contractClauses || []).map((clause, idx) => (
+                  <div key={idx} className="flex items-start gap-2">
+                    <span className="text-xs font-mono tabular-nums font-bold text-slate-400 pt-2.5 w-6">
+                      {idx + 1}.
                     </span>
+                    <textarea
+                      rows={2}
+                      value={clause}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          contractClauses: form.contractClauses.map((c, i) =>
+                            i === idx ? e.target.value : c
+                          ),
+                        })
+                      }
+                      className="flex-1 p-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          contractClauses: form.contractClauses.filter((_, i) => i !== idx),
+                        })
+                      }
+                      aria-label={`Hapus pasal ${idx + 1}`}
+                      className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 text-red-500 flex items-center justify-center hover:bg-red-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 ))}
-            </div>
-          </div>
-        )}
-      </section>
+              </div>
 
-      {/* 9. Factory Reset Berkonfirmasi */}
-      <section className="rounded-2xl bg-white border border-red-200 p-4 sm:p-5 space-y-3">
-        <h3 className="text-sm font-bold text-[#EF4444] flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4" />
-          Factory Reset Berkonfirmasi
-        </h3>
-        <p className="text-xs text-slate-600">
-          Tindakan ini menghapus data lokal IndexedDB dan Firestore sesuai ruang lingkup yang dipilih. Lakukan backup terlebih dahulu.
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {[
-            { id: 'settings', label: 'Reset Pengaturan Saja' },
-            { id: 'transactions', label: 'Reset Transaksi & Pengembalian' },
-            { id: 'all', label: 'Hapus Semua Data' },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setResetScope(opt.id as 'settings' | 'transactions' | 'all')}
-              className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold ${
-                resetScope === opt.id
-                  ? 'border-[#EF4444] bg-red-50 text-[#EF4444]'
-                  : 'border-slate-200 text-slate-600'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+              <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
+                <input
+                  value={newClause}
+                  onChange={(e) => setNewClause(e.target.value)}
+                  placeholder="Tambah poin perjanjian baru..."
+                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newClause.trim()) return;
+                    setForm({
+                      ...form,
+                      contractClauses: [...(form.contractClauses || []), newClause.trim()],
+                    });
+                    setNewClause('');
+                  }}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0284C7] whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" /> Tambah Pasal
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 4. CUSTOM TEMPLATE PDF A4 */}
+          {activeMenu === 'pdf' && (
+            <div className="space-y-5">
+              {/* Submenu Tabs inside Custom Template PDF */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                  {[
+                    { id: 'header' as const, label: 'Header & Footer' },
+                    { id: 'typography' as const, label: 'Font & Warna' },
+                    { id: 'background' as const, label: 'Margin & Background' },
+                    { id: 'preview' as const, label: 'Live Preview & Unduh' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPdfSubTab(tab.id)}
+                      className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                        pdfSubTab === tab.id
+                          ? 'bg-white text-[#0A2540] shadow-xs'
+                          : 'text-slate-600 hover:text-[#172B4D]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleResetPdfTemplate}
+                  className="min-h-[38px] px-3 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Default
+                </button>
+              </div>
+
+              {/* Submenu A: Header, Footer & Elemen */}
+              {pdfSubTab === 'header' && (
+                <div className="space-y-4">
+                  <div>
+                    <h4 className="text-xs font-bold text-[#0A2540]">
+                      Identitas Header, Footer &amp; Opsi Elemen PDF
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Berlaku untuk dokumen Invoice Sewa dan Surat Perjanjian Sewa Freezer (A4).
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Judul Kop / Header Invoice</label>
+                      <input
+                        value={form.pdfTemplate.headerTitle}
+                        onChange={(e) => updatePdfTemplate({ headerTitle: e.target.value })}
+                        placeholder="SEWAin Aja Freezer SOC"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Judul Surat Perjanjian Sewa</label>
+                      <input
+                        value={form.pdfTemplate.contractTitle || 'SURAT PERJANJIAN SEWA FREEZER'}
+                        onChange={(e) => updatePdfTemplate({ contractTitle: e.target.value })}
+                        placeholder="SURAT PERJANJIAN SEWA FREEZER"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold mb-1">
+                        Catatan Kaki (Footer Semua Halaman PDF)
+                      </label>
+                      <input
+                        value={form.pdfTemplate.footerNote}
+                        onChange={(e) => updatePdfTemplate({ footerNote: e.target.value })}
+                        placeholder="Terima kasih telah mempercayakan kebutuhan freezer Anda..."
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-4 text-xs pt-1">
+                    <label className="inline-flex items-center gap-2 min-h-[36px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.pdfTemplate.showLogo}
+                        onChange={(e) => updatePdfTemplate({ showLogo: e.target.checked })}
+                        className="w-4 h-4 accent-[#0284C7]"
+                      />
+                      Tampilkan Logo Perusahaan di Header PDF
+                    </label>
+                    <label className="inline-flex items-center gap-2 min-h-[36px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.pdfTemplate.showQris}
+                        onChange={(e) => updatePdfTemplate({ showQris: e.target.checked })}
+                        className="w-4 h-4 accent-[#0284C7]"
+                      />
+                      Tampilkan QRIS Pembayaran di Invoice PDF
+                    </label>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#172B4D] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={autoOpenPdf}
+                        onChange={(e) => setAutoOpenPdf(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#0284C7]"
+                      />
+                      Auto-Buka PDF otomatis saat membuat Invoice / Surat Perjanjian (Blob Preview)
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {/* Submenu B: Font & Warna */}
+              {pdfSubTab === 'typography' && (
+                <div className="space-y-5">
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
+                      <Type className="w-3.5 h-3.5 text-[#0284C7]" />
+                      Pengaturan Font &amp; Ukuran Teks PDF
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {[
+                        {
+                          id: 'helvetica' as const,
+                          name: 'Helvetica',
+                          desc: 'Modern Sans-Serif · Bersih & rapi',
+                          sampleClass: 'font-sans',
+                        },
+                        {
+                          id: 'times' as const,
+                          name: 'Times Roman',
+                          desc: 'Formal Serif · Ideal untuk perjanjian',
+                          sampleClass: 'font-serif',
+                        },
+                        {
+                          id: 'courier' as const,
+                          name: 'Courier',
+                          desc: 'Monospace · Gaya struk / teknis',
+                          sampleClass: 'font-mono',
+                        },
+                      ].map((f) => {
+                        const active = (form.pdfTemplate.fontFamily || 'helvetica') === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => updatePdfTemplate({ fontFamily: f.id })}
+                            className={`min-h-[58px] p-3 rounded-xl border text-left transition-colors ${
+                              active
+                                ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            <p className={`text-sm font-bold ${f.sampleClass}`}>{f.name}</p>
+                            <p className="text-[11px] text-slate-500">{f.desc}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between text-xs mb-1">
+                          <span className="font-semibold text-[#172B4D]">Ukuran Font Dasar Dokumen</span>
+                          <span className="font-mono tabular-nums font-bold text-[#0284C7]">
+                            {form.pdfTemplate.fontSizePt} pt
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={8}
+                          max={13}
+                          step={0.5}
+                          value={form.pdfTemplate.fontSizePt}
+                          onChange={(e) =>
+                            updatePdfTemplate({ fontSizePt: Number(e.target.value) || 10 })
+                          }
+                          className="w-full accent-[#0284C7]"
+                        />
+                        <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                          <span>8 pt (Padat)</span>
+                          <span>10 pt (Standar)</span>
+                          <span>13 pt (Besar)</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-100 space-y-3">
+                    <div>
+                      <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
+                        <Palette className="w-3.5 h-3.5 text-[#0284C7]" />
+                        Warna Teks, Header &amp; Aksen Dokumen
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        Pilih palet profesional siap pakai atau sesuaikan warna teks isi, footer, header banner, dan garis aksen.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        {
+                          label: 'Navy Eksekutif',
+                          headerBgColor: '#0A2540',
+                          headerTextColor: '#FFFFFF',
+                          accentColor: '#0284C7',
+                          textColor: '#172B4D',
+                          mutedTextColor: '#64748B',
+                        },
+                        {
+                          label: 'Emerald Korporat',
+                          headerBgColor: '#064E3B',
+                          headerTextColor: '#FFFFFF',
+                          accentColor: '#059669',
+                          textColor: '#1E293B',
+                          mutedTextColor: '#64748B',
+                        },
+                        {
+                          label: 'Charcoal Klasik',
+                          headerBgColor: '#1E293B',
+                          headerTextColor: '#FFFFFF',
+                          accentColor: '#475569',
+                          textColor: '#0F172A',
+                          mutedTextColor: '#64748B',
+                        },
+                        {
+                          label: 'Royal Indigo',
+                          headerBgColor: '#1E1B4B',
+                          headerTextColor: '#FFFFFF',
+                          accentColor: '#4F46E5',
+                          textColor: '#1E293B',
+                          mutedTextColor: '#64748B',
+                        },
+                      ].map((pal) => {
+                        const isSelected =
+                          (form.pdfTemplate.headerBgColor || '#0A2540').toUpperCase() === pal.headerBgColor &&
+                          (form.pdfTemplate.accentColor || '#0284C7').toUpperCase() === pal.accentColor;
+                        return (
+                          <button
+                            key={pal.label}
+                            type="button"
+                            onClick={() =>
+                              updatePdfTemplate({
+                                headerBgColor: pal.headerBgColor,
+                                headerTextColor: pal.headerTextColor,
+                                accentColor: pal.accentColor,
+                                textColor: pal.textColor,
+                                mutedTextColor: pal.mutedTextColor,
+                              })
+                            }
+                            className={`min-h-[44px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center gap-2 ${
+                              isSelected
+                                ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center -space-x-1 shrink-0">
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-white"
+                                style={{ backgroundColor: pal.headerBgColor }}
+                              />
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-white"
+                                style={{ backgroundColor: pal.accentColor }}
+                              />
+                            </span>
+                            <span className="truncate">{pal.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {[
+                        { key: 'textColor' as const, label: 'Warna Teks Utama', fallback: '#172B4D' },
+                        { key: 'mutedTextColor' as const, label: 'Warna Teks Sekunder / Footer', fallback: '#64748B' },
+                        { key: 'headerBgColor' as const, label: 'Warna Header / Judul Utama', fallback: '#0A2540' },
+                        { key: 'headerTextColor' as const, label: 'Warna Teks Banner Header', fallback: '#FFFFFF' },
+                        { key: 'accentColor' as const, label: 'Warna Aksen & Garis Tabel', fallback: '#0284C7' },
+                      ].map((item) => {
+                        const currentVal = form.pdfTemplate[item.key] || item.fallback;
+                        return (
+                          <div key={item.key}>
+                            <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                              {item.label}
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="color"
+                                value={currentVal}
+                                onChange={(e) => updatePdfTemplate({ [item.key]: e.target.value })}
+                                className="h-11 w-12 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer shrink-0"
+                              />
+                              <input
+                                value={currentVal}
+                                onChange={(e) => updatePdfTemplate({ [item.key]: e.target.value })}
+                                className="flex-1 min-w-0 min-h-[44px] px-2.5 rounded-xl border border-slate-300 text-xs font-mono uppercase"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Submenu C: Margin & Background */}
+              {pdfSubTab === 'background' && (
+                <div className="space-y-5">
+                  {/* Margin A4 */}
+                  <div className="space-y-3">
+                    <div>
+                      <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
+                        <Maximize2 className="w-3.5 h-3.5 text-[#0284C7]" />
+                        Opsi Margin Halaman A4 (milimeter)
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        Atur ruang tepi kertas A4 menggunakan preset cepat atau kustomisasi terpisah untuk sisi atas, bawah, kiri, dan kanan (8–35 mm).
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        { id: 'narrow' as const, label: 'Sempit (10 mm)' },
+                        { id: 'standard' as const, label: 'Standar (14 mm)' },
+                        { id: 'wide' as const, label: 'Lebar (20 mm)' },
+                        { id: 'custom' as const, label: 'Kustom' },
+                      ].map((p) => {
+                        const active = (form.pdfTemplate.marginPreset || 'standard') === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              if (p.id === 'custom') {
+                                updatePdfTemplate({ marginPreset: 'custom' });
+                              } else {
+                                applyMarginPreset(p.id);
+                              }
+                            }}
+                            className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold ${
+                              active
+                                ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {[
+                        { key: 'marginTopMm' as const, label: 'Margin Atas (mm)' },
+                        { key: 'marginBottomMm' as const, label: 'Margin Bawah (mm)' },
+                        { key: 'marginLeftMm' as const, label: 'Margin Kiri (mm)' },
+                        { key: 'marginRightMm' as const, label: 'Margin Kanan (mm)' },
+                      ].map((m) => {
+                        const val = form.pdfTemplate[m.key] ?? form.pdfTemplate.marginMm ?? 14;
+                        return (
+                          <div key={m.key}>
+                            <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                              {m.label}
+                            </label>
+                            <input
+                              type="number"
+                              min={8}
+                              max={35}
+                              value={val}
+                              onChange={(e) => {
+                                const num = Math.min(35, Math.max(8, Number(e.target.value) || 14));
+                                updatePdfTemplate({
+                                  [m.key]: num,
+                                  marginPreset: 'custom',
+                                  marginMm: m.key === 'marginLeftMm' ? num : form.pdfTemplate.marginMm,
+                                });
+                              }}
+                              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono tabular-nums"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Background Header PDF */}
+                  <div className="pt-4 border-t border-slate-100 space-y-4">
+                    <div>
+                      <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-[#0284C7]" />
+                        Kustomisasi Background Header &amp; Halaman PDF (Upload Galeri + Remove Background)
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        Unggah background khusus untuk Header PDF maupun Background/Watermark halaman A4 dari galeri dengan fitur hapus background otomatis.
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-[#0A2540]">
+                            Background Header PDF (Upload Galeri)
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Tampil di belakang kop/banner Header Invoice, Surat Perjanjian, Bukti Pengembalian &amp; Lampiran Foto.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="min-h-[38px] px-3 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0369A1]">
+                            {processingHeaderBg ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5" />
+                            )}
+                            <span>{processingHeaderBg ? 'Memproses...' : 'Pilih dari Galeri'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={processingHeaderBg}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                void handleUploadHeaderBg(f);
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          {form.pdfTemplate.headerBackgroundImage && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updatePdfTemplate({ headerBackgroundImage: '' });
+                                setHeaderBgRawSource('');
+                              }}
+                              className="min-h-[38px] px-2.5 rounded-xl border border-red-200 bg-white text-red-600 text-xs font-semibold inline-flex items-center gap-1 hover:bg-red-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                        <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={headerBgAutoRemove}
+                            onChange={(e) => setHeaderBgAutoRemove(e.target.checked)}
+                            className="w-4 h-4 accent-[#0284C7]"
+                          />
+                          Auto Remove Background saat Upload
+                        </label>
+                        {form.pdfTemplate.headerBackgroundImage && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={processingHeaderBg}
+                              onClick={() => void handleRemoveHeaderBgNow()}
+                              className="min-h-[34px] px-2.5 rounded-lg border border-sky-300 bg-sky-50 text-[#0369A1] font-semibold inline-flex items-center gap-1 hover:bg-sky-100 disabled:opacity-50"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              Hapus BG Sekarang
+                            </button>
+                            {headerBgRawSource && (
+                              <button
+                                type="button"
+                                disabled={processingHeaderBg}
+                                onClick={() => void handleRestoreHeaderBgRaw()}
+                                className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold inline-flex items-center gap-1 hover:bg-slate-100 disabled:opacity-50"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                Gambar Asli
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      {form.pdfTemplate.headerBackgroundImage && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                          <div
+                            className="h-24 rounded-xl border border-slate-300 overflow-hidden flex items-center justify-center relative"
+                            style={CHECKERBOARD_BG_STYLE}
+                          >
+                            <img
+                              src={form.pdfTemplate.headerBackgroundImage}
+                              alt="Preview Background Header PDF"
+                              className="w-full h-full object-cover"
+                              style={{ opacity: form.pdfTemplate.headerBackgroundOpacity ?? 0.4 }}
+                            />
+                            <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold tabular-nums">
+                              Header BG ({Math.round((form.pdfTemplate.headerBackgroundOpacity ?? 0.4) * 100)}%)
+                            </span>
+                          </div>
+                          <div className="space-y-2">
+                            <div>
+                              <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                                Opasitas Background Header ({Math.round((form.pdfTemplate.headerBackgroundOpacity ?? 0.4) * 100)}%)
+                              </label>
+                              <input
+                                type="range"
+                                min={0.1}
+                                max={1}
+                                step={0.05}
+                                value={form.pdfTemplate.headerBackgroundOpacity ?? 0.4}
+                                onChange={(e) =>
+                                  updatePdfTemplate({ headerBackgroundOpacity: Number(e.target.value) })
+                                }
+                                className="w-full accent-[#0284C7]"
+                              />
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {[
+                                { id: 'smart-edge' as const, label: 'BG: Tepi Cerdas' },
+                                { id: 'white-all' as const, label: 'BG: Hapus Putih' },
+                              ].map((m) => (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setHeaderBgRemoveMode(m.id);
+                                    void handleRemoveHeaderBgNow(m.id, headerBgTolerance);
+                                  }}
+                                  className={`min-h-[32px] px-2 rounded-lg border text-[10px] font-semibold ${
+                                    headerBgRemoveMode === m.id
+                                      ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                                      : 'border-slate-200 bg-white text-slate-600'
+                                  }`}
+                                >
+                                  {m.label}
+                                </button>
+                              ))}
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-600">
+                                Sensitivitas Remove BG ({headerBgTolerance})
+                              </label>
+                              <input
+                                type="range"
+                                min={15}
+                                max={80}
+                                step={2}
+                                value={headerBgTolerance}
+                                onChange={(e) => setHeaderBgTolerance(Number(e.target.value))}
+                                className="w-full accent-[#0284C7]"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Page Color & Watermark Image */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-2">
+                        <label className="block text-xs font-semibold">Warna Background Halaman PDF</label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={form.pdfTemplate.backgroundColor || '#FFFFFF'}
+                            onChange={(e) => updatePdfTemplate({ backgroundColor: e.target.value })}
+                            className="h-11 w-14 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer"
+                          />
+                          <input
+                            value={form.pdfTemplate.backgroundColor || '#FFFFFF'}
+                            onChange={(e) => updatePdfTemplate({ backgroundColor: e.target.value })}
+                            className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono uppercase"
+                          />
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            { hex: '#FFFFFF', label: 'Putih Bersih' },
+                            { hex: '#F0F9FF', label: 'Ice Blue' },
+                            { hex: '#FFFBEB', label: 'Warm Cream' },
+                            { hex: '#F8FAFC', label: 'Slate Soft' },
+                          ].map((sw) => (
+                            <button
+                              key={sw.hex}
+                              type="button"
+                              onClick={() => updatePdfTemplate({ backgroundColor: sw.hex })}
+                              className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 ${
+                                (form.pdfTemplate.backgroundColor || '#FFFFFF').toUpperCase() === sw.hex
+                                  ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                                  : 'border-slate-200 bg-white text-slate-600'
+                              }`}
+                            >
+                              <span
+                                className="w-3 h-3 rounded-full border border-slate-300"
+                                style={{ backgroundColor: sw.hex }}
+                              />
+                              {sw.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 mt-2">
+                          <p className="text-[11px] font-bold text-[#0A2540]">
+                            Watermark Status Pembayaran Invoice (Otomatis · Setengah Halaman A4)
+                          </p>
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-bold text-center">
+                            <span className="py-1 px-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700">
+                              HIJAU = LUNAS
+                            </span>
+                            <span className="py-1 px-1.5 rounded-lg border border-yellow-400 bg-yellow-50 text-yellow-700">
+                              KUNING = SEBAGIAN
+                            </span>
+                            <span className="py-1 px-1.5 rounded-lg border border-red-300 bg-red-50 text-red-700">
+                              MERAH = BELUM BAYAR
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-[#0A2540]">
+                            Background / Watermark Halaman PDF
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <label className="min-h-[36px] px-3 rounded-xl bg-[#0A2540] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#172B4D]">
+                              {processingPageBg ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              <span>{processingPageBg ? 'Memproses...' : 'Upload Galeri'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={processingPageBg}
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  e.target.value = '';
+                                  void handleUploadPageBg(f);
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                            {form.pdfTemplate.backgroundImage && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updatePdfTemplate({ backgroundImage: '' });
+                                  setPageBgRawSource('');
+                                }}
+                                className="min-h-[36px] px-2 rounded-xl border border-red-200 bg-white text-red-600 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-red-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={pageBgAutoRemove}
+                            onChange={(e) => setPageBgAutoRemove(e.target.checked)}
+                            className="w-4 h-4 accent-[#0284C7]"
+                          />
+                          Auto Remove Background saat Upload Gambar
+                        </label>
+
+                        {form.pdfTemplate.backgroundImage ? (
+                          <div className="space-y-2.5">
+                            <div
+                              className="h-28 rounded-xl border border-slate-300 overflow-hidden flex items-center justify-center relative"
+                              style={CHECKERBOARD_BG_STYLE}
+                            >
+                              <img
+                                src={form.pdfTemplate.backgroundImage}
+                                alt="Preview Background Halaman PDF"
+                                className="max-h-full max-w-full object-contain"
+                              />
+                              <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
+                                Transparan Siap PDF
+                              </span>
+                            </div>
+
+                            <div className="rounded-lg bg-white border border-slate-200 p-2.5 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span className="text-[11px] font-bold text-[#0A2540] flex items-center gap-1">
+                                  <Sparkles className="w-3.5 h-3.5 text-[#0284C7]" />
+                                  Remove Background
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={processingPageBg}
+                                    onClick={() => void handleRemovePageBgNow()}
+                                    className="min-h-[32px] px-2.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0369A1] disabled:opacity-50"
+                                  >
+                                    {processingPageBg ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Sparkles className="w-3 h-3" />
+                                    )}
+                                    Hapus BG
+                                  </button>
+                                  {pageBgRawSource && (
+                                    <button
+                                      type="button"
+                                      disabled={processingPageBg}
+                                      onClick={() => void handleRestorePageBgRaw()}
+                                      className="min-h-[32px] px-2 rounded-lg border border-slate-300 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-slate-50 disabled:opacity-50"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                      Asli
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {[
+                                  { id: 'smart-edge' as const, label: 'Tepi Cerdas (Logo)' },
+                                  { id: 'white-all' as const, label: 'Hapus Putih Global' },
+                                ].map((m) => (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    disabled={processingPageBg}
+                                    onClick={() => {
+                                      setPageBgRemoveMode(m.id);
+                                      void handleRemovePageBgNow(m.id, pageBgTolerance);
+                                    }}
+                                    className={`min-h-[34px] px-2 rounded-lg border text-[10px] font-semibold ${
+                                      pageBgRemoveMode === m.id
+                                        ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                                        : 'border-slate-200 bg-white text-slate-600'
+                                    }`}
+                                  >
+                                    {m.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <div>
+                                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+                                  <span>Sensitivitas Hapus Background</span>
+                                  <span className="font-mono text-[#0284C7]">{pageBgTolerance}</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={15}
+                                  max={80}
+                                  step={2}
+                                  value={pageBgTolerance}
+                                  onChange={(e) => setPageBgTolerance(Number(e.target.value))}
+                                  className="w-full accent-[#0284C7]"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold mb-1.5 text-slate-700">
+                                Mode Gambar Background
+                              </label>
+                              <div className="grid grid-cols-2 gap-2">
+                                {[
+                                  { id: 'cover' as const, label: 'Penuh Halaman' },
+                                  { id: 'watermark' as const, label: 'Watermark Tengah' },
+                                ].map((modeOpt) => {
+                                  const active = (form.pdfTemplate.backgroundFit || 'cover') === modeOpt.id;
+                                  return (
+                                    <button
+                                      key={modeOpt.id}
+                                      type="button"
+                                      onClick={() => updatePdfTemplate({ backgroundFit: modeOpt.id })}
+                                      className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-semibold ${
+                                        active
+                                          ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
+                                          : 'border-slate-200 bg-white text-slate-600'
+                                      }`}
+                                    >
+                                      {modeOpt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                                Transparansi / Opasitas ({Math.round((form.pdfTemplate.backgroundOpacity ?? 0.15) * 100)}%)
+                              </label>
+                              <input
+                                type="range"
+                                min={0.05}
+                                max={1}
+                                step={0.05}
+                                value={form.pdfTemplate.backgroundOpacity ?? 0.15}
+                                onChange={(e) =>
+                                  updatePdfTemplate({ backgroundOpacity: Number(e.target.value) })
+                                }
+                                className="w-full accent-[#0284C7]"
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-slate-500">
+                            Belum ada gambar background halaman. Unggah logo/ornamen dari galeri — latar belakang akan otomatis dihapus jika opsi di atas aktif.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Submenu D: Live Interactive A4 Preview & Sample PDF Download */}
+              {pdfSubTab === 'preview' && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-[#0A2540]">Live Preview Template PDF (A4)</p>
+                      <p className="text-[11px] text-slate-500">
+                        Pratinjau langsung margin, font, warna teks, header, dan background sebelum mencetak.
+                      </p>
+                    </div>
+                    <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDocType('invoice')}
+                        className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                          previewDocType === 'invoice'
+                            ? 'bg-[#0A2540] text-white'
+                            : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        Invoice Sewa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDocType('contract')}
+                        className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                          previewDocType === 'contract'
+                            ? 'bg-[#0A2540] text-white'
+                            : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        Surat Perjanjian
+                      </button>
+                    </div>
+                  </div>
+
+                  {previewDocType === 'invoice' && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2">
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        Uji Watermark Status Bayar (Setengah Halaman):
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            {
+                              id: 'Lunas',
+                              label: 'LUNAS (Hijau)',
+                              activeCls: 'border-emerald-600 bg-emerald-600 text-white',
+                              idleCls: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                            },
+                            {
+                              id: 'Dibayar Sebagian',
+                              label: 'DIBAYAR SEBAGIAN (Kuning)',
+                              activeCls: 'border-yellow-500 bg-yellow-500 text-white',
+                              idleCls: 'border-yellow-300 bg-yellow-50 text-yellow-700',
+                            },
+                            {
+                              id: 'Belum Bayar',
+                              label: 'BELUM BAYAR (Merah)',
+                              activeCls: 'border-red-600 bg-red-600 text-white',
+                              idleCls: 'border-red-200 bg-red-50 text-red-700',
+                            },
+                          ] as const
+                        ).map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => setPreviewPayStatus(st.id)}
+                            className={`min-h-[32px] px-2.5 rounded-lg border text-[10px] font-bold transition-colors ${
+                              previewPayStatus === st.id ? st.activeCls : st.idleCls
+                            }`}
+                          >
+                            {st.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(() => {
+                    const tpl = form.pdfTemplate;
+                    const previewFontClass =
+                      tpl.fontFamily === 'times'
+                        ? 'font-serif'
+                        : tpl.fontFamily === 'courier'
+                          ? 'font-mono'
+                          : 'font-sans';
+                    const padT = Math.max(8, Math.round((tpl.marginTopMm ?? tpl.marginMm ?? 14) * 1.1));
+                    const padB = Math.max(8, Math.round((tpl.marginBottomMm ?? tpl.marginMm ?? 14) * 1.1));
+                    const padL = Math.max(8, Math.round((tpl.marginLeftMm ?? tpl.marginMm ?? 14) * 1.1));
+                    const padR = Math.max(8, Math.round((tpl.marginRightMm ?? tpl.marginMm ?? 14) * 1.1));
+                    const headerBg = tpl.headerBgColor || '#0A2540';
+                    const headerText = tpl.headerTextColor || '#FFFFFF';
+                    const accent = tpl.accentColor || '#0284C7';
+                    const bodyText = tpl.textColor || '#172B4D';
+                    const mutedText = tpl.mutedTextColor || '#64748B';
+                    const fontScale = Math.max(9, Math.min(13, tpl.fontSizePt || 10));
+
+                    const wmStyle =
+                      previewPayStatus === 'Lunas'
+                        ? {
+                            text: 'LUNAS',
+                            border: 'rgba(22, 163, 74, 0.34)',
+                            color: 'rgba(22, 163, 74, 0.28)',
+                            bg: 'rgba(34, 197, 94, 0.06)',
+                          }
+                        : previewPayStatus === 'Dibayar Sebagian'
+                          ? {
+                              text: 'DIBAYAR SEBAGIAN',
+                              border: 'rgba(202, 138, 4, 0.42)',
+                              color: 'rgba(202, 138, 4, 0.36)',
+                              bg: 'rgba(250, 204, 21, 0.11)',
+                            }
+                          : {
+                              text: 'BELUM BAYAR',
+                              border: 'rgba(220, 38, 38, 0.34)',
+                              color: 'rgba(220, 38, 38, 0.28)',
+                              bg: 'rgba(239, 68, 68, 0.06)',
+                            };
+
+                    return (
+                      <div
+                        className={`relative border border-slate-300 rounded-lg shadow-sm overflow-hidden transition-all ${previewFontClass}`}
+                        style={{
+                          paddingTop: `${padT}px`,
+                          paddingBottom: `${padB}px`,
+                          paddingLeft: `${padL}px`,
+                          paddingRight: `${padR}px`,
+                          backgroundColor: tpl.backgroundColor || '#FFFFFF',
+                          color: bodyText,
+                          fontSize: `${fontScale}px`,
+                        }}
+                      >
+                        {tpl.backgroundImage && (
+                          <img
+                            src={tpl.backgroundImage}
+                            alt="Background PDF"
+                            className={`absolute pointer-events-none ${
+                              tpl.backgroundFit === 'watermark'
+                                ? 'inset-0 m-auto w-36 h-36 object-contain'
+                                : 'inset-0 w-full h-full object-cover'
+                            }`}
+                            style={{ opacity: tpl.backgroundOpacity ?? 0.15 }}
+                          />
+                        )}
+
+                        {previewDocType === 'invoice' && (
+                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[5] overflow-hidden">
+                            <div
+                              className="px-6 py-4 rounded-2xl border-4 text-center font-black tracking-widest uppercase select-none"
+                              style={{
+                                transform: 'rotate(-25deg)',
+                                width: '78%',
+                                borderColor: wmStyle.border,
+                                color: wmStyle.color,
+                                backgroundColor: wmStyle.bg,
+                                fontSize: previewPayStatus === 'Dibayar Sebagian' ? '22px' : '30px',
+                                lineHeight: 1.1,
+                              }}
+                            >
+                              {wmStyle.text}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="relative z-10 space-y-3">
+                          {previewDocType === 'invoice' ? (
+                            <>
+                              <div
+                                className="relative rounded overflow-hidden"
+                                style={{ backgroundColor: headerBg, color: headerText }}
+                              >
+                                {tpl.headerBackgroundImage && (
+                                  <img
+                                    src={tpl.headerBackgroundImage}
+                                    alt="Header Background PDF"
+                                    className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                                    style={{ opacity: tpl.headerBackgroundOpacity ?? 0.4 }}
+                                  />
+                                )}
+                                <div className="relative z-10 p-3 flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {tpl.showLogo && form.companyLogo && (
+                                      <img
+                                        src={form.companyLogo}
+                                        alt="Logo"
+                                        className="w-9 h-9 rounded object-cover bg-white shrink-0"
+                                      />
+                                    )}
+                                    <div className="min-w-0 space-y-0.5">
+                                      <p
+                                        className="font-bold truncate"
+                                        style={{ fontSize: `${fontScale + 2.5}px` }}
+                                      >
+                                        {tpl.headerTitle || form.companyName}
+                                      </p>
+                                      <p className="text-[10px] font-bold opacity-95 truncate">
+                                        {form.companyTagline || 'Freezer Rental Management — Solo Raya'}
+                                      </p>
+                                      <p className="text-[10px] font-bold opacity-90 leading-snug">
+                                        {form.companyAddress || '-'}
+                                      </p>
+                                      <p className="text-[10px] font-bold opacity-95">
+                                        Telp/WA: {form.companyPhone || '-'}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <p className="font-bold" style={{ fontSize: `${fontScale + 1.5}px` }}>
+                                      INVOICE SEWA
+                                    </p>
+                                    <p className="text-[10px] font-bold opacity-95">INV/SAF/2026/0001</p>
+                                  </div>
+                                </div>
+                                <div className="relative z-10 h-1 w-full" style={{ backgroundColor: accent }} />
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2 text-[10px]">
+                                <div>
+                                  <p className="font-bold" style={{ color: headerBg }}>Kepada Yth:</p>
+                                  <p>Nama: Budi Santoso</p>
+                                  <p>Lokasi: Jl. Adi Sucipto, Solo</p>
+                                </div>
+                                <div>
+                                  <p className="font-bold" style={{ color: headerBg }}>Detail Transaksi:</p>
+                                  <p>Periode: 30 Hari</p>
+                                  <p>Status Bayar: {previewPayStatus}</p>
+                                </div>
+                              </div>
+
+                              <div className="rounded border overflow-hidden" style={{ borderColor: accent }}>
+                                <div
+                                  className="grid grid-cols-4 px-2 py-1.5 font-bold bg-slate-100/80 text-[10px]"
+                                  style={{ color: headerBg }}
+                                >
+                                  <span className="col-span-2">Unit Freezer</span>
+                                  <span>Durasi</span>
+                                  <span className="text-right">Harga</span>
+                                </div>
+                                <div className="grid grid-cols-4 px-2 py-1.5 border-t border-slate-200 bg-white/60 text-[10px]">
+                                  <span className="col-span-2 truncate">FRZ-CF-001 · Chest Freezer 300L</span>
+                                  <span>30 hr</span>
+                                  <span className="text-right font-semibold">Rp 350.000</span>
+                                </div>
+                              </div>
+
+                              <div className="flex justify-end">
+                                <div className="w-48 space-y-0.5 text-[10px]">
+                                  <div className="flex justify-between">
+                                    <span>Subtotal Sewa</span>
+                                    <span>Rp 350.000</span>
+                                  </div>
+                                  <div
+                                    className="flex justify-between font-bold pt-1 border-t"
+                                    style={{ borderColor: accent, color: accent }}
+                                  >
+                                    <span>TOTAL TAGIHAN</span>
+                                    <span>Rp 475.000</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="relative rounded overflow-hidden text-center space-y-1 p-2">
+                                {tpl.headerBackgroundImage && (
+                                  <img
+                                    src={tpl.headerBackgroundImage}
+                                    alt="Header Background Surat Perjanjian"
+                                    className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                                    style={{ opacity: tpl.headerBackgroundOpacity ?? 0.4 }}
+                                  />
+                                )}
+                                <div className="relative z-10 flex items-center justify-center gap-2">
+                                  {tpl.showLogo && form.companyLogo && (
+                                    <img
+                                      src={form.companyLogo}
+                                      alt="Logo"
+                                      className="w-8 h-8 rounded object-cover border border-slate-200 bg-white"
+                                    />
+                                  )}
+                                  <div className="space-y-0.5">
+                                    <p
+                                      className="font-bold tracking-wide"
+                                      style={{ color: headerBg, fontSize: `${fontScale + 2.5}px` }}
+                                    >
+                                      {tpl.contractTitle || 'SURAT PERJANJIAN SEWA FREEZER'}
+                                    </p>
+                                    <p className="text-[10px] font-bold" style={{ color: mutedText }}>
+                                      {tpl.headerTitle || form.companyName} — No. Ref: INV/SAF/2026/0001
+                                    </p>
+                                    <p className="text-[10px] font-bold" style={{ color: mutedText }}>
+                                      {form.companyAddress || '-'}
+                                    </p>
+                                    <p className="text-[10px] font-bold" style={{ color: mutedText }}>
+                                      Telp/WA: {form.companyPhone || '-'}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="relative z-10 pt-1 space-y-0.5">
+                                  <div className="h-[2px] w-full" style={{ backgroundColor: accent }} />
+                                  <div className="h-[1px] w-full" style={{ backgroundColor: headerBg }} />
+                                </div>
+                              </div>
+
+                              <div className="space-y-2 text-[10px] leading-relaxed">
+                                <p>Pada hari ini, yang bertanda tangan di bawah ini:</p>
+                                <div>
+                                  <p className="font-bold" style={{ color: headerBg }}>
+                                    PIHAK PERTAMA (Pemilik):
+                                  </p>
+                                  <p className="pl-2">
+                                    {form.companyName} ({form.ownerName})
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="font-bold" style={{ color: headerBg }}>
+                                    PIHAK KEDUA (Penyewa):
+                                  </p>
+                                  <p className="pl-2">Budi Santoso · NIK 3372011205880001</p>
+                                </div>
+                                <div>
+                                  <p className="font-bold" style={{ color: headerBg }}>
+                                    PASAL &amp; KETENTUAN PERJANJIAN:
+                                  </p>
+                                  <p className="pl-2 line-clamp-2">
+                                    1.{' '}
+                                    {(form.contractClauses || [])[0] ||
+                                      'Penyewa wajib menjaga kebersihan dan keamanan unit freezer.'}
+                                  </p>
+                                </div>
+                              </div>
+                            </>
+                          )}
+
+                          <div
+                            className="pt-2 border-t border-slate-200 text-center text-[9px]"
+                            style={{ color: mutedText }}
+                          >
+                            {tpl.footerNote || 'SEWAin Aja Freezer SOC — Solo Raya'}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="space-y-1">
+                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                        Margin aktif: Atas {form.pdfTemplate.marginTopMm ?? form.pdfTemplate.marginMm}mm · Bawah{' '}
+                        {form.pdfTemplate.marginBottomMm ?? form.pdfTemplate.marginMm}mm · Kiri{' '}
+                        {form.pdfTemplate.marginLeftMm ?? form.pdfTemplate.marginMm}mm · Kanan{' '}
+                        {form.pdfTemplate.marginRightMm ?? form.pdfTemplate.marginMm}mm
+                      </p>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#172B4D] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={autoOpenPdf}
+                          onChange={(e) => setAutoOpenPdf(e.target.checked)}
+                          className="w-4 h-4 rounded accent-[#0284C7]"
+                        />
+                        Auto-Buka PDF otomatis saat membuat Invoice / Surat Perjanjian (Blob Preview)
+                      </label>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={downloadingSample !== null}
+                        onClick={() => {
+                          const docKind = previewDocType;
+                          const statusSnapshot = previewPayStatus;
+                          const formSnapshot = form;
+                          setPdfPreviewDoc({
+                            title:
+                              docKind === 'invoice'
+                                ? `Pratinjau Contoh PDF Invoice — ${statusSnapshot}`
+                                : 'Pratinjau Contoh Surat Perjanjian (A4)',
+                            fileName:
+                              docKind === 'invoice'
+                                ? `Contoh_Invoice_${statusSnapshot.replace(/\s+/g, '_')}_A4.pdf`
+                                : 'Contoh_Perjanjian_Sewa_A4.pdf',
+                            generate: async () => {
+                              const clean = await prepareTransparentPdfSignatures({ settings: formSnapshot });
+                              return generateSamplePdfPreview(docKind, clean.settings, statusSnapshot);
+                            },
+                          });
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1] disabled:opacity-60"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Pratinjau PDF {previewDocType === 'invoice' ? 'Invoice' : 'Perjanjian'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingSample !== null}
+                        onClick={() => {
+                          const statusSnapshot = previewPayStatus;
+                          setDownloadingSample('invoice');
+                          requestAnimationFrame(() => {
+                            setTimeout(async () => {
+                              try {
+                                const clean = await prepareTransparentPdfSignatures({ settings: form });
+                                generateSamplePdf('invoice', clean.settings, 'download', statusSnapshot);
+                                notify(`Contoh PDF Invoice (${statusSnapshot}) berhasil diunduh.`, 'success');
+                              } catch {
+                                notify('Gagal membuat contoh PDF Invoice.', 'error');
+                              } finally {
+                                setDownloadingSample(null);
+                              }
+                            }, 40);
+                          });
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl border border-[#0284C7] bg-white text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
+                      >
+                        {downloadingSample === 'invoice' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        {downloadingSample === 'invoice' ? 'Membuat Invoice...' : 'Unduh Contoh Invoice'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingSample !== null}
+                        onClick={() => {
+                          setDownloadingSample('contract');
+                          requestAnimationFrame(() => {
+                            setTimeout(async () => {
+                              try {
+                                const clean = await prepareTransparentPdfSignatures({ settings: form });
+                                generateSamplePdf('contract', clean.settings, 'download');
+                                notify('Contoh PDF Surat Perjanjian berhasil diunduh.', 'success');
+                              } catch {
+                                notify('Gagal membuat contoh PDF Surat Perjanjian.', 'error');
+                              } finally {
+                                setDownloadingSample(null);
+                              }
+                            }, 40);
+                          });
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0284C7] disabled:opacity-60"
+                      >
+                        {downloadingSample === 'contract' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        {downloadingSample === 'contract'
+                          ? 'Membuat Perjanjian...'
+                          : 'Unduh Contoh Perjanjian'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 5. METODE PEMBAYARAN */}
+          {activeMenu === 'payment' && (
+            <div className="space-y-5">
+              {/* Submenu Tabs */}
+              <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setPaymentSubTab('bank')}
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                    paymentSubTab === 'bank'
+                      ? 'bg-white text-[#0A2540] shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  Rekening Bank ({(form.paymentMethods.banks || []).length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentSubTab('qris_cash')}
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                    paymentSubTab === 'qris_cash'
+                      ? 'bg-white text-[#0A2540] shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  QRIS &amp; Tunai
+                </button>
+              </div>
+
+              {paymentSubTab === 'bank' ? (
+                <div className="space-y-3">
+                  {(form.paymentMethods.banks || []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 p-4 text-xs text-slate-500">
+                      Belum ada rekening bank terdaftar. Tambahkan rekening bank di bawah agar tampil di Invoice PDF.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {(form.paymentMethods.banks || []).map((b, i) => (
+                        <div
+                          key={i}
+                          className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-[#172B4D]">
+                              {b.bankName} — <span className="font-mono">{b.accountNumber}</span>
+                            </p>
+                            <p className="text-slate-500">a.n {b.accountHolder}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm({
+                                ...form,
+                                paymentMethods: {
+                                  ...form.paymentMethods,
+                                  banks: form.paymentMethods.banks.filter((_, idx) => idx !== i),
+                                },
+                              })
+                            }
+                            className="min-h-[36px] px-2.5 rounded-lg text-red-600 font-semibold hover:bg-red-50"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <input
+                      value={newBank.bankName}
+                      onChange={(e) => setNewBank({ ...newBank, bankName: e.target.value })}
+                      placeholder="Nama Bank (BCA/BRI)"
+                      className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                    />
+                    <input
+                      value={newBank.accountNumber}
+                      onChange={(e) => setNewBank({ ...newBank, accountNumber: e.target.value })}
+                      placeholder="No. Rekening"
+                      className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                    />
+                    <input
+                      value={newBank.accountHolder}
+                      onChange={(e) => setNewBank({ ...newBank, accountHolder: e.target.value })}
+                      placeholder="Atas Nama"
+                      className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newBank.bankName || !newBank.accountNumber) return;
+                        setForm({
+                          ...form,
+                          paymentMethods: {
+                            ...form.paymentMethods,
+                            banks: [...(form.paymentMethods.banks || []), newBank],
+                          },
+                        });
+                        setNewBank({ bankName: '', accountNumber: '', accountHolder: '' });
+                      }}
+                      className="min-h-[44px] px-3 rounded-xl bg-[#0A2540] text-white text-xs font-semibold hover:bg-[#0284C7]"
+                    >
+                      + Tambah Rekening
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-4 text-xs">
+                    <label className="inline-flex items-center gap-2 min-h-[36px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.paymentMethods.cashEnabled}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            paymentMethods: { ...form.paymentMethods, cashEnabled: e.target.checked },
+                          })
+                        }
+                        className="w-4 h-4 accent-[#0284C7]"
+                      />
+                      Aktifkan Pembayaran Tunai
+                    </label>
+                    <label className="inline-flex items-center gap-2 min-h-[36px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.paymentMethods.qrisEnabled}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            paymentMethods: { ...form.paymentMethods, qrisEnabled: e.target.checked },
+                          })
+                        }
+                        className="w-4 h-4 accent-[#0284C7]"
+                      />
+                      Aktifkan QRIS (Tampil di Invoice PDF)
+                    </label>
+                  </div>
+
+                  {form.paymentMethods.qrisEnabled && (
+                    <PhotoUploader
+                      labels={['Gambar QRIS Pembayaran']}
+                      values={[form.paymentMethods.qrisImage]}
+                      onChange={([qr]) =>
+                        setForm({
+                          ...form,
+                          paymentMethods: { ...form.paymentMethods, qrisImage: qr || '' },
+                        })
+                      }
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 6. NOTIFIKASI */}
+          {activeMenu === 'notifications' && (
+            <div className="space-y-4">
+              <label className="flex items-center gap-2.5 text-xs font-semibold text-[#172B4D] min-h-[36px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.notifications.enabled}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      notifications: { ...form.notifications, enabled: e.target.checked },
+                    })
+                  }
+                  className="w-4 h-4 accent-[#0284C7]"
+                />
+                Aktifkan pengingat jatuh tempo browser
+              </label>
+
+              <div className="max-w-xs">
+                <label className="block text-xs font-semibold mb-1">
+                  Ingatkan H-{form.notifications.remindDaysBefore} sebelum jatuh tempo
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={14}
+                  value={form.notifications.remindDaysBefore}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      notifications: {
+                        ...form.notifications,
+                        remindDaysBefore: Number(e.target.value) || 3,
+                      },
+                    })
+                  }
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono tabular-nums"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await sendBrowserNotification(
+                      'Tes Notifikasi SEWAin Aja Freezer SOC',
+                      'Notifikasi pintar aktif untuk jadwal jatuh tempo penyewaan.'
+                    );
+                    notify(
+                      res.ok ? 'Notifikasi tes berhasil dikirim.' : res.reason || 'Ditolak.',
+                      res.ok ? 'success' : 'warning'
+                    );
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold hover:bg-sky-50"
+                >
+                  Tes Izin &amp; Notifikasi Browser
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 7. IMAGE QUALITY */}
+          {activeMenu === 'image_quality' && (
+            <div className="space-y-5">
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <span className="font-semibold text-[#172B4D]">Dimensi Maksimal Foto</span>
+                  <span className="font-mono tabular-nums font-bold text-[#0284C7]">
+                    {form.photoCompression.maxDimensionPx} px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={600}
+                  max={1400}
+                  step={100}
+                  value={form.photoCompression.maxDimensionPx}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      photoCompression: {
+                        ...form.photoCompression,
+                        maxDimensionPx: Number(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full accent-[#0284C7]"
+                />
+                <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                  <span>600 px (Hemat)</span>
+                  <span>1000 px (Standar)</span>
+                  <span>1400 px (Detail)</span>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100">
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <span className="font-semibold text-[#172B4D]">Kualitas Kompresi JPEG</span>
+                  <span className="font-mono tabular-nums font-bold text-[#0284C7]">
+                    {Math.round(form.photoCompression.quality * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={0.9}
+                  step={0.05}
+                  value={form.photoCompression.quality}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      photoCompression: {
+                        ...form.photoCompression,
+                        quality: Number(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full accent-[#0284C7]"
+                />
+                <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                  <span>40% (Ringan)</span>
+                  <span>70% (Seimbang)</span>
+                  <span>90% (Tajam)</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 8. IMPORT EXPORT DATA */}
+          {activeMenu === 'import_export' && (
+            <div className="space-y-5">
+              {/* Submenu Tabs */}
+              <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setImportExportSubTab('export')}
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                    importExportSubTab === 'export'
+                      ? 'bg-white text-[#0A2540] shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  Export Data Excel (XLSX)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportExportSubTab('import')}
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                    importExportSubTab === 'import'
+                      ? 'bg-white text-[#0A2540] shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  Smart Import Excel / CSV
+                </button>
+              </div>
+
+              {importExportSubTab === 'export' ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-slate-600">
+                    Ekspor daftar unit freezer atau data pelanggan ke format Excel (.xlsx) untuk pelaporan dan pengeditan massal.
+                  </p>
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportRowsToSpreadsheet(
+                          data.freezer_units.map((u) => ({
+                            kodeUnit: u.kodeUnit,
+                            namaUnit: u.namaUnit,
+                            jenisUnit: u.jenisUnit,
+                            merek: u.merek,
+                            model: u.model,
+                            kapasitasLiter: u.kapasitasLiter,
+                            owner: u.owner,
+                            hargaPembelian: u.hargaPembelian,
+                            statusUnit: u.statusUnit,
+                            lokasiUnit: u.lokasiUnit,
+                          })),
+                          'Inventaris_Unit_SEWAin',
+                          'xlsx'
+                        )
+                      }
+                      className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-2 hover:bg-slate-50 tabular-nums"
+                    >
+                      <Download className="w-4 h-4 text-[#10B981]" />
+                      Export Unit XLSX ({data.freezer_units.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportRowsToSpreadsheet(
+                          data.customers.map((c) => ({
+                            kodePelanggan: c.kodePelanggan,
+                            nik: c.nik,
+                            nama: c.nama,
+                            noHp: c.noHp,
+                            noWa: c.noWa,
+                            alamatKtp: c.alamatKtp,
+                            lokasiPenggunaanDefault: c.lokasiPenggunaanDefault,
+                          })),
+                          'Pelanggan_SEWAin',
+                          'xlsx'
+                        )
+                      }
+                      className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-2 hover:bg-slate-50 tabular-nums"
+                    >
+                      <Download className="w-4 h-4 text-[#0284C7]" />
+                      Export Pelanggan XLSX ({data.customers.length})
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <p className="text-xs text-slate-600">
+                    Unggah file .xlsx, .xls, atau .csv — sistem otomatis mendeteksi data duplikat berdasarkan Kode Unit atau NIK sebelum menyimpan.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <select
+                      value={importTarget}
+                      onChange={(e) => {
+                        setImportTarget(e.target.value as 'units' | 'customers');
+                        setImportPreview(null);
+                      }}
+                      className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
+                    >
+                      <option value="units">Import Data Unit (Cek duplikat Kode Unit)</option>
+                      <option value="customers">Import Pelanggan (Cek duplikat NIK)</option>
+                    </select>
+                    <label className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0369A1]">
+                      <Upload className="w-4 h-4" />
+                      Pilih File XLSX / CSV
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        className="hidden"
+                        onChange={(e) => handleSmartImportFile(e.target.files?.[0])}
+                      />
+                    </label>
+                  </div>
+
+                  {importPreview && (
+                    <div className="rounded-xl bg-sky-50 border border-sky-200 p-4 text-xs space-y-2.5">
+                      <p className="font-bold text-[#0A2540] tabular-nums">
+                        Hasil Deteksi: {importPreview.newCount} data baru · {importPreview.dupCount} duplikat ditemukan
+                      </p>
+                      {importPreview.dupCount > 0 && (
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={updateDuplicates}
+                            onChange={(e) => setUpdateDuplicates(e.target.checked)}
+                            className="w-4 h-4 accent-[#0284C7]"
+                          />
+                          Timpa / perbarui data duplikat (jika tidak dicentang, duplikat dilewati)
+                        </label>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={handleConfirmImport}
+                          className="min-h-[40px] px-4 rounded-xl bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1]"
+                        >
+                          Jalankan Import
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImportPreview(null)}
+                          className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white font-semibold hover:bg-slate-50"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 9. BACKUP DATA */}
+          {activeMenu === 'backup' && (
+            <div className="space-y-5">
+              {/* Submenu Tabs */}
+              <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setBackupSubTab('archive')}
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                    backupSubTab === 'archive'
+                      ? 'bg-white text-[#0A2540] shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  Backup &amp; Restore JSON/ZIP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBackupSubTab('audit')}
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors tabular-nums ${
+                    backupSubTab === 'audit'
+                      ? 'bg-white text-[#0A2540] shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  Audit Log ({data.backup_audit_logs.length})
+                </button>
+              </div>
+
+              {backupSubTab === 'archive' ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-slate-600">
+                    Buat cadangan penuh seluruh data aplikasi dalam format JSON atau arsip ZIP lengkap dengan verifikasi checksum SHA-256.
+                  </p>
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCreateBackup('json')}
+                      className="min-h-[42px] px-4 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0284C7]"
+                    >
+                      <Download className="w-4 h-4" />
+                      Unduh Backup JSON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCreateBackup('zip')}
+                      className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1]"
+                    >
+                      <Download className="w-4 h-4" />
+                      Unduh Backup ZIP + SHA-256
+                    </button>
+                    <label className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-[#172B4D] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50">
+                      <Upload className="w-4 h-4" />
+                      Restore JSON / ZIP
+                      <input
+                        type="file"
+                        accept=".json,.zip"
+                        className="hidden"
+                        onChange={(e) => handleRestoreFile(e.target.files?.[0])}
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {data.backup_audit_logs.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 p-4 text-xs text-slate-500">
+                      Belum ada riwayat aktivitas backup atau restore.
+                    </div>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 text-xs">
+                      {data.backup_audit_logs
+                        .slice()
+                        .sort((a, b) => (b.clientCreatedAt || '').localeCompare(a.clientCreatedAt || ''))
+                        .slice(0, 15)
+                        .map((log) => (
+                          <div key={log.id} className="p-3 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#172B4D]">
+                                {log.action} · <span className="text-slate-500 font-normal">{log.detail}</span>
+                              </p>
+                              {log.checksum && (
+                                <p className="font-mono text-[10px] text-slate-400 truncate">
+                                  SHA-256: {log.checksum}
+                                </p>
+                              )}
+                            </div>
+                            <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
+                              {formatDateId(log.clientCreatedAt)}
+                            </span>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 10. RESET */}
+          {activeMenu === 'reset' && (
+            <div className="space-y-4">
+              <p className="text-xs text-slate-600">
+                Tindakan ini menghapus data lokal IndexedDB dan Firestore sesuai ruang lingkup yang dipilih. Lakukan backup terlebih dahulu. Untuk semua opsi reset di atas, masukkan angka <span className="font-mono font-bold text-[#EF4444]">12345</span> untuk konfirmasi.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {[
+                  { id: 'settings', label: 'Reset Pengaturan Saja' },
+                  { id: 'customers', label: 'Reset Data Pelanggan' },
+                  { id: 'units', label: 'Reset Data Unit Freezer' },
+                  { id: 'customers_units', label: 'Reset Pelanggan & Unit' },
+                  { id: 'transactions', label: 'Reset Transaksi & Pengembalian' },
+                  { id: 'all', label: 'Hapus Semua Data' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={resetting}
+                    onClick={() => setResetScope(opt.id as FactoryResetScope)}
+                    className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold disabled:opacity-60 transition-colors ${
+                      resetScope === opt.id
+                        ? 'border-[#EF4444] bg-red-50 text-[#EF4444]'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  disabled={resetting}
+                  placeholder={`Ketik angka "${FACTORY_RESET_CONFIRM_CODE}"`}
+                  aria-label="Kode konfirmasi reset"
+                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-red-300 text-xs font-mono tabular-nums disabled:opacity-60"
+                />
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={handleFactoryReset}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#EF4444] text-white text-xs font-semibold hover:bg-red-600 whitespace-nowrap inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  {resetting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {resetting ? 'Mereset Data...' : 'Eksekusi Reset'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Footer Save Bar on Config Sections */}
+          {currentMenuMeta.isConfig && (
+            <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                Perubahan di semua menu pengaturan tersimpan sementara hingga Anda menekan Simpan Pengaturan.
+              </p>
+              <button
+                type="button"
+                onClick={handleSaveAllSettings}
+                className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0369A1] whitespace-nowrap self-end sm:self-auto"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Simpan Pengaturan
+              </button>
+            </div>
+          )}
         </div>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            value={resetConfirmText}
-            onChange={(e) => setResetConfirmText(e.target.value)}
-            placeholder='Ketik "KONFIRMASI RESET"'
-            className="flex-1 min-h-[44px] px-3 rounded-xl border border-red-300 text-xs font-mono"
-          />
-          <button
-            type="button"
-            onClick={handleFactoryReset}
-            className="min-h-[44px] px-4 rounded-xl bg-[#EF4444] text-white text-xs font-semibold hover:bg-red-600 whitespace-nowrap"
-          >
-            Eksekusi Reset
-          </button>
-        </div>
-      </section>
+      </div>
 
       <PdfPreviewModal doc={pdfPreviewDoc} onClose={() => setPdfPreviewDoc(null)} />
     </div>

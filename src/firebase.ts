@@ -47,8 +47,14 @@ export enum OperationType {
 
 export interface FirestoreErrorInfo {
   error: string;
+  errorCode: string;
+  collection: string | null;
   operationType: OperationType;
   path: string | null;
+  projectId: string;
+  databaseId: string;
+  missingKeys?: string[];
+  invalidKeys?: string[];
   authInfo: {
     userId?: string | null;
     email?: string | null;
@@ -62,13 +68,60 @@ export interface FirestoreErrorInfo {
   };
 }
 
+function extractFirebaseErrorCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const rawCode = (error as { code?: unknown }).code;
+    if (typeof rawCode === 'string' && rawCode.trim()) {
+      return rawCode.trim();
+    }
+  }
+  const msg = error instanceof Error ? error.message : String(error || '');
+  const codeMatch = /\[code=([a-z0-9\-_/]+)\]/i.exec(msg) || /\((auth\/[a-z0-9\-]+|firestore\/[a-z0-9\-]+)\)/i.exec(msg);
+  if (codeMatch) return codeMatch[1];
+  if (msg.toLowerCase().includes('missing or insufficient permissions')) {
+    return 'permission-denied';
+  }
+  if (msg.toLowerCase().includes('auth uid mismatch') || msg.toLowerCase().includes('not authenticated')) {
+    return 'unauthenticated';
+  }
+  if (msg.toLowerCase().includes('unavailable') || msg.toLowerCase().includes('offline')) {
+    return 'unavailable';
+  }
+  return 'unknown';
+}
+
+function extractCollectionFromPath(path: string | null): string | null {
+  if (!path) return null;
+  const parts = path.split('/').filter(Boolean);
+  // Pattern: users/{uid}/{collection}/{docId?}
+  if (parts.length >= 3 && parts[0] === 'users') {
+    return parts[2];
+  }
+  return parts[0] || null;
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
-  path: string | null
+  path: string | null,
+  diagnostics?: { missingKeys?: string[]; invalidKeys?: string[] }
 ): never {
+  const errorCode = extractFirebaseErrorCode(error);
+  const collectionName = extractCollectionFromPath(path);
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
+    errorCode,
+    collection: collectionName,
+    operationType,
+    path,
+    projectId: firebaseConfig.projectId,
+    databaseId: firebaseConfig.firestoreDatabaseId,
+    ...(diagnostics?.missingKeys && diagnostics.missingKeys.length > 0
+      ? { missingKeys: diagnostics.missingKeys }
+      : {}),
+    ...(diagnostics?.invalidKeys && diagnostics.invalidKeys.length > 0
+      ? { invalidKeys: diagnostics.invalidKeys }
+      : {}),
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
@@ -81,8 +134,6 @@ export function handleFirestoreError(
           email: provider.email,
         })) || [],
     },
-    operationType,
-    path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));

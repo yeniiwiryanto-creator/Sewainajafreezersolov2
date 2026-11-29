@@ -237,24 +237,32 @@ export async function prepareTransparentPdfSignatures(params: {
 }): Promise<{ signature?: TransactionSignature; settings: CompanySettings }> {
   const { signature, settings } = params;
 
-  const [cleanOwnerSig, cleanCustSig, cleanOffSig, cleanOwnerSnap] = await Promise.all([
-    settings.ownerSignature
-      ? removeSignatureBackgroundFromDataUrl(settings.ownerSignature)
-      : Promise.resolve(settings.ownerSignature),
-    signature?.customerSignature
-      ? removeSignatureBackgroundFromDataUrl(signature.customerSignature)
-      : Promise.resolve(signature?.customerSignature || ''),
-    signature?.officerSignature
-      ? removeSignatureBackgroundFromDataUrl(signature.officerSignature)
-      : Promise.resolve(signature?.officerSignature || ''),
-    signature?.ownerSignatureSnapshot
-      ? removeSignatureBackgroundFromDataUrl(signature.ownerSignatureSnapshot)
-      : Promise.resolve(signature?.ownerSignatureSnapshot || ''),
-  ]);
+  const [cleanOwnerSig, cleanSettingsOffSig, cleanCustSig, cleanOffSig, cleanOwnerSnap] =
+    await Promise.all([
+      settings.ownerSignature
+        ? removeSignatureBackgroundFromDataUrl(settings.ownerSignature)
+        : Promise.resolve(settings.ownerSignature),
+      settings.officerSignature
+        ? removeSignatureBackgroundFromDataUrl(settings.officerSignature)
+        : Promise.resolve(settings.officerSignature),
+      signature?.customerSignature
+        ? removeSignatureBackgroundFromDataUrl(signature.customerSignature)
+        : Promise.resolve(signature?.customerSignature || ''),
+      signature?.officerSignature
+        ? removeSignatureBackgroundFromDataUrl(signature.officerSignature)
+        : Promise.resolve(signature?.officerSignature || ''),
+      signature?.ownerSignatureSnapshot
+        ? removeSignatureBackgroundFromDataUrl(signature.ownerSignatureSnapshot)
+        : Promise.resolve(signature?.ownerSignatureSnapshot || ''),
+    ]);
 
   const nextSettings: CompanySettings =
-    cleanOwnerSig !== settings.ownerSignature
-      ? { ...settings, ownerSignature: cleanOwnerSig }
+    cleanOwnerSig !== settings.ownerSignature || cleanSettingsOffSig !== settings.officerSignature
+      ? {
+          ...settings,
+          ownerSignature: cleanOwnerSig,
+          officerSignature: cleanSettingsOffSig,
+        }
       : settings;
 
   const nextSignature: TransactionSignature | undefined = signature
@@ -270,15 +278,17 @@ export async function prepareTransparentPdfSignatures(params: {
 }
 
 export async function prepareTransparentReturnSignatures(
-  ret: FreezerReturn
+  ret: FreezerReturn,
+  fallbackOfficerSignature?: string
 ): Promise<FreezerReturn> {
+  const effectiveOfficerSig = ret.officerSignature || fallbackOfficerSignature || '';
   const [cleanCust, cleanOff] = await Promise.all([
     ret.customerSignature
       ? removeSignatureBackgroundFromDataUrl(ret.customerSignature)
       : Promise.resolve(ret.customerSignature),
-    ret.officerSignature
-      ? removeSignatureBackgroundFromDataUrl(ret.officerSignature)
-      : Promise.resolve(ret.officerSignature),
+    effectiveOfficerSig
+      ? removeSignatureBackgroundFromDataUrl(effectiveOfficerSig)
+      : Promise.resolve(effectiveOfficerSig),
   ]);
 
   return {

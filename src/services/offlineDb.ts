@@ -43,6 +43,14 @@ export async function loadAllLocalData(userId: string): Promise<AppDataState> {
   return state as unknown as AppDataState;
 }
 
+export async function getLocalRecord<T extends BaseEntity>(
+  collectionName: CollectionName,
+  id: string
+): Promise<T | undefined> {
+  const db = await getOfflineDb();
+  return (await db.get(collectionName, id)) as T | undefined;
+}
+
 export async function putLocalRecord<T extends BaseEntity>(
   collectionName: CollectionName,
   record: T
@@ -109,4 +117,19 @@ export async function getPendingSyncQueue(): Promise<SyncQueueItem[]> {
 export async function removeSyncQueueItem(id: string): Promise<void> {
   const db = await getOfflineDb();
   await db.delete('sync_queue', id);
+}
+
+export async function clearSyncQueueForCollections(
+  collections: CollectionName[]
+): Promise<void> {
+  const targetSet = new Set<CollectionName>(collections);
+  const db = await getOfflineDb();
+  const tx = db.transaction('sync_queue', 'readwrite');
+  const all = (await tx.store.getAll()) as SyncQueueItem[];
+  for (const item of all) {
+    if (targetSet.has(item.collectionName)) {
+      await tx.store.delete(item.id);
+    }
+  }
+  await tx.done;
 }

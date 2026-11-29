@@ -7,17 +7,20 @@ import {
   type BaseEntity,
   type CollectionName,
   type CompanySettings,
+  type FactoryResetScope,
   type MainTab,
   type SyncQueueItem,
 } from '../types';
 import {
   clearLocalCollections,
+  clearSyncQueueForCollections,
+  enqueueSyncItem,
   getPendingSyncQueue,
   loadAllLocalData,
 } from '../services/offlineDb';
 import {
   createDefaultSettings,
-  deleteDocFromCloud,
+  deleteCollectionFromCloud,
   deleteOfflineFirst,
   flushSyncQueue,
   subscribeUserCollections,
@@ -78,7 +81,7 @@ interface AppContextValue {
   saveSettings: (next: Partial<CompanySettings>) => Promise<void>;
   syncNow: () => Promise<void>;
   logAudit: (action: string, detail: string, status: 'SUCCESS' | 'WARNING' | 'FAILED', checksum?: string) => Promise<void>;
-  factoryReset: (scope: 'settings' | 'transactions' | 'all') => Promise<void>;
+  factoryReset: (scope: FactoryResetScope) => Promise<void>;
   restoreFromBackup: (backupData: AppDataState) => Promise<void>;
   toasts: ToastMessage[];
   notify: (text: string, type?: ToastMessage['type']) => void;
@@ -117,22 +120,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let displayText = text;
     if (typeof text === 'string' && text.trim().startsWith('{') && text.includes('"operationType"')) {
       try {
-        const parsed = JSON.parse(text) as { error?: string; operationType?: string };
-        const errMsg = parsed.error || 'Terjadi kesalahan saat menyimpan ke Firestore.';
-        if (errMsg.toLowerCase().includes('permission')) {
-          displayText = `Izin Firestore ditolak (${parsed.operationType || 'write'}). Muat ulang halaman lalu coba kembali.`;
-        } else {
-          displayText = errMsg;
-        }
+        const parsed = JSON.parse(text) as {
+          error?: string;
+          errorCode?: string;
+          collection?: string | null;
+          operationType?: string;
+          path?: string | null;
+          missingKeys?: string[];
+          invalidKeys?: string[];
+        };
+        const code = parsed.errorCode || 'firestore-error';
+        const op = (parsed.operationType || 'write').toUpperCase();
+        const target = parsed.path || parsed.collection || 'firestore';
+        const rawMsg = parsed.error || 'Terjadi kesalahan saat menulis ke Firestore.';
+        const diagParts: string[] = [];
+        if (parsed.missingKeys?.length) diagParts.push(`missing: ${parsed.missingKeys.join(', ')}`);
+        if (parsed.invalidKeys?.length) diagParts.push(`invalid: ${parsed.invalidKeys.join(', ')}`);
+        const diagSuffix = diagParts.length > 0 ? ` (${diagParts.join(' | ')})` : '';
+        displayText = `Firebase [${code}] ${op} ${target}: ${rawMsg}${diagSuffix}`;
       } catch {
         // Keep original message
       }
     }
     const id = generateId('toast');
     setToasts((prev) => [...prev.slice(-3), { id, type, text: displayText }]);
+    const durationMs = type === 'error' ? 9500 : 4500;
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4200);
+    }, durationMs);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -330,29 +345,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async <T extends BaseEntity>(col: CollectionName, record: T): Promise<T> => {
       if (!user) throw new Error('Pengguna belum login.');
       setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-      const saved = await upsertOfflineFirst(user.uid, col, {
-        ...record,
-        userId: user.uid,
-      });
-      setData((prev) => {
-        const list = prev[col] as unknown as BaseEntity[];
-        const idx = list.findIndex((i) => i.id === saved.id);
-        const nextList =
-          idx >= 0 ? [...list.slice(0, idx), saved, ...list.slice(idx + 1)] : [saved, ...list];
-        return { ...prev, [col]: nextList };
-      });
-      const remaining = await refreshQueueCount();
-      if (navigator.onLine) {
-        if (remaining.length === 0) {
+      try {
+        const saved = await upsertOfflineFirst(user.uid, col, {
+          ...record,
+          userId: user.uid,
+        });
+        setData((prev) => {
+          const list = prev[col] as unknown as BaseEntity[];
+          const idx = list.findIndex((i) => i.id === saved.id);
+          const nextList =
+            idx >= 0 ? [...list.slice(0, idx), saved, ...list.slice(idx + 1)] : [saved, ...list];
+          return { ...prev, [col]: nextList };
+        });
+        const remaining = await refreshQueueCount();
+        if (navigator.onLine) {
           setSyncStatus('synced');
-          recordSuccessfulSync(user.uid);
+          if (remaining.length === 0) {
+            recordSuccessfulSync(user.uid);
+          }
         } else {
-          setSyncStatus('synced');
+          setSyncStatus('offline');
         }
-      } else {
-        setSyncStatus('offline');
+        return saved;
+      } catch (err) {
+        setSyncStatus(navigator.onLine ? 'error' : 'offline');
+        await refreshQueueCount();
+        throw err;
       }
-      return saved;
     },
     [user, refreshQueueCount, recordSuccessfulSync]
   );
@@ -453,42 +472,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const factoryReset = useCallback(
-    async (scope: 'settings' | 'transactions' | 'all') => {
-      if (!user) return;
+    async (scope: FactoryResetScope) => {
+      if (!user) throw new Error('Pengguna belum login.');
       const targetCollections: CollectionName[] =
         scope === 'settings'
           ? ['company_settings']
-          : scope === 'transactions'
-            ? [
-                'transactions',
-                'transaction_unit_items',
-                'payment_proofs',
-                'unit_payment_allocations',
-                'transaction_signatures',
-                'freezer_returns',
-              ]
-            : ALL_COLLECTIONS.filter((c) => c !== 'backup_audit_logs');
+          : scope === 'customers'
+            ? ['customers']
+            : scope === 'units'
+              ? ['freezer_units']
+              : scope === 'customers_units'
+                ? ['customers', 'freezer_units']
+                : scope === 'transactions'
+                  ? [
+                      'transactions',
+                      'transaction_unit_items',
+                      'payment_proofs',
+                      'unit_payment_allocations',
+                      'transaction_signatures',
+                      'freezer_returns',
+                    ]
+                  : ALL_COLLECTIONS.filter((c) => c !== 'backup_audit_logs');
 
-      for (const col of targetCollections) {
-        const docs = data[col] as unknown as BaseEntity[];
-        for (const d of docs) {
+      const scopeLabelMap: Record<FactoryResetScope, string> = {
+        settings: 'Pengaturan',
+        customers: 'Data Pelanggan',
+        units: 'Data Unit Freezer',
+        customers_units: 'Data Pelanggan & Unit',
+        transactions: 'Transaksi & Pengembalian',
+        all: 'Semua Data',
+      };
+
+      try {
+        await clearSyncQueueForCollections(targetCollections);
+
+        let totalDeletedCount = 0;
+        for (const col of targetCollections) {
+          const docs = (data[col] as unknown as BaseEntity[]) || [];
+          const knownIds = docs.map((d) => d.id).filter(Boolean);
           if (navigator.onLine) {
-            await deleteDocFromCloud(user.uid, col, d.id).catch(() => {});
+            const deleted = await deleteCollectionFromCloud(user.uid, col, knownIds);
+            totalDeletedCount += deleted;
+          } else {
+            const now = new Date().toISOString();
+            for (const docId of knownIds) {
+              await enqueueSyncItem({
+                id: generateId('sync'),
+                collectionName: col,
+                docId,
+                action: 'delete',
+                createdAt: now,
+              });
+            }
+            totalDeletedCount += knownIds.length;
           }
         }
+
+        await clearLocalCollections(targetCollections, user.uid);
+        setData((prev) => {
+          const next = { ...prev };
+          for (const col of targetCollections) {
+            (next as unknown as Record<string, BaseEntity[]>)[col] = [];
+          }
+          return next;
+        });
+
+        await refreshQueueCount();
+        await logAudit(
+          'FACTORY_RESET',
+          `Reset ${scopeLabelMap[scope]} (${totalDeletedCount} rekaman)`,
+          'WARNING'
+        );
+        notify(
+          `Factory reset (${scopeLabelMap[scope]}) berhasil dilaksanakan.`,
+          'success'
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal menjalankan factory reset.';
+        await logAudit('FACTORY_RESET_FAILED', `${scopeLabelMap[scope]}: ${msg}`, 'FAILED').catch(
+          () => {}
+        );
+        notify(msg, 'error');
+        throw err;
       }
-      await clearLocalCollections(targetCollections, user.uid);
-      setData((prev) => {
-        const next = { ...prev };
-        for (const col of targetCollections) {
-          (next as unknown as Record<string, BaseEntity[]>)[col] = [];
-        }
-        return next;
-      });
-      await logAudit('FACTORY_RESET', `Reset ruang lingkup: ${scope}`, 'WARNING');
-      notify(`Factory reset (${scope}) selesai dilaksanakan.`, 'success');
     },
-    [user, data, logAudit, notify]
+    [user, data, logAudit, notify, refreshQueueCount]
   );
 
   const restoreFromBackup = useCallback(

@@ -682,7 +682,8 @@ function buildInvoicePdfDoc(params: {
 
   const sigTop = y + 3;
   tryAddImage(pdf, signature?.customerSignature, left + (colW - sigW) / 2, sigTop, sigW, 18);
-  tryAddImage(pdf, signature?.officerSignature, left + colW + (colW - sigW) / 2, sigTop, sigW, 18);
+  const officerSigImg = settings.officerSignature || signature?.officerSignature;
+  tryAddImage(pdf, officerSigImg, left + colW + (colW - sigW) / 2, sigTop, sigW, 18);
 
   const ownerSigImg = signature?.ownerSignatureSnapshot || settings.ownerSignature;
   const owW = Math.min(settings.ownerSigWidth || 42, colW - 4);
@@ -694,7 +695,7 @@ function buildInvoicePdfDoc(params: {
   pdf.setFont(style.font, 'normal');
   pdf.setTextColor(...style.textRgb);
   pdf.text(`( ${signature?.customerName || transaction.customerNama || '...................'} )`, left + colW * 0.5, sigTop + 23, { align: 'center' });
-  pdf.text(`( ${signature?.officerName || transaction.namaPetugas || '...................'} )`, left + colW * 1.5, sigTop + 23, { align: 'center' });
+  pdf.text(`( ${settings.officerName?.trim() || signature?.officerName || transaction.namaPetugas || '...................'} )`, left + colW * 1.5, sigTop + 23, { align: 'center' });
   pdf.text(`( ${signature?.ownerName || settings.ownerName || 'Owner'} )`, left + colW * 2.5, sigTop + 23, { align: 'center' });
 
   // Footer note
@@ -934,7 +935,8 @@ function buildContractPdfDoc(params: {
 
   const sigY = y + 3;
   tryAddImage(pdf, signature?.customerSignature, left + (colW - sigW) / 2, sigY, sigW, 18);
-  tryAddImage(pdf, signature?.officerSignature, left + colW + (colW - sigW) / 2, sigY, sigW, 18);
+  const contractOfficerSigImg = settings.officerSignature || signature?.officerSignature;
+  tryAddImage(pdf, contractOfficerSigImg, left + colW + (colW - sigW) / 2, sigY, sigW, 18);
   const ownerSigImg = signature?.ownerSignatureSnapshot || settings.ownerSignature;
   const owW = Math.min(settings.ownerSigWidth || 42, colW - 4);
   const owH = settings.ownerSigHeight || 18;
@@ -950,7 +952,7 @@ function buildContractPdfDoc(params: {
   pdf.setFont(style.font, 'normal');
   pdf.setTextColor(...style.textRgb);
   pdf.text(`( ${signature?.customerName || transaction.customerNama || '...................'} )`, left + colW * 0.5, sigY + 23, { align: 'center' });
-  pdf.text(`( ${signature?.officerName || transaction.namaPetugas || '...................'} )`, left + colW * 1.5, sigY + 23, { align: 'center' });
+  pdf.text(`( ${settings.officerName?.trim() || signature?.officerName || transaction.namaPetugas || '...................'} )`, left + colW * 1.5, sigY + 23, { align: 'center' });
   pdf.text(`( ${signature?.ownerName || settings.ownerName || 'Owner'} )`, left + colW * 2.5, sigY + 23, { align: 'center' });
 
   drawFooter(pdf, style);
@@ -1110,12 +1112,14 @@ function buildReturnPdfDoc(params: {
   pdf.setTextColor(...style.headerBgRgb);
   pdf.text('Pelanggan / Penyerah', left + halfW * 0.5, y, { align: 'center' });
   pdf.text('Petugas Penerima', left + halfW * 1.5, y, { align: 'center' });
+  const returnOfficerName = ret.namaPetugas || settings.officerName?.trim() || '...................';
+  const returnOfficerSig = ret.officerSignature || settings.officerSignature;
   tryAddImage(pdf, ret.customerSignature, left + halfW * 0.5 - 20, y + 3, 40, 18);
-  tryAddImage(pdf, ret.officerSignature, left + halfW * 1.5 - 20, y + 3, 40, 18);
+  tryAddImage(pdf, returnOfficerSig, left + halfW * 1.5 - 20, y + 3, 40, 18);
   pdf.setFont(style.font, 'normal');
   pdf.setTextColor(...style.textRgb);
   pdf.text(`( ${ret.customerNama || '...................'} )`, left + halfW * 0.5, y + 25, { align: 'center' });
-  pdf.text(`( ${ret.namaPetugas || '...................'} )`, left + halfW * 1.5, y + 25, { align: 'center' });
+  pdf.text(`( ${returnOfficerName} )`, left + halfW * 1.5, y + 25, { align: 'center' });
 
   drawFooter(pdf, style);
 

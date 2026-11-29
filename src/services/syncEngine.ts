@@ -1,20 +1,19 @@
 import {
   collection,
   deleteDoc,
-  deleteField,
   doc,
   getDoc,
-  getDocFromServer,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
-  updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   ALL_COLLECTIONS,
   type BaseEntity,
@@ -24,6 +23,7 @@ import {
 import {
   deleteLocalRecord,
   enqueueSyncItem,
+  getLocalRecord,
   getPendingSyncQueue,
   putLocalRecord,
   removeSyncQueueItem,
@@ -53,6 +53,8 @@ export function createDefaultSettings(userId: string): CompanySettings {
     ownerName: 'Owner SEWAin Aja Freezer SOC',
     ownerTitle: 'Pemilik / Pengelola',
     ownerSignature: '',
+    officerName: '',
+    officerSignature: '',
     ownerSigWidth: 42,
     ownerSigHeight: 18,
     ownerSigOffsetX: 0,
@@ -111,43 +113,13 @@ export function createDefaultSettings(userId: string): CompanySettings {
   };
 }
 
-function parseCoordsFromMapsUrl(url: unknown): { lat: number; lng: number } | null {
-  if (typeof url !== 'string' || !url) return null;
-  const osmMatch = /[?&]mlat=(-?\d+(?:\.\d+)?)&mlon=(-?\d+(?:\.\d+)?)/.exec(url);
-  const gmapsMatch = /[?&](?:q|query)=(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/.exec(url);
-  const match = osmMatch || gmapsMatch;
-  if (!match) return null;
-  const lat = Number(match[1]);
-  const lng = Number(match[2]);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-  return { lat, lng };
-}
-
-function normalizeDocFromFirestore<T extends BaseEntity>(
-  raw: Record<string, unknown>,
-  collectionName?: CollectionName
-): T {
+function normalizeDocFromFirestore<T extends BaseEntity>(raw: Record<string, unknown>): T {
   const out: Record<string, unknown> = { ...raw };
   if (out.createdAt instanceof Timestamp) {
     out.createdAt = out.createdAt.toDate().toISOString();
   }
   if (out.updatedAt instanceof Timestamp) {
     out.updatedAt = out.updatedAt.toDate().toISOString();
-  }
-  if (collectionName === 'customers') {
-    const hasUsageLat = typeof out.lokasiPenggunaanLat === 'number' && Number.isFinite(out.lokasiPenggunaanLat);
-    const hasUsageLng = typeof out.lokasiPenggunaanLng === 'number' && Number.isFinite(out.lokasiPenggunaanLng);
-    if (!hasUsageLat || !hasUsageLng) {
-      const parsed = parseCoordsFromMapsUrl(out.lokasiPenggunaanMapsUrl) || parseCoordsFromMapsUrl(out.googleMapsUrl);
-      if (parsed) {
-        out.lokasiPenggunaanLat = parsed.lat;
-        out.lokasiPenggunaanLng = parsed.lng;
-        if (!out.lokasiPenggunaanMapsUrl && typeof out.googleMapsUrl === 'string') {
-          out.lokasiPenggunaanMapsUrl = out.googleMapsUrl;
-        }
-      }
-    }
   }
   return out as T;
 }
@@ -166,7 +138,8 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
   ],
   freezer_units: [
     'id', 'userId', 'kodeUnit', 'namaUnit', 'jenisUnit', 'merek', 'model',
-    'nomorSeri', 'kapasitasLiter', 'owner', 'hargaPembelian', 'cicilanPerBulan',
+    'nomorSeri', 'kapasitasLiter', 'kapasitas', 'kodePelanggan', 'namaPelanggan',
+    'owner', 'hargaPembelian', 'cicilanPerBulan',
     'jumlahCicilanTotal', 'totalPembayaranCicilan', 'statusInvestasi',
     'kategoriSheet', 'statusUnit', 'lokasiUnit', 'kondisiUnit',
     'gpsLat', 'gpsLng', 'gpsAccuracy', 'fotoSlots', 'fotoLokasi',
@@ -219,10 +192,11 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
   company_settings: [
     'id', 'userId', 'companyName', 'companyTagline', 'companyAddress',
     'companyPhone', 'companyEmail', 'companyLogo', 'ownerName', 'ownerTitle',
-    'ownerSignature', 'ownerSigWidth', 'ownerSigHeight', 'ownerSigOffsetX',
-    'ownerSigOffsetY', 'themePreset', 'fontFamily', 'customBgColor',
-    'contractClauses', 'pdfTemplate', 'paymentMethods', 'notifications',
-    'photoCompression', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt',
+    'ownerSignature', 'officerName', 'officerSignature',
+    'ownerSigWidth', 'ownerSigHeight', 'ownerSigOffsetX', 'ownerSigOffsetY',
+    'themePreset', 'fontFamily', 'customBgColor', 'contractClauses', 'pdfTemplate',
+    'paymentMethods', 'notifications', 'photoCompression',
+    'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt',
   ],
   migration_state: [
     'id', 'userId', 'schemaVersion', 'lastMigratedAt', 'status',
@@ -238,7 +212,7 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
   ],
 };
 
-const CUSTOMER_STRING_MAX_LEN: Record<string, number> = {
+const STRING_LIMITS_MAP: Record<string, number> = {
   id: 128,
   userId: 128,
   kodePelanggan: 64,
@@ -263,14 +237,121 @@ const CUSTOMER_STRING_MAX_LEN: Record<string, number> = {
   lokasiPenggunaanMapsUrl: 2000,
   namaUsaha: 200,
   googleMapsUrl: 2000,
-  fotoKtpDepan: 940000,
-  fotoKtpBelakang: 940000,
-  fotoPelanggan: 940000,
-  fotoLokasiFreezer: 940000,
-  fotoLokasiDepan: 940000,
+  fotoKtpDepan: 950000,
+  fotoKtpBelakang: 950000,
+  fotoPelanggan: 950000,
+  fotoLokasiFreezer: 950000,
+  fotoLokasiDepan: 950000,
   catatan: 2000,
   clientCreatedAt: 64,
   clientUpdatedAt: 64,
+  kodeUnit: 64,
+  namaUnit: 200,
+  namaPelanggan: 200,
+  merek: 120,
+  model: 120,
+  nomorSeri: 120,
+  owner: 120,
+  kategoriSheet: 120,
+  lokasiUnit: 500,
+  kondisiUnit: 300,
+  nomorInvoice: 64,
+  customerId: 128,
+  customerNama: 200,
+  customerNik: 64,
+  customerWa: 64,
+  lokasiPenggunaan: 2000,
+  tanggalMulai: 32,
+  tanggalAkhir: 32,
+  tanggalJatuhTempo: 32,
+  namaPetugas: 150,
+  metodePembayaran: 100,
+  parentTransactionId: 128,
+  fotoSerahTerima: 450000,
+  fotoUnitFreezer: 450000,
+  fotoDepanLokasi: 450000,
+  transactionId: 128,
+  unitId: 128,
+  tanggalBayar: 32,
+  metode: 100,
+  buktiFoto: 450000,
+  paymentProofId: 128,
+  transactionUnitItemId: 128,
+  customerSignature: 200000,
+  officerSignature: 200000,
+  ownerSignatureSnapshot: 200000,
+  customerName: 150,
+  officerName: 150,
+  ownerName: 150,
+  signedAt: 64,
+  nomorDokumen: 64,
+  tanggalPengembalian: 32,
+  catatanKondisi: 1000,
+  entityType: 64,
+  entityId: 128,
+  slotName: 100,
+  mimeType: 64,
+  companyName: 200,
+  companyTagline: 200,
+  companyAddress: 500,
+  companyPhone: 64,
+  companyEmail: 150,
+  companyLogo: 450000,
+  ownerTitle: 120,
+  ownerSignature: 200000,
+  themePreset: 64,
+  fontFamily: 64,
+  customBgColor: 32,
+  lastMigratedAt: 64,
+  status: 64,
+  fileName: 200,
+  sha256: 128,
+  action: 100,
+  detail: 1000,
+  checksum: 128,
+};
+
+const ARRAY_LIMITS_MAP: Record<string, number> = {
+  fotoSlots: 4,
+  fotoLokasi: 2,
+  priceList: 30,
+  maintenanceLogs: 100,
+  extensionHistory: 50,
+  officerAuditLogs: 50,
+  contractClauses: 50,
+};
+
+const STRING_ARRAY_KEYS = new Set(['fotoSlots', 'fotoLokasi', 'contractClauses']);
+const MAP_ARRAY_KEYS = new Set(['priceList', 'maintenanceLogs', 'extensionHistory', 'officerAuditLogs']);
+
+const ENUM_VALIDATORS: Record<string, { allowed: Set<string>; fallback: string }> = {
+  jenisKelamin: { allowed: new Set(['Laki-laki', 'Perempuan', '']), fallback: '' },
+  jenisUnit: { allowed: new Set(['Chest Freezer', 'Showcase', 'Freezer ASI', 'Freezer lainnya', '']), fallback: 'Chest Freezer' },
+  statusInvestasi: { allowed: new Set(['LIST', 'DIBAYAR SEBAGIAN', 'DONE', 'LUNAS', 'HILANG', '']), fallback: 'LIST' },
+  statusUnit: {
+    allowed: new Set([
+      'Tersedia', 'Dipesan', 'Dalam pengiriman', 'Sedang disewa', 'Disewa',
+      'Perawatan', 'Rusak', 'Dikembalikan', 'Dalam Perbaikan', 'Maintenance',
+      'Tidak Aktif', 'Hilang',
+    ]),
+    fallback: 'Tersedia',
+  },
+  statusPembayaran: {
+    allowed: new Set(['Belum Bayar', 'DP / Uang Muka', 'Dibayar Sebagian', 'Lunas', 'Jatuh Tempo', 'Terlambat']),
+    fallback: 'Belum Bayar',
+  },
+  statusPenyewaan: {
+    allowed: new Set(['Booking', 'Dalam Penyewaan', 'Selesai', 'Dibatalkan']),
+    fallback: 'Dalam Penyewaan',
+  },
+  programSewa: { allowed: new Set(['Sewa Reguler', 'Sewa Hak Milik']), fallback: 'Sewa Reguler' },
+  statusHakMilik: { allowed: new Set(['Berjalan', 'Lunas / Hak Milik', 'Selesai', '']), fallback: '' },
+  kondisiKembali: {
+    allowed: new Set(['Baik / Normal', 'Baik dengan catatan', 'Rusak ringan', 'Rusak berat', 'Perlu pemeriksaan teknisi']),
+    fallback: 'Baik / Normal',
+  },
+  statusUnitBaru: { allowed: new Set(['Tersedia', 'Dalam Perbaikan']), fallback: 'Tersedia' },
+  format: { allowed: new Set(['json', 'zip']), fallback: 'json' },
 };
 
 const NULLABLE_NUMERIC_KEYS = new Set([
@@ -281,12 +362,103 @@ const NULLABLE_NUMERIC_KEYS = new Set([
   'lokasiPenggunaanLng',
 ]);
 
-function normalizeJenisKelamin(raw: unknown): 'Laki-laki' | 'Perempuan' | '' {
-  const s = String(raw ?? '').trim().toLowerCase();
-  if (!s) return '';
-  if (s.includes('perempuan') || s === 'p' || s === 'wanita') return 'Perempuan';
-  if (s.includes('laki') || s === 'l' || s === 'pria') return 'Laki-laki';
-  return '';
+const BOOLEAN_KEYS = new Set(['isExtension']);
+
+const STRICT_NUMERIC_KEYS = new Set([
+  'kapasitasLiter',
+  'kapasitas',
+  'hargaPembelian',
+  'cicilanPerBulan',
+  'jumlahCicilanTotal',
+  'totalPembayaranCicilan',
+  'durasiHari',
+  'subtotalSewa',
+  'ongkir',
+  'deposit',
+  'diskon',
+  'totalTagihan',
+  'totalDibayar',
+  'sisaTagihan',
+  'periodeHakMilikBulan',
+  'pembayaranKe',
+  'hargaSewa',
+  'dibayarAlokasi',
+  'nominal',
+  'nominalAlokasi',
+  'pembayaranKeSnapshot',
+  'sizeBytes',
+  'width',
+  'height',
+  'ownerSigWidth',
+  'ownerSigHeight',
+  'ownerSigOffsetX',
+  'ownerSigOffsetY',
+  'schemaVersion',
+  'recordCount',
+]);
+
+const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function getUtf8ByteLength(str: string): number {
+  if (!utf8Encoder) return str.length;
+  return utf8Encoder.encode(str).length;
+}
+
+function truncateUtf8(str: string, maxBytes: number): string {
+  if (getUtf8ByteLength(str) <= maxBytes) return str;
+  if (!utf8Encoder) return str.slice(0, maxBytes);
+  let low = 0;
+  let high = str.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (utf8Encoder.encode(str.slice(0, mid)).length <= maxBytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return str.slice(0, low);
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!valuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(objB, k)) return false;
+    if (!valuesEqual(objA[k], objB[k])) return false;
+  }
+  return true;
+}
+
+function sanitizePlainObject(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined) continue;
+    if (typeof v === 'number') {
+      out[k] = Number.isFinite(v) ? v : 0;
+    } else if (Array.isArray(v)) {
+      out[k] = v.filter((item) => item !== undefined);
+    } else if (v !== null && typeof v === 'object') {
+      out[k] = sanitizePlainObject(v as Record<string, unknown>);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 function sanitizeForFirestore(
@@ -297,12 +469,23 @@ function sanitizeForFirestore(
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(record)) {
     if (!allowed.has(k)) continue;
-    // Server timestamps are always assigned explicitly during create/update
-    if (k === 'createdAt' || k === 'updatedAt') continue;
     if (v === undefined) continue;
 
-    if (collectionName === 'customers' && k === 'jenisKelamin') {
-      clean[k] = normalizeJenisKelamin(v);
+    if (k === 'status' && collectionName === 'backup_audit_logs') {
+      const s = typeof v === 'string' ? v : '';
+      clean[k] = ['SUCCESS', 'WARNING', 'FAILED'].includes(s) ? s : 'SUCCESS';
+      continue;
+    }
+
+    if (k in ENUM_VALIDATORS) {
+      const rule = ENUM_VALIDATORS[k];
+      const strVal = typeof v === 'string' ? v : '';
+      clean[k] = rule.allowed.has(strVal) ? strVal : rule.fallback;
+      continue;
+    }
+
+    if (BOOLEAN_KEYS.has(k)) {
+      clean[k] = v === null ? null : Boolean(v);
       continue;
     }
 
@@ -310,63 +493,197 @@ function sanitizeForFirestore(
       if (v === null || v === '') {
         clean[k] = null;
       } else {
-        const num = Number(v);
+        const num = typeof v === 'number' ? v : Number(v);
         clean[k] = Number.isFinite(num) ? num : null;
       }
       continue;
     }
 
-    if (collectionName === 'customers' && k in CUSTOMER_STRING_MAX_LEN) {
-      const maxLen = CUSTOMER_STRING_MAX_LEN[k];
-      if (v === null) {
-        clean[k] = '';
+    if (STRICT_NUMERIC_KEYS.has(k)) {
+      if (v === null && k !== 'nominal' && k !== 'nominalAlokasi' && k !== 'schemaVersion') {
+        clean[k] = null;
       } else {
-        const str = typeof v === 'string' ? v : String(v);
-        clean[k] = str.length > maxLen ? str.slice(0, maxLen) : str;
+        const num = typeof v === 'number' ? v : Number(v);
+        let safeNum = Number.isFinite(num) ? num : 0;
+        if ((k === 'nominal' || k === 'nominalAlokasi') && safeNum < 0) safeNum = 0;
+        if (k === 'schemaVersion' && safeNum < 1) safeNum = 1;
+        clean[k] = safeNum;
       }
       continue;
     }
 
-    if (typeof v === 'number') {
-      clean[k] = Number.isFinite(v) ? v : 0;
+    if (k in STRING_LIMITS_MAP && k !== 'createdAt' && k !== 'updatedAt') {
+      if (v === null) {
+        clean[k] = null;
+      } else {
+        const strVal = typeof v === 'string' ? v : String(v);
+        const maxLen =
+          k === 'catatan' && (collectionName === 'transaction_unit_items' || collectionName === 'payment_proofs')
+            ? 500
+            : k === 'catatan' && collectionName === 'freezer_units'
+              ? 1000
+              : (STRING_LIMITS_MAP[k] ?? 500);
+        clean[k] = truncateUtf8(strVal, maxLen);
+      }
       continue;
     }
 
     if (typeof v === 'string') {
-      const isSignature = k.includes('Signature');
-      const isPhoto =
-        k.includes('foto') ||
-        k.includes('Logo') ||
-        k === 'buktiFoto';
-      const maxLen = isSignature
-        ? 195000
-        : isPhoto
-          ? 445000
-          : k === 'catatan' || k === 'catatanKondisi' || k === 'detail' || k === 'lokasiPenggunaan'
-            ? 2000
-            : k === 'googleMapsUrl' || k === 'lokasiPenggunaanMapsUrl'
-              ? 2000
-              : 500;
-      clean[k] = v.length > maxLen ? v.slice(0, maxLen) : v;
+      const maxLen =
+        k === 'catatan' && (collectionName === 'transaction_unit_items' || collectionName === 'payment_proofs')
+          ? 500
+          : k === 'catatan' && collectionName === 'freezer_units'
+            ? 1000
+            : (STRING_LIMITS_MAP[k] ?? 500);
+      clean[k] = truncateUtf8(v, maxLen);
+    } else if (typeof v === 'number') {
+      clean[k] = Number.isFinite(v) ? v : 0;
     } else if (Array.isArray(v)) {
-      if (k === 'fotoSlots') clean[k] = v.slice(0, 4);
-      else if (k === 'fotoLokasi') clean[k] = v.slice(0, 2);
-      else clean[k] = v.slice(0, 100);
-    } else if (v === null) {
-      // Avoid writing null to string/object fields that expect strings or maps
-      continue;
+      const maxItems = ARRAY_LIMITS_MAP[k] ?? 100;
+      if (STRING_ARRAY_KEYS.has(k)) {
+        clean[k] = v
+          .filter((item): item is string => typeof item === 'string')
+          .slice(0, maxItems);
+      } else if (MAP_ARRAY_KEYS.has(k)) {
+        clean[k] = v
+          .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null && !Array.isArray(item))
+          .slice(0, maxItems)
+          .map((item) => sanitizePlainObject(item));
+      } else {
+        clean[k] = v.slice(0, maxItems);
+      }
+    } else if (v !== null && typeof v === 'object' && k !== 'createdAt' && k !== 'updatedAt') {
+      clean[k] = sanitizePlainObject(v as Record<string, unknown>);
     } else {
       clean[k] = v;
     }
   }
 
+  // Ensure non-empty required strings across collections
+  const safeId = String(clean.id || 'doc').replace(/[^a-zA-Z0-9_-]/g, '') || 'doc';
+  clean.id = safeId.slice(0, 128);
+
   if (collectionName === 'customers') {
-    const rawCode = typeof clean.kodePelanggan === 'string' ? clean.kodePelanggan.trim() : '';
-    clean.kodePelanggan = rawCode
-      ? rawCode.slice(0, 64)
-      : `CUST/SAF/${String(clean.id || '0001').slice(-6).toUpperCase()}`;
-    const rawName = typeof clean.nama === 'string' ? clean.nama.trim() : '';
-    clean.nama = rawName ? rawName.slice(0, 200) : 'PELANGGAN';
+    if (!clean.kodePelanggan || typeof clean.kodePelanggan !== 'string' || !clean.kodePelanggan.trim()) {
+      clean.kodePelanggan = `CUST-${safeId.slice(0, 20)}`.slice(0, 64);
+    }
+    if (!clean.nama || typeof clean.nama !== 'string' || !clean.nama.trim()) {
+      clean.nama = String(clean.kodePelanggan).slice(0, 200);
+    }
+  } else if (collectionName === 'freezer_units') {
+    if (!clean.kodeUnit || typeof clean.kodeUnit !== 'string' || !clean.kodeUnit.trim()) {
+      clean.kodeUnit = safeId.slice(0, 64);
+    }
+    if (!clean.namaUnit || typeof clean.namaUnit !== 'string' || !clean.namaUnit.trim()) {
+      clean.namaUnit = String(clean.kodeUnit).slice(0, 200);
+    }
+    if (!clean.statusUnit || typeof clean.statusUnit !== 'string' || !ENUM_VALIDATORS.statusUnit.allowed.has(clean.statusUnit)) {
+      clean.statusUnit = ENUM_VALIDATORS.statusUnit.fallback;
+    }
+    const capLit = Number(clean.kapasitasLiter ?? clean.kapasitas);
+    const capAlias = Number(clean.kapasitas ?? clean.kapasitasLiter);
+    clean.kapasitasLiter = Number.isFinite(capLit) ? capLit : 0;
+    clean.kapasitas = Number.isFinite(capAlias) ? capAlias : clean.kapasitasLiter;
+    clean.kodePelanggan = typeof clean.kodePelanggan === 'string' ? clean.kodePelanggan.slice(0, 64) : '';
+    clean.namaPelanggan = typeof clean.namaPelanggan === 'string' ? clean.namaPelanggan.slice(0, 200) : '';
+  } else if (collectionName === 'transactions') {
+    if (!clean.nomorInvoice || typeof clean.nomorInvoice !== 'string' || !clean.nomorInvoice.trim()) {
+      clean.nomorInvoice = `INV-${safeId.slice(0, 24)}`.slice(0, 64);
+    }
+    if (!clean.customerId || typeof clean.customerId !== 'string' || !clean.customerId.trim()) {
+      clean.customerId = `cust_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (!clean.statusPembayaran || typeof clean.statusPembayaran !== 'string' || !ENUM_VALIDATORS.statusPembayaran.allowed.has(clean.statusPembayaran)) {
+      clean.statusPembayaran = ENUM_VALIDATORS.statusPembayaran.fallback;
+    }
+    if (!clean.statusPenyewaan || typeof clean.statusPenyewaan !== 'string' || !ENUM_VALIDATORS.statusPenyewaan.allowed.has(clean.statusPenyewaan)) {
+      clean.statusPenyewaan = ENUM_VALIDATORS.statusPenyewaan.fallback;
+    }
+  } else if (collectionName === 'transaction_unit_items') {
+    if (!clean.transactionId || typeof clean.transactionId !== 'string' || !clean.transactionId.trim()) {
+      clean.transactionId = `tx_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (!clean.unitId || typeof clean.unitId !== 'string' || !clean.unitId.trim()) {
+      clean.unitId = `unit_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (!clean.programSewa || typeof clean.programSewa !== 'string' || !ENUM_VALIDATORS.programSewa.allowed.has(clean.programSewa)) {
+      clean.programSewa = ENUM_VALIDATORS.programSewa.fallback;
+    }
+  } else if (collectionName === 'payment_proofs') {
+    if (!clean.transactionId || typeof clean.transactionId !== 'string' || !clean.transactionId.trim()) {
+      clean.transactionId = `tx_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (typeof clean.nominal !== 'number' || !Number.isFinite(clean.nominal) || clean.nominal < 0) {
+      clean.nominal = 0;
+    }
+  } else if (collectionName === 'unit_payment_allocations') {
+    if (!clean.paymentProofId || typeof clean.paymentProofId !== 'string' || !clean.paymentProofId.trim()) {
+      clean.paymentProofId = `pay_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (!clean.transactionId || typeof clean.transactionId !== 'string' || !clean.transactionId.trim()) {
+      clean.transactionId = `tx_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (!clean.unitId || typeof clean.unitId !== 'string' || !clean.unitId.trim()) {
+      clean.unitId = `unit_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (typeof clean.nominalAlokasi !== 'number' || !Number.isFinite(clean.nominalAlokasi) || clean.nominalAlokasi < 0) {
+      clean.nominalAlokasi = 0;
+    }
+  } else if (collectionName === 'transaction_signatures') {
+    if (!clean.transactionId || typeof clean.transactionId !== 'string' || !clean.transactionId.trim()) {
+      clean.transactionId = `tx_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+  } else if (collectionName === 'freezer_returns') {
+    if (!clean.nomorDokumen || typeof clean.nomorDokumen !== 'string' || !clean.nomorDokumen.trim()) {
+      clean.nomorDokumen = `RET-${safeId.slice(0, 24)}`.slice(0, 64);
+    }
+    if (!clean.transactionId || typeof clean.transactionId !== 'string' || !clean.transactionId.trim()) {
+      clean.transactionId = `tx_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (!clean.unitId || typeof clean.unitId !== 'string' || !clean.unitId.trim()) {
+      clean.unitId = `unit_${safeId.slice(0, 24)}`.slice(0, 128);
+    }
+    if (!clean.kondisiKembali || typeof clean.kondisiKembali !== 'string' || !ENUM_VALIDATORS.kondisiKembali.allowed.has(clean.kondisiKembali)) {
+      clean.kondisiKembali = ENUM_VALIDATORS.kondisiKembali.fallback;
+    }
+  } else if (collectionName === 'photo_metadata') {
+    if (!clean.entityType || typeof clean.entityType !== 'string' || !clean.entityType.trim()) {
+      clean.entityType = 'other';
+    }
+    if (!clean.entityId || typeof clean.entityId !== 'string' || !clean.entityId.trim()) {
+      clean.entityId = safeId.slice(0, 128);
+    }
+    if (!clean.slotName || typeof clean.slotName !== 'string' || !clean.slotName.trim()) {
+      clean.slotName = 'photo';
+    }
+  } else if (collectionName === 'company_settings') {
+    if (!clean.companyName || typeof clean.companyName !== 'string' || !clean.companyName.trim()) {
+      clean.companyName = 'SEWAin Aja Freezer SOC';
+    }
+  } else if (collectionName === 'migration_state') {
+    if (typeof clean.schemaVersion !== 'number' || !Number.isFinite(clean.schemaVersion) || clean.schemaVersion < 1) {
+      clean.schemaVersion = 1;
+    }
+    if (!clean.status || typeof clean.status !== 'string' || !clean.status.trim()) {
+      clean.status = 'completed';
+    }
+  } else if (collectionName === 'backup_metadata') {
+    if (!clean.fileName || typeof clean.fileName !== 'string' || !clean.fileName.trim()) {
+      clean.fileName = `backup_${safeId}.json`.slice(0, 200);
+    }
+    if (!clean.format || typeof clean.format !== 'string' || !ENUM_VALIDATORS.format.allowed.has(clean.format)) {
+      clean.format = ENUM_VALIDATORS.format.fallback;
+    }
+    if (!clean.sha256 || typeof clean.sha256 !== 'string' || clean.sha256.trim().length < 16) {
+      clean.sha256 = '0000000000000000';
+    }
+  } else if (collectionName === 'backup_audit_logs') {
+    if (!clean.action || typeof clean.action !== 'string' || !clean.action.trim()) {
+      clean.action = 'AUDIT';
+    }
+    if (!clean.status || typeof clean.status !== 'string' || !['SUCCESS', 'WARNING', 'FAILED'].includes(clean.status)) {
+      clean.status = 'SUCCESS';
+    }
   }
 
   return clean;
@@ -375,7 +692,7 @@ function sanitizeForFirestore(
 const IMMUTABLE_ON_UPDATE: Record<CollectionName, Set<string>> = {
   customers: new Set(['id', 'userId', 'createdAt', 'clientCreatedAt']),
   freezer_units: new Set(['id', 'userId', 'createdAt', 'clientCreatedAt']),
-  transactions: new Set(['id', 'userId', 'nomorInvoice', 'customerId', 'parentTransactionId', 'isExtension', 'createdAt', 'clientCreatedAt']),
+  transactions: new Set(['id', 'userId', 'nomorInvoice', 'parentTransactionId', 'isExtension', 'createdAt', 'clientCreatedAt']),
   transaction_unit_items: new Set(['id', 'userId', 'transactionId', 'unitId', 'createdAt', 'clientCreatedAt']),
   payment_proofs: new Set(['id', 'userId', 'transactionId', 'customerId', 'createdAt', 'clientCreatedAt']),
   unit_payment_allocations: new Set(['id', 'userId', 'paymentProofId', 'transactionId', 'transactionUnitItemId', 'unitId', 'kodeUnit', 'createdAt', 'clientCreatedAt']),
@@ -388,245 +705,49 @@ const IMMUTABLE_ON_UPDATE: Record<CollectionName, Set<string>> = {
   backup_audit_logs: new Set(['id', 'userId', 'createdAt', 'clientCreatedAt']),
 };
 
-function summarizePayloadShape(payload: Record<string, unknown>): Record<string, string> {
-  const summary: Record<string, string> = {};
-  for (const [k, v] of Object.entries(payload)) {
-    if (v === null) summary[k] = 'null';
-    else if (typeof v === 'string') summary[k] = `string(${v.length})`;
-    else if (Array.isArray(v)) summary[k] = `array(${v.length})`;
-    else summary[k] = typeof v;
-  }
-  return summary;
-}
-
-function buildSafeDiagnosticSuffix(
-  existingData: Record<string, unknown>,
-  attemptedPayload: Record<string, unknown>,
-  allowedSet: Set<string>
-): string {
-  const missingBase = ['id', 'userId', 'kodePelanggan', 'nama', 'createdAt', 'updatedAt'].filter(
-    (k) => !(k in existingData)
-  );
-  const extraExisting = Object.keys(existingData).filter((k) => !allowedSet.has(k));
-  const largeFields = Object.entries(existingData)
-    .filter(([, v]) => typeof v === 'string' && v.length > 100000)
-    .map(([k, v]) => `${k}:${(v as string).length}`);
-  const clientCreatedType =
-    'clientCreatedAt' in existingData
-      ? typeof existingData.clientCreatedAt === 'string'
-        ? `str(${existingData.clientCreatedAt.length})`
-        : existingData.clientCreatedAt instanceof Timestamp
-          ? 'Timestamp'
-          : typeof existingData.clientCreatedAt
-      : 'absent';
-  const createdAtType =
-    'createdAt' in existingData
-      ? existingData.createdAt instanceof Timestamp
-        ? 'Timestamp'
-        : typeof existingData.createdAt
-      : 'absent';
-  const attemptKeys = Object.keys(attemptedPayload);
-  return ` [diag missing=${missingBase.join(',') || 'none'} createdAt=${createdAtType} clientCreatedAt=${clientCreatedType} extra=${extraExisting.join(',') || 'none'} large=${largeFields.join(',') || 'none'} attemptKeys=${attemptKeys.join(',')}]`;
-}
-
-function isTransientNetworkError(error: unknown): boolean {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code || '').toLowerCase()
-      : '';
-  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
-  if (
-    code === 'unavailable' ||
-    code === 'deadline-exceeded' ||
-    code === 'aborted' ||
-    code === 'resource-exhausted'
-  ) {
-    return true;
-  }
-  return (
-    msg.includes('offline') ||
-    msg.includes('unavailable') ||
-    msg.includes('network') ||
-    msg.includes('could not reach') ||
-    msg.includes('operation could not be completed') ||
-    msg.includes('failed to fetch')
-  );
-}
-
-function isPermissionDeniedError(error: unknown): boolean {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code || '').toLowerCase()
-      : '';
-  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
-  return code === 'permission-denied' || msg.includes('missing or insufficient permissions');
-}
-
-const LEGACY_CUSTOMER_STRING_MAX_LEN: Record<string, number> = {
-  id: 128,
-  userId: 128,
-  kodePelanggan: 64,
-  nik: 32,
-  nama: 200,
-  noHp: 32,
-  noWa: 32,
-  tempatLahir: 120,
-  tanggalLahir: 32,
-  alamatKtp: 500,
-  rtRw: 32,
-  kelurahanDesa: 120,
-  kecamatan: 120,
-  kabupatenKota: 120,
-  provinsi: 120,
-  agama: 64,
-  statusPerkawinan: 64,
-  pekerjaan: 120,
-  kewarganegaraan: 64,
-  berlakuHingga: 64,
-  lokasiPenggunaanDefault: 500,
-  namaUsaha: 200,
-  googleMapsUrl: 500,
-  fotoKtpDepan: 249000,
-  fotoKtpBelakang: 249000,
-  fotoPelanggan: 249000,
-  fotoLokasiFreezer: 249000,
-  fotoLokasiDepan: 249000,
-  catatan: 1000,
-  clientCreatedAt: 64,
-  clientUpdatedAt: 64,
+const REQUIRED_KEYS_MAP: Record<CollectionName, string[]> = {
+  customers: ['id', 'userId', 'kodePelanggan', 'nama'],
+  freezer_units: ['id', 'userId', 'kodeUnit', 'namaUnit', 'statusUnit'],
+  transactions: ['id', 'userId', 'nomorInvoice', 'customerId', 'statusPembayaran', 'statusPenyewaan'],
+  transaction_unit_items: ['id', 'userId', 'transactionId', 'unitId', 'programSewa'],
+  payment_proofs: ['id', 'userId', 'transactionId', 'nominal'],
+  unit_payment_allocations: ['id', 'userId', 'paymentProofId', 'transactionId', 'unitId', 'nominalAlokasi'],
+  transaction_signatures: ['id', 'userId', 'transactionId'],
+  freezer_returns: ['id', 'userId', 'nomorDokumen', 'transactionId', 'unitId', 'kondisiKembali'],
+  photo_metadata: ['id', 'userId', 'entityType', 'entityId', 'slotName'],
+  company_settings: ['id', 'userId', 'companyName'],
+  migration_state: ['id', 'userId', 'schemaVersion', 'status'],
+  backup_metadata: ['id', 'userId', 'fileName', 'format', 'sha256'],
+  backup_audit_logs: ['id', 'userId', 'action', 'status'],
 };
 
-const LEGACY_CUSTOMER_NUMERIC_KEYS = new Set(['gpsLat', 'gpsLng', 'gpsAccuracy']);
+function getPayloadDiagnostics(
+  collectionName: CollectionName,
+  payload: Record<string, unknown>,
+  requireAll = true
+): { missingKeys: string[]; invalidKeys: string[] } {
+  const allowed = new Set(ALLOWED_KEYS_MAP[collectionName]);
+  const missingKeys: string[] = [];
+  const invalidKeys: string[] = [];
 
-const LEGACY_CUSTOMER_ALLOWED_KEYS = new Set([
-  ...Object.keys(LEGACY_CUSTOMER_STRING_MAX_LEN),
-  'jenisKelamin',
-  ...LEGACY_CUSTOMER_NUMERIC_KEYS,
-  'createdAt',
-  'updatedAt',
-]);
-
-function buildLegacyCustomerPayload(
-  source: Record<string, unknown>,
-  userId: string,
-  docId: string,
-  isUpdate: boolean,
-  existingData?: Record<string, unknown>
-): Record<string, unknown> {
-  const usageLat =
-    typeof source.lokasiPenggunaanLat === 'number' && Number.isFinite(source.lokasiPenggunaanLat)
-      ? source.lokasiPenggunaanLat
-      : null;
-  const usageLng =
-    typeof source.lokasiPenggunaanLng === 'number' && Number.isFinite(source.lokasiPenggunaanLng)
-      ? source.lokasiPenggunaanLng
-      : null;
-  const usageMapsUrl =
-    typeof source.lokasiPenggunaanMapsUrl === 'string' && source.lokasiPenggunaanMapsUrl.trim()
-      ? source.lokasiPenggunaanMapsUrl.trim()
-      : usageLat !== null && usageLng !== null
-        ? `https://www.openstreetmap.org/?mlat=${usageLat.toFixed(6)}&mlon=${usageLng.toFixed(6)}#map=17/${usageLat.toFixed(6)}/${usageLng.toFixed(6)}`
-        : '';
-
-  const merged: Record<string, unknown> = {
-    ...source,
-    id: docId,
-    userId,
-    // Persist usage-location coordinates inside legacy googleMapsUrl (and gpsLat/gpsLng fallback)
-    googleMapsUrl:
-      usageMapsUrl ||
-      (typeof source.googleMapsUrl === 'string' ? source.googleMapsUrl : ''),
-    gpsLat:
-      typeof source.gpsLat === 'number' && Number.isFinite(source.gpsLat)
-        ? source.gpsLat
-        : usageLat,
-    gpsLng:
-      typeof source.gpsLng === 'number' && Number.isFinite(source.gpsLng)
-        ? source.gpsLng
-        : usageLng,
-  };
-
-  const out: Record<string, unknown> = {};
-  const immutable = IMMUTABLE_ON_UPDATE.customers;
-
-  for (const [k, maxLen] of Object.entries(LEGACY_CUSTOMER_STRING_MAX_LEN)) {
-    if (isUpdate && immutable.has(k)) continue;
-    const raw = merged[k];
-    if (raw === undefined || raw === null) {
-      if (!isUpdate) out[k] = '';
-      continue;
-    }
-    const str = typeof raw === 'string' ? raw : String(raw);
-    const isPhotoField = k.startsWith('foto');
-    let safeVal = str;
-    if (str.length > maxLen) {
-      if (isPhotoField) {
-        // Avoid corrupting base64 JPEG by slicing; keep existing valid photo if present
-        const existingPhoto = existingData?.[k];
-        if (isUpdate && typeof existingPhoto === 'string' && existingPhoto.length <= maxLen) {
-          continue;
-        }
-        safeVal = '';
-      } else {
-        safeVal = str.slice(0, maxLen);
-      }
-    }
-    if (isUpdate && existingData && existingData[k] === safeVal) continue;
-    out[k] = safeVal;
-  }
-
-  // Strictly normalize jenisKelamin to original allowed enum ['Laki-laki', 'Perempuan', '']
-  const normGender = normalizeJenisKelamin(merged.jenisKelamin);
-  if (!isUpdate || !existingData || existingData.jenisKelamin !== normGender) {
-    out.jenisKelamin = normGender;
-  }
-
-  // Omit/delete null numeric fields so even non-null-tolerant optNum rules pass
-  for (const k of LEGACY_CUSTOMER_NUMERIC_KEYS) {
-    const raw = merged[k];
-    const hasFinite =
-      raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw));
-    if (!hasFinite) {
-      if (isUpdate && existingData && k in existingData) {
-        out[k] = deleteField();
-      }
-      continue;
-    }
-    const numVal = Number(raw);
-    if (isUpdate && existingData && existingData[k] === numVal) continue;
-    out[k] = numVal;
-  }
-
-  // On update, delete any keys on existingData outside the strict 37-key legacy allowlist
-  if (isUpdate && existingData) {
-    for (const existingKey of Object.keys(existingData)) {
-      if (!LEGACY_CUSTOMER_ALLOWED_KEYS.has(existingKey)) {
-        out[existingKey] = deleteField();
+  if (requireAll) {
+    for (const reqKey of REQUIRED_KEYS_MAP[collectionName]) {
+      const val = payload[reqKey];
+      if (val === undefined || val === null || (typeof val === 'string' && !val.trim())) {
+        missingKeys.push(reqKey);
       }
     }
   }
 
-  if (!isUpdate) {
-    out.id = docId;
-    out.userId = userId;
-    const code = typeof out.kodePelanggan === 'string' ? out.kodePelanggan.trim() : '';
-    out.kodePelanggan = code ? code.slice(0, 64) : `CUST/SAF/${docId.slice(-6).toUpperCase()}`;
-    const name = typeof out.nama === 'string' ? out.nama.trim() : '';
-    out.nama = name ? name.slice(0, 200) : 'PELANGGAN';
-    out.createdAt = serverTimestamp();
-  } else {
-    if (existingData && !('id' in existingData)) out.id = docId;
-    if (existingData && !('userId' in existingData)) out.userId = userId;
-    if (existingData && !('createdAt' in existingData)) out.createdAt = serverTimestamp();
-    if (typeof out.kodePelanggan === 'string' && !out.kodePelanggan.trim()) {
-      delete out.kodePelanggan;
-    }
-    if (typeof out.nama === 'string' && !out.nama.trim()) {
-      delete out.nama;
+  for (const [k, v] of Object.entries(payload)) {
+    if (!allowed.has(k)) {
+      invalidKeys.push(k);
+    } else if (v === undefined || (typeof v === 'number' && !Number.isFinite(v))) {
+      invalidKeys.push(k);
     }
   }
-  out.updatedAt = serverTimestamp();
-  return out;
+
+  return { missingKeys, invalidKeys };
 }
 
 export async function pushDocToCloud(
@@ -635,6 +756,17 @@ export async function pushDocToCloud(
   record: BaseEntity
 ): Promise<void> {
   const path = `users/${userId}/${collectionName}/${record.id}`;
+  const currentUid = auth.currentUser?.uid;
+  if (!currentUid || currentUid !== userId) {
+    handleFirestoreError(
+      new Error(
+        `Auth UID mismatch before cloud write: signed-in uid="${currentUid ?? 'null'}" does not match target path "${path}".`
+      ),
+      OperationType.WRITE,
+      path
+    );
+  }
+
   const docRef = doc(db, 'users', userId, collectionName, record.id);
   const sanitized = sanitizeForFirestore(collectionName, {
     ...record,
@@ -642,147 +774,230 @@ export async function pushDocToCloud(
     id: record.id,
   });
 
-  let snap;
-  try {
-    try {
-      snap = await getDocFromServer(docRef);
-    } catch (serverReadErr) {
-      if (isTransientNetworkError(serverReadErr)) {
-        snap = await getDoc(docRef);
-      } else {
-        throw serverReadErr;
-      }
-    }
-  } catch (error) {
-    if (isTransientNetworkError(error)) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.GET, path);
-  }
+  let activeOperation = OperationType.WRITE;
+  let diagnostics: { missingKeys: string[]; invalidKeys: string[] } = getPayloadDiagnostics(
+    collectionName,
+    sanitized,
+    true
+  );
 
-  if (!snap.exists()) {
-    try {
-      await setDoc(docRef, {
+  try {
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) {
+      activeOperation = OperationType.CREATE;
+      const createPayload: Record<string, unknown> = {
         ...sanitized,
+        clientCreatedAt:
+          typeof sanitized.clientCreatedAt === 'string' && sanitized.clientCreatedAt.trim()
+            ? sanitized.clientCreatedAt
+            : new Date().toISOString(),
+        clientUpdatedAt: new Date().toISOString(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
-      return;
-    } catch (error) {
-      if (isTransientNetworkError(error)) {
-        throw error;
+      };
+      diagnostics = getPayloadDiagnostics(collectionName, createPayload, true);
+      await setDoc(docRef, createPayload, { merge: true });
+    } else {
+      activeOperation = OperationType.UPDATE;
+      if (collectionName === 'backup_audit_logs') {
+        // Audit logs are append-only in rules
+        return;
       }
-      if (collectionName === 'customers' && isPermissionDeniedError(error)) {
-        try {
-          const legacyCreate = buildLegacyCustomerPayload(
-            record as unknown as Record<string, unknown>,
-            userId,
-            record.id,
-            false
-          );
-          await setDoc(docRef, legacyCreate);
-          return;
-        } catch (retryErr) {
-          console.warn('Firestore CREATE legacy fallback failed:', path, summarizePayloadShape(sanitized));
-          handleFirestoreError(retryErr, OperationType.CREATE, path);
+      const existingData = (snap.data() || {}) as Record<string, unknown>;
+      const allowedKeys = new Set(ALLOWED_KEYS_MAP[collectionName]);
+      const hasLegacyExtraKeys = Object.keys(existingData).some((k) => !allowedKeys.has(k));
+      const immutable = IMMUTABLE_ON_UPDATE[collectionName];
+
+      const requiredKeys = new Set(REQUIRED_KEYS_MAP[collectionName]);
+      const preservedImmutableOverrides: Record<string, unknown> = {};
+      for (const immKey of immutable) {
+        if (
+          immKey !== 'createdAt' &&
+          immKey !== 'clientCreatedAt' &&
+          immKey in existingData &&
+          existingData[immKey] !== undefined
+        ) {
+          const existingVal = existingData[immKey];
+          const isRequiredEmpty =
+            requiredKeys.has(immKey) &&
+            (existingVal === null || (typeof existingVal === 'string' && !existingVal.trim()));
+          const isInvalidBool = immKey === 'isExtension' && existingVal !== null && typeof existingVal !== 'boolean';
+          const maxImmLen = STRING_LIMITS_MAP[immKey];
+          const isInvalidStr =
+            immKey !== 'isExtension' &&
+            existingVal !== null &&
+            (typeof existingVal !== 'string' || (maxImmLen ? existingVal.length > maxImmLen : false));
+          if (!isRequiredEmpty && !isInvalidBool && !isInvalidStr) {
+            preservedImmutableOverrides[immKey] = existingVal;
+          }
         }
       }
-      console.warn('Firestore CREATE shape diagnostic:', path, summarizePayloadShape(sanitized));
-      handleFirestoreError(error, OperationType.CREATE, path);
-    }
-  }
 
-  if (collectionName === 'backup_audit_logs') {
-    // Audit logs are append-only in rules
-    return;
-  }
+      // Preserve existing fields & original clientCreatedAt; only update mutable/missing fields
+      const definedRecordFields = Object.fromEntries(
+        Object.entries(record).filter(([, v]) => v !== undefined)
+      );
+      const mergedClean = sanitizeForFirestore(collectionName, {
+        ...existingData,
+        ...definedRecordFields,
+        ...preservedImmutableOverrides,
+        userId,
+        id: record.id,
+      });
 
-  const existingData = (snap.data() || {}) as Record<string, unknown>;
-  const allowedSet = new Set(ALLOWED_KEYS_MAP[collectionName]);
-  const immutable = IMMUTABLE_ON_UPDATE[collectionName];
+      const hasValidExistingClientCreatedAt =
+        typeof existingData.clientCreatedAt === 'string' && existingData.clientCreatedAt.length <= 64;
+      const shouldFixInvalidClientCreatedAt =
+        'clientCreatedAt' in existingData && !hasValidExistingClientCreatedAt;
+      const preservedClientCreatedAt = hasValidExistingClientCreatedAt
+        ? (existingData.clientCreatedAt as string)
+        : typeof sanitized.clientCreatedAt === 'string' && sanitized.clientCreatedAt.length <= 64
+          ? sanitized.clientCreatedAt
+          : new Date().toISOString();
 
-  // Merge any existing mutable fields missing from record through the sanitizer
-  // so legacy malformed values on existing docs get healed automatically.
-  const definedRecordEntries: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(record as unknown as Record<string, unknown>)) {
-    if (v !== undefined) definedRecordEntries[k] = v;
-  }
-  const mergedForSanitize: Record<string, unknown> = {
-    ...existingData,
-    ...definedRecordEntries,
-    userId,
-    id: record.id,
-  };
-  const healedSanitized = sanitizeForFirestore(collectionName, mergedForSanitize);
+      const existingFieldNeedsRepair = (k: string): boolean => {
+        if (!(k in existingData) || existingData[k] === undefined) return true;
+        const val = existingData[k];
+        if (
+          requiredKeys.has(k) &&
+          (val === null || (typeof val === 'string' && !val.trim()))
+        ) {
+          return true;
+        }
+        if (k === 'id' && val !== record.id) return true;
+        if (k === 'isExtension' && val !== null && typeof val !== 'boolean') return true;
+        if (k in ENUM_VALIDATORS) {
+          if (typeof val !== 'string' || !ENUM_VALIDATORS[k].allowed.has(val)) return true;
+        }
+        if (NULLABLE_NUMERIC_KEYS.has(k) || STRICT_NUMERIC_KEYS.has(k)) {
+          if (val !== null && (typeof val !== 'number' || !Number.isFinite(val))) return true;
+          if ((k === 'nominal' || k === 'nominalAlokasi') && (typeof val !== 'number' || val < 0)) return true;
+        }
+        if (k in STRING_LIMITS_MAP && k !== 'createdAt' && k !== 'updatedAt') {
+          if (val !== null) {
+            if (typeof val !== 'string') return true;
+            const maxLen =
+              k === 'catatan' && (collectionName === 'transaction_unit_items' || collectionName === 'payment_proofs')
+                ? 500
+                : k === 'catatan' && collectionName === 'freezer_units'
+                  ? 1000
+                  : (STRING_LIMITS_MAP[k] ?? 500);
+            if (getUtf8ByteLength(val) > maxLen) return true;
+          }
+        }
+        if (STRING_ARRAY_KEYS.has(k) && val !== null) {
+          if (!Array.isArray(val) || val.length > (ARRAY_LIMITS_MAP[k] ?? 100)) return true;
+          if (val.length > 0 && typeof val[0] !== 'string') return true;
+        }
+        if (MAP_ARRAY_KEYS.has(k) && val !== null) {
+          if (!Array.isArray(val) || val.length > (ARRAY_LIMITS_MAP[k] ?? 100)) return true;
+          if (val.length > 0 && (typeof val[0] !== 'object' || val[0] === null || Array.isArray(val[0]))) {
+            return true;
+          }
+        }
+        return false;
+      };
 
-  const updatePayload: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(healedSanitized)) {
-    if (!immutable.has(k) && k !== 'updatedAt') {
-      // Only transmit fields whose value actually differs from existingData
-      if (!(k in existingData) || existingData[k] !== v) {
-        updatePayload[k] = v;
+      const updatePayload: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(mergedClean)) {
+        const needsRepair = existingFieldNeedsRepair(k);
+        if (k === 'id' || k === 'userId') {
+          if (needsRepair) {
+            updatePayload[k] = v;
+          }
+          continue;
+        }
+        if (k === 'clientCreatedAt') {
+          if (shouldFixInvalidClientCreatedAt) {
+            updatePayload.clientCreatedAt = preservedClientCreatedAt;
+          }
+          continue;
+        }
+        if (k === 'createdAt' || k === 'updatedAt') continue;
+        if (!immutable.has(k) || needsRepair) {
+          if (needsRepair || !valuesEqual(existingData[k], v)) {
+            updatePayload[k] = v;
+          }
+        }
+      }
+      updatePayload.clientUpdatedAt = new Date().toISOString();
+      updatePayload.updatedAt = serverTimestamp();
+
+      try {
+        if (hasLegacyExtraKeys) {
+          const preservedCreatedAt =
+            'createdAt' in existingData ? existingData.createdAt : serverTimestamp();
+          const fullReplacement: Record<string, unknown> = {
+            ...mergedClean,
+            ...preservedImmutableOverrides,
+            ...('clientCreatedAt' in existingData || hasValidExistingClientCreatedAt
+              ? { clientCreatedAt: preservedClientCreatedAt }
+              : {}),
+            clientUpdatedAt: updatePayload.clientUpdatedAt,
+            createdAt: preservedCreatedAt,
+            updatedAt: serverTimestamp(),
+          };
+          diagnostics = getPayloadDiagnostics(collectionName, fullReplacement, true);
+          await setDoc(docRef, fullReplacement);
+        } else {
+          diagnostics = getPayloadDiagnostics(collectionName, mergedClean, true);
+          await setDoc(docRef, updatePayload, { merge: true });
+        }
+      } catch (updateErr) {
+        const postMerge: Record<string, unknown> = {
+          ...existingData,
+          ...updatePayload,
+        };
+        const ruleFails: string[] = [];
+        if (!auth.currentUser?.emailVerified) ruleFails.push('emailVerified=false');
+        if (postMerge.id !== record.id) ruleFails.push(`idMismatch(${String(postMerge.id)}!=${record.id})`);
+        if (postMerge.userId !== userId) ruleFails.push(`uidMismatch(${String(postMerge.userId)}!=${userId})`);
+        if ('userId' in existingData && postMerge.userId !== existingData.userId) ruleFails.push('extUidDiff');
+        if ('id' in existingData && existingData.id !== record.id && postMerge.id !== existingData.id) {
+          ruleFails.push('extIdDiff');
+        }
+        if (!('createdAt' in existingData)) ruleFails.push('noCreatedAt');
+        const allowedSet = new Set(ALLOWED_KEYS_MAP[collectionName]);
+        const extraPostKeys = Object.keys(postMerge).filter((k) => !allowedSet.has(k));
+        if (extraPostKeys.length) ruleFails.push(`extra:${extraPostKeys.join(',')}`);
+        const missingReq = REQUIRED_KEYS_MAP[collectionName].filter((rk) => {
+          const val = postMerge[rk];
+          return val === undefined || val === null || (typeof val === 'string' && getUtf8ByteLength(val) < 1);
+        });
+        if (missingReq.length) ruleFails.push(`req:${missingReq.join(',')}`);
+        for (const [k, val] of Object.entries(postMerge)) {
+          if (k === 'createdAt' || k === 'updatedAt' || val === null || val === undefined) continue;
+          if (k in ENUM_VALIDATORS && (typeof val !== 'string' || !ENUM_VALIDATORS[k].allowed.has(val))) {
+            ruleFails.push(`enum:${k}=${String(val)}`);
+          } else if (
+            k in STRING_LIMITS_MAP &&
+            (typeof val !== 'string' ||
+              getUtf8ByteLength(val) >
+                (k === 'catatan' && (collectionName === 'transaction_unit_items' || collectionName === 'payment_proofs')
+                  ? 500
+                  : k === 'catatan' && collectionName === 'freezer_units'
+                    ? 1000
+                    : STRING_LIMITS_MAP[k]))
+          ) {
+            ruleFails.push(`str:${k}(${typeof val})`);
+          } else if ((STRICT_NUMERIC_KEYS.has(k) || NULLABLE_NUMERIC_KEYS.has(k)) && typeof val !== 'number') {
+            ruleFails.push(`num:${k}(${typeof val})`);
+          } else if (BOOLEAN_KEYS.has(k) && typeof val !== 'boolean') {
+            ruleFails.push(`bool:${k}(${typeof val})`);
+          }
+        }
+        const updateMsg = updateErr instanceof Error ? updateErr.message : String(updateErr);
+        const enrichedErr = new Error(
+          `ruleFails=[${ruleFails.join(';')}] updKeys=[${Object.keys(updatePayload).join(',')}] legacyExtra=${hasLegacyExtraKeys} | ${updateMsg}`
+        );
+        handleFirestoreError(enrichedErr, activeOperation, path, diagnostics);
       }
     }
-  }
-
-  // Self-heal missing required base fields or malformed clientCreatedAt on legacy documents
-  if (!('id' in existingData)) {
-    updatePayload.id = record.id;
-  }
-  if (!('userId' in existingData)) {
-    updatePayload.userId = userId;
-  }
-  if (!('createdAt' in existingData)) {
-    updatePayload.createdAt = serverTimestamp();
-  }
-  if (
-    'clientCreatedAt' in existingData &&
-    (typeof existingData.clientCreatedAt !== 'string' || existingData.clientCreatedAt.length > 64)
-  ) {
-    updatePayload.clientCreatedAt = String(record.clientCreatedAt || new Date().toISOString()).slice(0, 64);
-  }
-
-  // Remove any legacy/unknown keys left on existing doc so strict hasOnly rules pass
-  for (const existingKey of Object.keys(existingData)) {
-    if (!allowedSet.has(existingKey)) {
-      updatePayload[existingKey] = deleteField();
-    }
-  }
-
-  updatePayload.updatedAt = serverTimestamp();
-
-  try {
-    await updateDoc(docRef, updatePayload);
   } catch (error) {
-    if (isTransientNetworkError(error)) {
+    if (error instanceof Error && error.message.startsWith('{') && error.message.includes('"operationType"')) {
       throw error;
     }
-    if (collectionName === 'customers' && isPermissionDeniedError(error)) {
-      try {
-        const legacyUpdate = buildLegacyCustomerPayload(
-          mergedForSanitize,
-          userId,
-          record.id,
-          true,
-          existingData
-        );
-        await updateDoc(docRef, legacyUpdate);
-        return;
-      } catch (retryErr) {
-        const diag = buildSafeDiagnosticSuffix(existingData, updatePayload, allowedSet);
-        console.warn('Firestore UPDATE legacy fallback failed:', path, diag);
-        const enrichedErr = new Error(
-          `${retryErr instanceof Error ? retryErr.message : String(retryErr)}${diag}`
-        );
-        handleFirestoreError(enrichedErr, OperationType.UPDATE, path);
-      }
-    }
-    const diag = buildSafeDiagnosticSuffix(existingData, updatePayload, allowedSet);
-    console.warn('Firestore UPDATE shape diagnostic:', path, diag);
-    const enrichedErr = new Error(
-      `${error instanceof Error ? error.message : String(error)}${diag}`
-    );
-    handleFirestoreError(enrichedErr, OperationType.UPDATE, path);
+    handleFirestoreError(error, activeOperation, path, diagnostics);
   }
 }
 
@@ -792,12 +1007,62 @@ export async function deleteDocFromCloud(
   docId: string
 ): Promise<void> {
   const path = `users/${userId}/${collectionName}/${docId}`;
+  const currentUid = auth.currentUser?.uid;
+  if (!currentUid || currentUid !== userId) {
+    handleFirestoreError(
+      new Error(
+        `Auth UID mismatch before cloud delete: signed-in uid="${currentUid ?? 'null'}" does not match target path "${path}".`
+      ),
+      OperationType.DELETE,
+      path
+    );
+  }
   try {
     await deleteDoc(doc(db, 'users', userId, collectionName, docId));
   } catch (error) {
-    if (isTransientNetworkError(error)) {
-      throw error;
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteCollectionFromCloud(
+  userId: string,
+  collectionName: CollectionName,
+  knownDocIds: string[] = []
+): Promise<number> {
+  const path = `users/${userId}/${collectionName}`;
+  const currentUid = auth.currentUser?.uid;
+  if (!currentUid || currentUid !== userId) {
+    handleFirestoreError(
+      new Error(
+        `Auth UID mismatch before cloud collection delete: signed-in uid="${currentUid ?? 'null'}" does not match target path "${path}".`
+      ),
+      OperationType.DELETE,
+      path
+    );
+  }
+
+  try {
+    const colRef = collection(db, 'users', userId, collectionName);
+    const snap = await getDocs(colRef);
+    const idSet = new Set<string>(knownDocIds.filter(Boolean));
+    for (const d of snap.docs) {
+      idSet.add(d.id);
     }
+
+    const allIds = Array.from(idSet);
+    if (allIds.length === 0) return 0;
+
+    const BATCH_LIMIT = 400;
+    for (let i = 0; i < allIds.length; i += BATCH_LIMIT) {
+      const chunk = allIds.slice(i, i + BATCH_LIMIT);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, 'users', userId, collectionName, id));
+      }
+      await batch.commit();
+    }
+    return allIds.length;
+  } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -808,10 +1073,21 @@ export async function upsertOfflineFirst<T extends BaseEntity>(
   record: T
 ): Promise<T> {
   const now = new Date().toISOString();
+  const existingLocal = await getLocalRecord<T>(collectionName, record.id).catch(() => undefined);
+  const preservedClientCreatedAt =
+    (typeof existingLocal?.clientCreatedAt === 'string' && existingLocal.clientCreatedAt.trim()
+      ? existingLocal.clientCreatedAt
+      : undefined) ||
+    (typeof record.clientCreatedAt === 'string' && record.clientCreatedAt.trim()
+      ? record.clientCreatedAt
+      : undefined) ||
+    now;
+
   const fullRecord: T = {
+    ...(existingLocal || {}),
     ...record,
     userId,
-    clientCreatedAt: record.clientCreatedAt || now,
+    clientCreatedAt: preservedClientCreatedAt,
     clientUpdatedAt: now,
   };
 
@@ -834,8 +1110,9 @@ export async function upsertOfflineFirst<T extends BaseEntity>(
   try {
     await pushDocToCloud(userId, collectionName, fullRecord);
   } catch (error) {
-    // Queue for retry if transient network/unavailable issue, rethrow permission errors
-    if (isTransientNetworkError(error)) {
+    // Queue for retry if transient network issue, rethrow permission errors
+    const msg = error instanceof Error ? error.message : '';
+    if (msg.toLowerCase().includes('offline') || msg.toLowerCase().includes('unavailable')) {
       await enqueueSyncItem({
         id: generateId('sync'),
         collectionName,
@@ -873,7 +1150,8 @@ export async function deleteOfflineFirst(
   try {
     await deleteDocFromCloud(userId, collectionName, docId);
   } catch (error) {
-    if (isTransientNetworkError(error)) {
+    const msg = error instanceof Error ? error.message : '';
+    if (msg.toLowerCase().includes('offline') || msg.toLowerCase().includes('unavailable')) {
       await enqueueSyncItem({
         id: generateId('sync'),
         collectionName,
@@ -901,12 +1179,12 @@ export async function flushSyncQueue(userId: string): Promise<number> {
       await removeSyncQueueItem(item.id);
       flushed += 1;
     } catch (err) {
-      if (!isTransientNetworkError(err)) {
-        console.warn('Dropping permanently rejected sync queue item:', item.id, item.collectionName, item.docId);
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('permission-denied') || msg.toLowerCase().includes('missing or insufficient permissions')) {
+        // Remove permanently rejected queue item to avoid endless retry errors on boot
         await removeSyncQueueItem(item.id);
-      } else {
-        console.warn('Deferred queued sync item due to transient network error:', item.id);
       }
+      console.error('Failed to flush queued sync item:', item.id, err);
     }
   }
   return flushed;
@@ -926,7 +1204,7 @@ export function subscribeUserCollections(
       q,
       (snapshot) => {
         const docs = snapshot.docs.map((d) =>
-          normalizeDocFromFirestore({ id: d.id, ...d.data() }, colName)
+          normalizeDocFromFirestore({ id: d.id, ...d.data() })
         );
         replaceLocalCollection(colName, userId, docs).catch((e) =>
           console.warn('IndexedDB mirror update failed:', e)
@@ -934,10 +1212,6 @@ export function subscribeUserCollections(
         onCollectionUpdate(colName, docs);
       },
       (error) => {
-        if (isTransientNetworkError(error)) {
-          console.warn('Transient Firestore listener interruption (auto-reconnecting):', path);
-          return;
-        }
         try {
           handleFirestoreError(error, OperationType.LIST, path);
         } catch (wrapped) {

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Award, CalendarClock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatDateId, formatRupiah } from '../utils/format';
+import { getCappedPaymentHistory } from '../utils/financials';
 import { exportRowsToSpreadsheet } from '../utils/excelBackup';
 
 type ReportSubTab = 'revenue' | 'extensions' | 'hakmilik';
@@ -12,15 +13,21 @@ export const ReportsView: React.FC = () => {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
+  // Recorded payments strictly up to Lunas per invoice
+  const cappedPayments = useMemo(
+    () => getCappedPaymentHistory(data.transactions, data.payment_proofs),
+    [data.transactions, data.payment_proofs]
+  );
+
   // Filtered revenue payments
   const filteredPayments = useMemo(() => {
-    return data.payment_proofs.filter((p) => {
+    return cappedPayments.filter((p) => {
       const d = (p.tanggalBayar || '').slice(0, 10);
       if (dateFrom && d < dateFrom) return false;
       if (dateTo && d > dateTo) return false;
       return true;
     });
-  }, [data.payment_proofs, dateFrom, dateTo]);
+  }, [cappedPayments, dateFrom, dateTo]);
 
   const totalFilteredRevenue = useMemo(
     () => filteredPayments.reduce((s, p) => s + Number(p.nominal || 0), 0),

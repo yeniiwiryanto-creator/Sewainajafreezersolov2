@@ -176,6 +176,9 @@ export interface FreezerUnit extends BaseEntity {
   model: string;
   nomorSeri: string;
   kapasitasLiter: number;
+  kapasitas?: number;
+  kodePelanggan?: string;
+  namaPelanggan?: string;
   owner: string;
   hargaPembelian: number;
   cicilanPerBulan: number;
@@ -369,6 +372,14 @@ export interface BankAccountInfo {
   accountHolder: string;
 }
 
+export type FactoryResetScope =
+  | 'settings'
+  | 'transactions'
+  | 'customers'
+  | 'units'
+  | 'customers_units'
+  | 'all';
+
 export interface CompanySettings extends BaseEntity {
   companyName: string;
   companyTagline: string;
@@ -379,6 +390,8 @@ export interface CompanySettings extends BaseEntity {
   ownerName: string;
   ownerTitle: string;
   ownerSignature: string;
+  officerName: string;
+  officerSignature: string;
   ownerSigWidth: number;
   ownerSigHeight: number;
   ownerSigOffsetX: number;

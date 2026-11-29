@@ -34,6 +34,9 @@ const EMPTY_UNIT = (userId: string, existingCodes: string[]): FreezerUnit => ({
   model: '',
   nomorSeri: '',
   kapasitasLiter: 200,
+  kapasitas: 200,
+  kodePelanggan: '',
+  namaPelanggan: '',
   owner: 'Internal',
   hargaPembelian: 0,
   cicilanPerBulan: 0,
@@ -153,8 +156,13 @@ export const UnitsView: React.FC = () => {
   };
 
   const openEdit = (u: FreezerUnit) => {
+    const safeCapacity = Number(u.kapasitasLiter ?? u.kapasitas) || 0;
     setEditingUnit({
       ...u,
+      kapasitasLiter: safeCapacity,
+      kapasitas: Number(u.kapasitas ?? safeCapacity) || 0,
+      kodePelanggan: u.kodePelanggan ?? '',
+      namaPelanggan: u.namaPelanggan ?? '',
       fotoSlots: [u.fotoSlots?.[0] || '', u.fotoSlots?.[1] || '', u.fotoSlots?.[2] || '', u.fotoSlots?.[3] || ''],
       priceList: u.priceList || [],
       maintenanceLogs: u.maintenanceLogs || [],
@@ -208,12 +216,27 @@ export const UnitsView: React.FC = () => {
 
     setSaving(true);
     try {
-      await upsertRecord('freezer_units', {
+      const existingUnit = !isNew
+        ? data.freezer_units.find((u) => u.id === editingUnit.id)
+        : undefined;
+      const numericKapasitas = Number(editingUnit.kapasitasLiter ?? editingUnit.kapasitas) || 0;
+      const payload: FreezerUnit = {
+        ...(existingUnit || {}),
         ...editingUnit,
         kodeUnit: kodeClean,
         namaUnit: namaClean,
+        kapasitasLiter: numericKapasitas,
+        kapasitas: Number(editingUnit.kapasitas ?? numericKapasitas) || 0,
+        kodePelanggan: editingUnit.kodePelanggan ?? existingUnit?.kodePelanggan ?? '',
+        namaPelanggan: editingUnit.namaPelanggan ?? existingUnit?.namaPelanggan ?? '',
         fotoSlots: (editingUnit.fotoSlots || []).filter(Boolean).slice(0, 4),
-      });
+        ...(existingUnit?.clientCreatedAt
+          ? { clientCreatedAt: existingUnit.clientCreatedAt }
+          : editingUnit.clientCreatedAt
+            ? { clientCreatedAt: editingUnit.clientCreatedAt }
+            : {}),
+      };
+      await upsertRecord('freezer_units', payload);
       setEditingUnit(null);
       notify(isNew ? 'Unit freezer berhasil ditambahkan.' : 'Data unit freezer diperbarui.', 'success');
     } catch (err) {
@@ -382,7 +405,7 @@ export const UnitsView: React.FC = () => {
                         target="_blank"
                         rel="noopener noreferrer"
                         className="min-h-[40px] min-w-[40px] rounded-lg border border-slate-200 text-[#0284C7] hover:bg-sky-50 flex items-center justify-center"
-                        aria-label="Buka OpenStreetMap"
+                        aria-label="Buka Google Maps"
                       >
                         <ExternalLink className="w-4 h-4" />
                       </a>
@@ -453,6 +476,7 @@ export const UnitsView: React.FC = () => {
                   <input
                     required
                     readOnly={isNew}
+                    maxLength={64}
                     value={editingUnit.kodeUnit}
                     onChange={(e) => setEditingUnit({ ...editingUnit, kodeUnit: e.target.value })}
                     placeholder="FRZ-SOC-0001"
@@ -467,6 +491,7 @@ export const UnitsView: React.FC = () => {
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nama Unit *</label>
                   <input
                     required
+                    maxLength={200}
                     value={editingUnit.namaUnit}
                     onChange={(e) => setEditingUnit({ ...editingUnit, namaUnit: e.target.value })}
                     placeholder="Contoh: Gea AB-318R 300L"
@@ -532,6 +557,7 @@ export const UnitsView: React.FC = () => {
                   </select>
                   {brandMode === '__custom__' && (
                     <input
+                      maxLength={120}
                       value={editingUnit.merek}
                       onChange={(e) => setEditingUnit({ ...editingUnit, merek: e.target.value })}
                       placeholder="Ketik nama merek unit..."
@@ -542,6 +568,7 @@ export const UnitsView: React.FC = () => {
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Model</label>
                   <input
+                    maxLength={120}
                     value={editingUnit.model}
                     onChange={(e) => setEditingUnit({ ...editingUnit, model: e.target.value })}
                     placeholder="AB-318-R"
@@ -551,6 +578,7 @@ export const UnitsView: React.FC = () => {
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nomor Seri</label>
                   <input
+                    maxLength={120}
                     value={editingUnit.nomorSeri}
                     onChange={(e) => setEditingUnit({ ...editingUnit, nomorSeri: e.target.value })}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
@@ -571,6 +599,7 @@ export const UnitsView: React.FC = () => {
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Owner / Investor</label>
                   <input
+                    maxLength={120}
                     value={editingUnit.owner}
                     onChange={(e) => setEditingUnit({ ...editingUnit, owner: e.target.value })}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
@@ -579,6 +608,7 @@ export const UnitsView: React.FC = () => {
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kategori Sheet</label>
                   <input
+                    maxLength={120}
                     value={editingUnit.kategoriSheet}
                     onChange={(e) => setEditingUnit({ ...editingUnit, kategoriSheet: e.target.value })}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
@@ -605,6 +635,7 @@ export const UnitsView: React.FC = () => {
                       <div>
                         <label className="block text-xs font-semibold text-[#172B4D] mb-1">Lokasi Unit</label>
                         <input
+                          maxLength={500}
                           value={editingUnit.lokasiUnit}
                           onChange={(e) => setEditingUnit({ ...editingUnit, lokasiUnit: e.target.value })}
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
@@ -613,6 +644,7 @@ export const UnitsView: React.FC = () => {
                       <div>
                         <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kondisi Unit</label>
                         <input
+                          maxLength={300}
                           value={editingUnit.kondisiUnit}
                           onChange={(e) => setEditingUnit({ ...editingUnit, kondisiUnit: e.target.value })}
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
@@ -624,12 +656,14 @@ export const UnitsView: React.FC = () => {
                           type="number"
                           step="any"
                           value={editingUnit.gpsLat ?? ''}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const num = Number(raw);
                             setEditingUnit({
                               ...editingUnit,
-                              gpsLat: e.target.value === '' ? null : Number(e.target.value),
-                            })
-                          }
+                              gpsLat: raw === '' || !Number.isFinite(num) ? null : num,
+                            });
+                          }}
                           placeholder="-7.5666"
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                         />
@@ -640,12 +674,14 @@ export const UnitsView: React.FC = () => {
                           type="number"
                           step="any"
                           value={editingUnit.gpsLng ?? ''}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const num = Number(raw);
                             setEditingUnit({
                               ...editingUnit,
-                              gpsLng: e.target.value === '' ? null : Number(e.target.value),
-                            })
-                          }
+                              gpsLng: raw === '' || !Number.isFinite(num) ? null : num,
+                            });
+                          }}
                           placeholder="110.8167"
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                         />
