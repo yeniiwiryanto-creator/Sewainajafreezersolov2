@@ -116,7 +116,23 @@ export const TransactionsView: React.FC = () => {
   const [txGoogleMapsUrl, setTxGoogleMapsUrl] = useState('');
   const [txGeoBusy, setTxGeoBusy] = useState(false);
   const [txPinStatus, setTxPinStatus] = useState('');
-  const lastSyncedTxAddressRef = useRef<string>('');
+  const handledNavIntentRef = useRef<string | null>(null);
+  const manualTxLocEditedRef = useRef(false);
+  const manualEndDateEditedRef = useRef(false);
+  const manualDueDateEditedRef = useRef(false);
+  const [pendingCustomerLocConfirm, setPendingCustomerLocConfirm] = useState<{
+    customerName: string;
+    addr: string;
+    lat: number | null;
+    lng: number | null;
+    mapsUrl: string;
+    isDefaultUsageLoc: boolean;
+  } | null>(null);
+  const [pendingTxGeoConfirm, setPendingTxGeoConfirm] = useState<{
+    lat: number;
+    lng: number;
+    googleMapsUrl: string;
+  } | null>(null);
   const [txDocPhotos, setTxDocPhotos] = useState<string[]>(['', '', '']);
   const [tanggalMulai, setTanggalMulai] = useState(todayIsoDate());
   const [durasiHari, setDurasiHari] = useState(30);
@@ -190,6 +206,11 @@ export const TransactionsView: React.FC = () => {
   const resetForm = (prefillCustomerId = '') => {
     const start = todayIsoDate();
     const cust = data.customers.find((c) => c.id === prefillCustomerId);
+    manualTxLocEditedRef.current = false;
+    manualEndDateEditedRef.current = false;
+    manualDueDateEditedRef.current = false;
+    setPendingCustomerLocConfirm(null);
+    setPendingTxGeoConfirm(null);
     setEditingTxId(null);
     setNomorInvoice(generateInvoiceCode(data.transactions.map((t) => t.nomorInvoice)));
     setCustomerId(prefillCustomerId);
@@ -204,11 +225,10 @@ export const TransactionsView: React.FC = () => {
     setTxGpsLat(defaultLat);
     setTxGpsLng(defaultLng);
     setTxGoogleMapsUrl(defaultMapsUrl);
-    lastSyncedTxAddressRef.current = defaultLat != null && defaultLng != null ? initialAddr.toUpperCase() : '';
     setTxPinStatus(
       defaultLat != null
         ? cust?.lokasiPenggunaanLat != null
-          ? 'Titik otomatis dari Lokasi Penggunaan Freezer Default pelanggan. Geser pin jika perlu penyesuaian.'
+          ? 'Titik awal dari Lokasi Penggunaan Freezer Default pelanggan. Geser pin jika perlu penyesuaian.'
           : 'Titik awal dari data pelanggan. Geser pin jika lokasi pemasangan berbeda.'
         : ''
     );
@@ -226,9 +246,12 @@ export const TransactionsView: React.FC = () => {
     setSelectedUnits([]);
   };
 
-  // Handle Navigation Intents
+  // Handle Navigation Intents (guarded against snapshot re-runs)
   useEffect(() => {
     if (!navIntent || navIntent.tab !== 'transactions') return;
+    const intentKey = `${navIntent.tab}:${navIntent.entityId || ''}:${navIntent.action || ''}`;
+    if (handledNavIntentRef.current === intentKey) return;
+    handledNavIntentRef.current = intentKey;
     if (navIntent.action?.startsWith('new-for-customer:')) {
       const cId = navIntent.action.replace('new-for-customer:', '');
       resetForm(cId);
@@ -240,7 +263,7 @@ export const TransactionsView: React.FC = () => {
       }
     }
     clearNavIntent();
-  }, [navIntent, clearNavIntent, data.transactions]);
+  }, [navIntent, clearNavIntent]);
 
   const subtotalSewa = useMemo(
     () => selectedUnits.reduce((sum, u) => sum + Number(u.hargaSewa || 0), 0),
@@ -286,18 +309,19 @@ export const TransactionsView: React.FC = () => {
 
   const openEditTx = (tx: Transaction) => {
     const items = data.transaction_unit_items.filter((i) => i.transactionId === tx.id);
+    const existingAddr = (tx.lokasiPenggunaan || '').trim();
+    manualTxLocEditedRef.current = Boolean(existingAddr || tx.gpsLat != null || tx.gpsLng != null);
+    manualEndDateEditedRef.current = true;
+    manualDueDateEditedRef.current = true;
+    setPendingCustomerLocConfirm(null);
+    setPendingTxGeoConfirm(null);
     setEditingTxId(tx.id);
     setNomorInvoice(tx.nomorInvoice);
     setCustomerId(tx.customerId);
-    const existingAddr = (tx.lokasiPenggunaan || '').trim();
     setLokasiPenggunaan(existingAddr);
     setTxGpsLat(tx.gpsLat ?? null);
     setTxGpsLng(tx.gpsLng ?? null);
     setTxGoogleMapsUrl(tx.googleMapsUrl || buildGoogleMapsUrl(tx.gpsLat, tx.gpsLng));
-    lastSyncedTxAddressRef.current =
-      typeof tx.gpsLat === 'number' && typeof tx.gpsLng === 'number'
-        ? existingAddr.toUpperCase()
-        : '';
     setTxPinStatus('');
     setTxDocPhotos([tx.fotoSerahTerima || '', tx.fotoUnitFreezer || '', tx.fotoDepanLokasi || '']);
     setTanggalMulai(tx.tanggalMulai);
@@ -1039,48 +1063,6 @@ export const TransactionsView: React.FC = () => {
     }
   };
 
-  // Auto-sync map marker whenever user edits the address text input in the form (debounced, loop-guarded)
-  useEffect(() => {
-    if (!showForm) return;
-    const trimmed = lokasiPenggunaan.trim();
-    if (trimmed.length < 5) return;
-    if (trimmed.toUpperCase() === lastSyncedTxAddressRef.current.toUpperCase()) return;
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        setTxGeoBusy(true);
-        setTxPinStatus('Menyelaraskan marker peta dengan alamat input...');
-        const res = await geocodeAddressViaProxy(trimmed, controller.signal);
-        if (controller.signal.aborted) return;
-        if (res.found && res.result) {
-          const lat = Number(res.result.lat.toFixed(6));
-          const lng = Number(res.result.lng.toFixed(6));
-          lastSyncedTxAddressRef.current = trimmed.toUpperCase();
-          setTxGpsLat(lat);
-          setTxGpsLng(lng);
-          setTxGoogleMapsUrl(buildGoogleMapsUrl(lat, lng));
-          setTxPinStatus('Marker peta otomatis disinkronkan dengan alamat. Geser marker jika perlu presisi.');
-        } else {
-          setTxPinStatus('Alamat belum ditemukan otomatis — klik "Cari dari Alamat" atau geser marker di peta.');
-        }
-      } catch (err) {
-        if (!(err instanceof DOMException && err.name === 'AbortError')) {
-          setTxPinStatus('Gagal menyelaraskan alamat otomatis. Anda dapat menggeser marker langsung di peta.');
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setTxGeoBusy(false);
-        }
-      }
-    }, 850);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [showForm, lokasiPenggunaan]);
-
   const handleGeocodeTxAddress = async () => {
     const trimmed = lokasiPenggunaan.trim();
     if (!trimmed || trimmed.length < 4) {
@@ -1088,18 +1070,30 @@ export const TransactionsView: React.FC = () => {
       return;
     }
     setTxGeoBusy(true);
-    setTxPinStatus('Mencari koordinat otomatis dari alamat...');
+    setTxPinStatus('Mencari koordinat dari alamat...');
     try {
       const res = await geocodeAddressViaProxy(trimmed);
       if (res.found && res.result) {
         const lat = Number(res.result.lat.toFixed(6));
         const lng = Number(res.result.lng.toFixed(6));
-        lastSyncedTxAddressRef.current = trimmed.toUpperCase();
-        setTxGpsLat(lat);
-        setTxGpsLng(lng);
-        setTxGoogleMapsUrl(buildGoogleMapsUrl(lat, lng));
-        setTxPinStatus('Marker peta berhasil disinkronkan dengan alamat. Geser marker jika perlu presisi.');
-        notify('Koordinat lokasi ditemukan di OpenStreetMap.', 'success');
+        const mapsUrl = buildGoogleMapsUrl(lat, lng);
+        const hasManualCoords =
+          typeof txGpsLat === 'number' &&
+          typeof txGpsLng === 'number' &&
+          (Math.abs(txGpsLat - lat) > 0.00001 || Math.abs(txGpsLng - lng) > 0.00001);
+
+        if (hasManualCoords) {
+          setPendingTxGeoConfirm({ lat, lng, googleMapsUrl: mapsUrl });
+          setTxPinStatus('Titik koordinat baru ditemukan — konfirmasi jika ingin mengganti koordinat yang sudah ada.');
+          notify('Koordinat baru ditemukan — konfirmasi sebelum menimpa titik manual.', 'info');
+        } else {
+          setPendingTxGeoConfirm(null);
+          setTxGpsLat(lat);
+          setTxGpsLng(lng);
+          setTxGoogleMapsUrl(mapsUrl);
+          setTxPinStatus('Marker peta berhasil disinkronkan dengan alamat. Geser marker jika perlu presisi.');
+          notify('Koordinat lokasi ditemukan di OpenStreetMap.', 'success');
+        }
       } else {
         setTxPinStatus(res.error || 'Alamat belum ditemukan. Geser marker langsung di peta.');
         notify(res.error || 'Alamat tidak ditemukan di OpenStreetMap.', 'warning');
@@ -1873,8 +1867,9 @@ export const TransactionsView: React.FC = () => {
                     required
                     value={customerId}
                     onChange={(e) => {
-                      setCustomerId(e.target.value);
-                      const c = data.customers.find((x) => x.id === e.target.value);
+                      const nextId = e.target.value;
+                      setCustomerId(nextId);
+                      const c = data.customers.find((x) => x.id === nextId);
                       if (c) {
                         const defaultLat = c.lokasiPenggunaanLat ?? c.gpsLat ?? null;
                         const defaultLng = c.lokasiPenggunaanLng ?? c.gpsLng ?? null;
@@ -1883,19 +1878,37 @@ export const TransactionsView: React.FC = () => {
                           c.googleMapsUrl ||
                           buildGoogleMapsUrl(defaultLat, defaultLng);
                         const nextAddr = (c.lokasiPenggunaanDefault || c.alamatKtp || '').trim();
-                        lastSyncedTxAddressRef.current =
-                          defaultLat != null && defaultLng != null ? nextAddr.toUpperCase() : '';
-                        setLokasiPenggunaan(nextAddr);
-                        setTxGpsLat(defaultLat);
-                        setTxGpsLng(defaultLng);
-                        setTxGoogleMapsUrl(defaultMapsUrl);
-                        setTxPinStatus(
-                          defaultLat != null
-                            ? c.lokasiPenggunaanLat != null
-                              ? 'Titik otomatis dari Lokasi Penggunaan Freezer Default pelanggan. Geser pin jika lokasi pemasangan berbeda.'
-                              : 'Titik awal dari data pelanggan. Geser pin jika lokasi pemasangan berbeda.'
-                            : ''
-                        );
+                        const hasManualLocation =
+                          manualTxLocEditedRef.current ||
+                          lokasiPenggunaan.trim() !== '' ||
+                          txGpsLat !== null ||
+                          txGpsLng !== null;
+
+                        if (hasManualLocation && (nextAddr || defaultLat !== null)) {
+                          setPendingCustomerLocConfirm({
+                            customerName: c.nama,
+                            addr: nextAddr,
+                            lat: defaultLat,
+                            lng: defaultLng,
+                            mapsUrl: defaultMapsUrl,
+                            isDefaultUsageLoc: c.lokasiPenggunaanLat != null,
+                          });
+                        } else {
+                          setPendingCustomerLocConfirm(null);
+                          setLokasiPenggunaan(nextAddr);
+                          setTxGpsLat(defaultLat);
+                          setTxGpsLng(defaultLng);
+                          setTxGoogleMapsUrl(defaultMapsUrl);
+                          setTxPinStatus(
+                            defaultLat != null
+                              ? c.lokasiPenggunaanLat != null
+                                ? 'Titik awal dari Lokasi Penggunaan Freezer Default pelanggan. Geser pin jika lokasi pemasangan berbeda.'
+                                : 'Titik awal dari data pelanggan. Geser pin jika lokasi pemasangan berbeda.'
+                              : ''
+                          );
+                        }
+                      } else {
+                        setPendingCustomerLocConfirm(null);
                       }
                     }}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
@@ -1909,6 +1922,50 @@ export const TransactionsView: React.FC = () => {
                   </select>
                 </div>
 
+                {pendingCustomerLocConfirm && (
+                  <div className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold">
+                        Pelanggan {pendingCustomerLocConfirm.customerName} memiliki lokasi tersimpan
+                      </p>
+                      <p className="text-[11px] text-amber-800 truncate">
+                        Alamat &amp; titik lokasi yang sudah Anda isi dipertahankan. Terapkan lokasi pelanggan: &ldquo;{pendingCustomerLocConfirm.addr || 'Koordinat GPS'}&rdquo;?
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const p = pendingCustomerLocConfirm;
+                          manualTxLocEditedRef.current = false;
+                          if (p.addr) setLokasiPenggunaan(p.addr);
+                          setTxGpsLat(p.lat);
+                          setTxGpsLng(p.lng);
+                          setTxGoogleMapsUrl(p.mapsUrl);
+                          setTxPinStatus(
+                            p.lat != null
+                              ? p.isDefaultUsageLoc
+                                ? 'Titik lokasi diterapkan dari Lokasi Penggunaan Freezer Default pelanggan.'
+                                : 'Titik lokasi diterapkan dari data pelanggan.'
+                              : ''
+                          );
+                          setPendingCustomerLocConfirm(null);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-500 text-white font-semibold"
+                      >
+                        Terapkan Lokasi Pelanggan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingCustomerLocConfirm(null)}
+                        className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 font-semibold"
+                      >
+                        Pertahankan Manual
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1917,7 +1974,7 @@ export const TransactionsView: React.FC = () => {
                       </label>
                       <p className="text-[11px] text-slate-500">
                         {txPinStatus ||
-                          'Ketik/cari alamat atau geser marker di peta — alamat input & posisi marker otomatis sinkron dua arah.'}
+                          'Ketik alamat secara bebas, pilih saran peta jika perlu, atau geser marker. Teks manual tidak akan ditimpa tanpa konfirmasi.'}
                       </p>
                     </div>
                     <button
@@ -1935,42 +1992,74 @@ export const TransactionsView: React.FC = () => {
                     </button>
                   </div>
 
+                  {pendingTxGeoConfirm && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Titik koordinat baru ditemukan ({pendingTxGeoConfirm.lat.toFixed(6)}, {pendingTxGeoConfirm.lng.toFixed(6)}). Ganti koordinat yang sudah ada?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = pendingTxGeoConfirm;
+                            setTxGpsLat(next.lat);
+                            setTxGpsLng(next.lng);
+                            setTxGoogleMapsUrl(next.googleMapsUrl);
+                            setPendingTxGeoConfirm(null);
+                            setTxPinStatus('Koordinat baru dari alamat diterapkan.');
+                          }}
+                          className="px-2.5 py-1 rounded bg-amber-500 text-white font-semibold"
+                        >
+                          Terapkan Titik Baru
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingTxGeoConfirm(null)}
+                          className="px-2.5 py-1 rounded border border-amber-300 bg-white text-amber-900 font-semibold"
+                        >
+                          Pertahankan Manual
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <GoogleMapPicker
                     showSearch
                     reverseGeocodeOnMove
                     addressText={lokasiPenggunaan}
                     onAddressInputChange={(val) => {
+                      manualTxLocEditedRef.current = true;
                       setLokasiPenggunaan(val);
                     }}
                     lat={txGpsLat}
                     lng={txGpsLng}
                     heightClass="h-[230px] sm:h-[260px]"
                     markerLabel="Geser marker untuk lokasi pemasangan freezer yang akurat"
-                    searchPlaceholder="Cari atau ketik alamat lokasi pemasangan (sinkron otomatis dengan marker)..."
-                    helperText="Geser marker di peta untuk otomatis memperbarui alamat input (reverse geocoding), atau ketik alamat untuk memindahkan marker."
+                    searchPlaceholder="Ketik manual atau cari alamat lokasi pemasangan..."
+                    helperText="Ketik alamat secara manual atau geser pin di peta. Saran alamat hanya diterapkan jika Anda mengonfirmasinya."
                     onSelectLocation={({ lat, lng, googleMapsUrl, formattedAddress, source }) => {
+                      manualTxLocEditedRef.current = true;
+                      setPendingTxGeoConfirm(null);
                       setTxGpsLat(lat);
                       setTxGpsLng(lng);
                       setTxGoogleMapsUrl(googleMapsUrl);
                       if (formattedAddress) {
-                        const normalizedAddr = formattedAddress.trim().toUpperCase();
-                        lastSyncedTxAddressRef.current = normalizedAddr;
-                        setLokasiPenggunaan(normalizedAddr);
+                        setLokasiPenggunaan(formattedAddress.trim());
                       }
                       setTxPinStatus(
                         source === 'marker-drag'
                           ? formattedAddress
-                            ? 'Alamat teks & koordinat otomatis diperbarui dari posisi marker (reverse geocoding).'
-                            : 'Marker digeser — mencari alamat otomatis untuk titik koordinat baru...'
+                            ? 'Alamat & koordinat dikonfirmasi dari posisi marker.'
+                            : 'Marker digeser — koordinat diperbarui, alamat manual dipertahankan.'
                           : source === 'search'
-                            ? 'Alamat & marker disinkronkan dari pencarian OpenStreetMap. Geser marker jika perlu penyesuaian.'
+                            ? 'Lokasi dipilih dari pencarian OpenStreetMap. Geser marker jika perlu penyesuaian.'
                             : source === 'gps'
                               ? formattedAddress
-                                ? 'Alamat & koordinat diambil dari GPS perangkat.'
-                                : 'Koordinat diambil dari GPS perangkat.'
+                                ? 'Alamat & koordinat dikonfirmasi dari GPS perangkat.'
+                                : 'Koordinat diambil dari GPS perangkat. Alamat manual dipertahankan.'
                               : formattedAddress
-                                ? 'Alamat teks & koordinat otomatis diperbarui dari titik peta.'
-                                : 'Koordinat dipilih manual — mencari alamat otomatis...'
+                                ? 'Alamat & koordinat dikonfirmasi dari titik peta.'
+                                : 'Koordinat dipilih manual di peta.'
                       );
                     }}
                   />
@@ -1978,11 +2067,13 @@ export const TransactionsView: React.FC = () => {
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Latitude (Otomatis / Geser Pin)
+                        Latitude (Manual / Pin)
                       </label>
                       <DecimalInput
                         value={txGpsLat}
                         onChange={(nextLat) => {
+                          manualTxLocEditedRef.current = true;
+                          setPendingTxGeoConfirm(null);
                           setTxGpsLat(nextLat);
                           setTxGoogleMapsUrl(buildGoogleMapsUrl(nextLat, txGpsLng));
                         }}
@@ -1992,11 +2083,13 @@ export const TransactionsView: React.FC = () => {
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Longitude (Otomatis / Geser Pin)
+                        Longitude (Manual / Pin)
                       </label>
                       <DecimalInput
                         value={txGpsLng}
                         onChange={(nextLng) => {
+                          manualTxLocEditedRef.current = true;
+                          setPendingTxGeoConfirm(null);
                           setTxGpsLng(nextLng);
                           setTxGoogleMapsUrl(buildGoogleMapsUrl(txGpsLat, nextLng));
                         }}
@@ -2013,11 +2106,12 @@ export const TransactionsView: React.FC = () => {
                     type="date"
                     value={tanggalMulai}
                     onChange={(e) => {
-                      setTanggalMulai(e.target.value);
+                      const nextStart = e.target.value;
+                      setTanggalMulai(nextStart);
                       const activeDays = Number(durasiHari) > 0 ? Number(durasiHari) : 30;
-                      const end = addDaysIso(e.target.value, activeDays);
-                      setTanggalAkhir(end);
-                      setTanggalJatuhTempo(end);
+                      const end = addDaysIso(nextStart, activeDays);
+                      if (!manualEndDateEditedRef.current) setTanggalAkhir(end);
+                      if (!manualDueDateEditedRef.current) setTanggalJatuhTempo(end);
                     }}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
@@ -2031,8 +2125,8 @@ export const TransactionsView: React.FC = () => {
                       setDurasiHari(d);
                       if (d > 0) {
                         const end = addDaysIso(tanggalMulai, d);
-                        setTanggalAkhir(end);
-                        setTanggalJatuhTempo(end);
+                        if (!manualEndDateEditedRef.current) setTanggalAkhir(end);
+                        if (!manualDueDateEditedRef.current) setTanggalJatuhTempo(end);
                       }
                     }}
                     placeholder="30"
@@ -2040,20 +2134,56 @@ export const TransactionsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Tanggal Akhir</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-[#172B4D]">Tanggal Akhir</label>
+                    {manualEndDateEditedRef.current && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const activeDays = Number(durasiHari) > 0 ? Number(durasiHari) : 30;
+                          manualEndDateEditedRef.current = false;
+                          setTanggalAkhir(addDaysIso(tanggalMulai, activeDays));
+                        }}
+                        className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+                      >
+                        Sesuaikan dgn durasi
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="date"
                     value={tanggalAkhir}
-                    onChange={(e) => setTanggalAkhir(e.target.value)}
+                    onChange={(e) => {
+                      manualEndDateEditedRef.current = true;
+                      setTanggalAkhir(e.target.value);
+                    }}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Tanggal Jatuh Tempo</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-[#172B4D]">Tanggal Jatuh Tempo</label>
+                    {manualDueDateEditedRef.current && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const activeDays = Number(durasiHari) > 0 ? Number(durasiHari) : 30;
+                          manualDueDateEditedRef.current = false;
+                          setTanggalJatuhTempo(addDaysIso(tanggalMulai, activeDays));
+                        }}
+                        className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+                      >
+                        Sesuaikan dgn durasi
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="date"
                     value={tanggalJatuhTempo}
-                    onChange={(e) => setTanggalJatuhTempo(e.target.value)}
+                    onChange={(e) => {
+                      manualDueDateEditedRef.current = true;
+                      setTanggalJatuhTempo(e.target.value);
+                    }}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>

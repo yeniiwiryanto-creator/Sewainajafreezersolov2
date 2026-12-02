@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  Check,
   Crosshair,
   ExternalLink,
   Layers,
@@ -232,6 +233,13 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
   const [locatingGps, setLocatingGps] = useState(false);
   const [resolvingAddress, setResolvingAddress] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [pendingAddressSuggestion, setPendingAddressSuggestion] = useState<{
+    address: string;
+    lat: number;
+    lng: number;
+    googleMapsUrl: string;
+    source: 'search' | 'map-click' | 'marker-drag' | 'gps';
+  } | null>(null);
   const [localPin, setLocalPin] = useState<{ lat: number; lng: number } | null>(
     hasPin ? { lat: lat as number, lng: lng as number } : null
   );
@@ -239,9 +247,17 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const skipNextFetchRef = useRef(false);
   const suggestAbortRef = useRef<AbortController | null>(null);
-
+  const searchValueRef = useRef(searchValue);
   useEffect(() => {
-    setSearchValue((prev) => (prev === addressText ? prev : addressText));
+    searchValueRef.current = searchValue;
+  }, [searchValue]);
+
+  const prevAddressTextRef = useRef(addressText);
+  useEffect(() => {
+    if (prevAddressTextRef.current !== addressText) {
+      prevAddressTextRef.current = addressText;
+      setSearchValue(addressText);
+    }
   }, [addressText]);
 
   useEffect(() => {
@@ -277,22 +293,21 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
 
       if (reverseGeocodeOnMoveRef.current) {
         setResolvingAddress(true);
-        setStatusMessage('Memperbarui alamat dari titik peta OpenStreetMap...');
+        setStatusMessage('Mencari saran alamat dari titik peta OpenStreetMap...');
         try {
           const rev = await reverseGeocodeViaProxy(nextLat, nextLng);
           if (rev) {
-            skipNextFetchRef.current = true;
-            setSearchValue(rev);
-            onSelectLocationRef.current({
+            setPendingAddressSuggestion({
+              address: rev,
               lat: nextLat,
               lng: nextLng,
               googleMapsUrl: mapsUrl,
-              formattedAddress: rev,
               source,
             });
-            setStatusMessage('Alamat otomatis diperbarui sesuai posisi pin.');
+            setStatusMessage('Saran alamat dari titik peta tersedia — konfirmasi jika ingin menerapkan.');
           } else {
-            setStatusMessage('Koordinat diperbarui. Alamat detail bisa disempurnakan manual.');
+            setPendingAddressSuggestion(null);
+            setStatusMessage('Koordinat diperbarui. Alamat manual tetap dipertahankan.');
           }
         } finally {
           setResolvingAddress(false);
@@ -454,10 +469,28 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
     };
   }, [searchValue, showSearch]);
 
+  const handleApplyPendingAddress = () => {
+    if (!pendingAddressSuggestion) return;
+    const { address, lat: pLat, lng: pLng, googleMapsUrl, source } = pendingAddressSuggestion;
+    skipNextFetchRef.current = true;
+    setSearchValue(address);
+    onAddressInputChange?.(address);
+    onSelectLocationRef.current({
+      lat: pLat,
+      lng: pLng,
+      googleMapsUrl,
+      formattedAddress: address,
+      source,
+    });
+    setPendingAddressSuggestion(null);
+    setStatusMessage('Alamat dari peta diterapkan.');
+  };
+
   const handleSelectSuggestion = (item: SuggestItem) => {
     skipNextFetchRef.current = true;
     setDropdownOpen(false);
     setSuggestions([]);
+    setPendingAddressSuggestion(null);
     setSearchValue(item.fullText);
     setLocalPin({ lat: item.lat, lng: item.lng });
     setStatusMessage('Lokasi dipilih dari OpenStreetMap.');
@@ -468,6 +501,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
       mapRef.current.setView([item.lat, item.lng], 17, { animate: true });
     }
 
+    onAddressInputChange?.(item.fullText);
     onSelectLocation({
       lat: item.lat,
       lng: item.lng,
@@ -487,9 +521,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
       const res = await geocodeAddressViaProxy(q);
       if (res.found && res.result) {
         const { lat: nextLat, lng: nextLng, formattedAddress } = res.result;
-        skipNextFetchRef.current = true;
-        const resolved = formattedAddress || q;
-        setSearchValue(resolved);
+        const mapsUrl = buildGoogleMapsUrl(nextLat, nextLng);
         setLocalPin({ lat: nextLat, lng: nextLng });
         if (mapRef.current && markerRef.current) {
           markerRef.current.setLatLng([nextLat, nextLng]);
@@ -499,11 +531,21 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
         onSelectLocation({
           lat: nextLat,
           lng: nextLng,
-          googleMapsUrl: buildGoogleMapsUrl(nextLat, nextLng),
-          formattedAddress: resolved,
+          googleMapsUrl: mapsUrl,
           source: 'search',
         });
-        setStatusMessage('Alamat ditemukan pada peta OpenStreetMap.');
+        if (formattedAddress && formattedAddress.trim().toLowerCase() !== q.toLowerCase()) {
+          setPendingAddressSuggestion({
+            address: formattedAddress,
+            lat: nextLat,
+            lng: nextLng,
+            googleMapsUrl: mapsUrl,
+            source: 'search',
+          });
+        } else {
+          setPendingAddressSuggestion(null);
+        }
+        setStatusMessage('Titik ditemukan pada peta OpenStreetMap. Teks alamat manual tetap dipertahankan.');
       } else {
         setStatusMessage(
           res.error || 'Alamat tidak ditemukan di OpenStreetMap. Coba geser pin secara manual.'
@@ -534,21 +576,25 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
           mapRef.current.setView([nextLat, nextLng], 17, { animate: true });
         }
 
-        let formattedAddress: string | undefined;
-        if (reverseGeocodeOnMove) {
-          formattedAddress = (await reverseGeocodeViaProxy(nextLat, nextLng)) || undefined;
-          if (formattedAddress) {
-            skipNextFetchRef.current = true;
-            setSearchValue(formattedAddress);
-          }
-        }
         onSelectLocation({
           lat: nextLat,
           lng: nextLng,
           googleMapsUrl: mapsUrl,
-          formattedAddress,
           source: 'gps',
         });
+
+        if (reverseGeocodeOnMoveRef.current) {
+          const rev = (await reverseGeocodeViaProxy(nextLat, nextLng)) || undefined;
+          if (rev) {
+            setPendingAddressSuggestion({
+              address: rev,
+              lat: nextLat,
+              lng: nextLng,
+              googleMapsUrl: mapsUrl,
+              source: 'gps',
+            });
+          }
+        }
         setStatusMessage(`GPS akurat (±${Math.round(pos.coords.accuracy)} m).`);
         setLocatingGps(false);
       },
@@ -716,6 +762,37 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
           </a>
         )}
       </div>
+
+      {/* Pending address suggestion confirmation banner */}
+      {pendingAddressSuggestion && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-semibold text-amber-900">
+              Saran alamat dari peta ditemukan (input manual Anda tetap aman):
+            </p>
+            <p className="text-[11px] text-amber-800 break-words mt-0.5">
+              {pendingAddressSuggestion.address}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleApplyPendingAddress}
+              className="min-h-[34px] px-2.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0369A1] cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" />
+              Gunakan Alamat Ini
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingAddressSuggestion(null)}
+              className="min-h-[34px] px-2.5 rounded-lg border border-amber-300 bg-white text-amber-900 text-[11px] font-semibold hover:bg-amber-100 cursor-pointer"
+            >
+              Abaikan
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Footer helper & live coordinates */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">

@@ -109,9 +109,13 @@ export const UnitsView: React.FC = () => {
     return matched || '__custom__';
   };
 
+  const handledNavIntentRef = React.useRef<object | null>(null);
+
   // Handle navigation intents from Dashboard
   useEffect(() => {
     if (!navIntent || navIntent.tab !== 'units') return;
+    if (handledNavIntentRef.current === navIntent) return;
+    handledNavIntentRef.current = navIntent;
     if (navIntent.action?.startsWith('filter:')) {
       setStatusFilter(navIntent.action.replace('filter:', ''));
     } else if (navIntent.entityId) {
@@ -289,7 +293,9 @@ export const UnitsView: React.FC = () => {
       harga: price,
       label: tierLabel.trim() || `${days} Hari (${tierProgram})`,
     };
-    setEditingUnit({ ...editingUnit, priceList: [...(editingUnit.priceList || []), tier] });
+    setEditingUnit((prev) =>
+      prev ? { ...prev, priceList: [...(prev.priceList || []), tier] } : prev
+    );
     setTierDays(0);
     setTierPrice(0);
     setTierLabel('');
@@ -493,7 +499,9 @@ export const UnitsView: React.FC = () => {
                     readOnly={isNew}
                     maxLength={64}
                     value={editingUnit.kodeUnit}
-                    onChange={(e) => setEditingUnit({ ...editingUnit, kodeUnit: e.target.value })}
+                    onChange={(e) =>
+                      setEditingUnit((prev) => (prev ? { ...prev, kodeUnit: e.target.value } : prev))
+                    }
                     placeholder="FRZ-SOC-0001"
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm font-mono font-bold ${
                       isNew
@@ -508,7 +516,9 @@ export const UnitsView: React.FC = () => {
                     required
                     maxLength={200}
                     value={editingUnit.namaUnit}
-                    onChange={(e) => setEditingUnit({ ...editingUnit, namaUnit: e.target.value })}
+                    onChange={(e) =>
+                      setEditingUnit((prev) => (prev ? { ...prev, namaUnit: e.target.value } : prev))
+                    }
                     placeholder="Contoh: Gea AB-318R 300L"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
@@ -518,7 +528,9 @@ export const UnitsView: React.FC = () => {
                   <select
                     value={editingUnit.jenisUnit}
                     onChange={(e) =>
-                      setEditingUnit({ ...editingUnit, jenisUnit: e.target.value as FreezerUnit['jenisUnit'] })
+                      setEditingUnit((prev) =>
+                        prev ? { ...prev, jenisUnit: e.target.value as FreezerUnit['jenisUnit'] } : prev
+                      )
                     }
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
                   >
@@ -534,7 +546,9 @@ export const UnitsView: React.FC = () => {
                   <select
                     value={editingUnit.statusUnit}
                     onChange={(e) =>
-                      setEditingUnit({ ...editingUnit, statusUnit: e.target.value as UnitStatus })
+                      setEditingUnit((prev) =>
+                        prev ? { ...prev, statusUnit: e.target.value as UnitStatus } : prev
+                      )
                     }
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
                   >
@@ -553,12 +567,15 @@ export const UnitsView: React.FC = () => {
                       const val = e.target.value;
                       setBrandMode(val);
                       if (val === '__custom__') {
-                        const isPreset = UNIT_BRAND_PRESETS.some(
-                          (b) => b.toLowerCase() === (editingUnit.merek || '').toLowerCase()
-                        );
-                        setEditingUnit({ ...editingUnit, merek: isPreset ? '' : editingUnit.merek });
+                        setEditingUnit((prev) => {
+                          if (!prev) return prev;
+                          const isPreset = UNIT_BRAND_PRESETS.some(
+                            (b) => b.toLowerCase() === (prev.merek || '').toLowerCase()
+                          );
+                          return { ...prev, merek: isPreset ? '' : prev.merek };
+                        });
                       } else {
-                        setEditingUnit({ ...editingUnit, merek: val });
+                        setEditingUnit((prev) => (prev ? { ...prev, merek: val } : prev));
                       }
                     }}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
@@ -574,7 +591,9 @@ export const UnitsView: React.FC = () => {
                     <input
                       maxLength={120}
                       value={editingUnit.merek}
-                      onChange={(e) => setEditingUnit({ ...editingUnit, merek: e.target.value })}
+                      onChange={(e) =>
+                        setEditingUnit((prev) => (prev ? { ...prev, merek: e.target.value } : prev))
+                      }
                       placeholder="Ketik nama merek unit..."
                       className="mt-2 w-full min-h-[42px] px-3 rounded-xl border border-[#0284C7] text-sm bg-sky-50/30"
                     />
@@ -585,7 +604,9 @@ export const UnitsView: React.FC = () => {
                   <input
                     maxLength={120}
                     value={editingUnit.model}
-                    onChange={(e) => setEditingUnit({ ...editingUnit, model: e.target.value })}
+                    onChange={(e) =>
+                      setEditingUnit((prev) => (prev ? { ...prev, model: e.target.value } : prev))
+                    }
                     placeholder="AB-318-R"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
@@ -595,7 +616,9 @@ export const UnitsView: React.FC = () => {
                   <input
                     maxLength={120}
                     value={editingUnit.nomorSeri}
-                    onChange={(e) => setEditingUnit({ ...editingUnit, nomorSeri: e.target.value })}
+                    onChange={(e) =>
+                      setEditingUnit((prev) => (prev ? { ...prev, nomorSeri: e.target.value } : prev))
+                    }
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                   />
                 </div>
@@ -604,7 +627,9 @@ export const UnitsView: React.FC = () => {
                   <NominalInput
                     value={editingUnit.kapasitasLiter}
                     onChange={(val) =>
-                      setEditingUnit({ ...editingUnit, kapasitasLiter: val, kapasitas: val })
+                      setEditingUnit((prev) =>
+                        prev ? { ...prev, kapasitasLiter: val, kapasitas: val } : prev
+                      )
                     }
                     placeholder="Contoh: 200"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
@@ -615,7 +640,9 @@ export const UnitsView: React.FC = () => {
                   <input
                     maxLength={120}
                     value={editingUnit.owner}
-                    onChange={(e) => setEditingUnit({ ...editingUnit, owner: e.target.value })}
+                    onChange={(e) =>
+                      setEditingUnit((prev) => (prev ? { ...prev, owner: e.target.value } : prev))
+                    }
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
@@ -624,7 +651,9 @@ export const UnitsView: React.FC = () => {
                   <input
                     maxLength={120}
                     value={editingUnit.kategoriSheet}
-                    onChange={(e) => setEditingUnit({ ...editingUnit, kategoriSheet: e.target.value })}
+                    onChange={(e) =>
+                      setEditingUnit((prev) => (prev ? { ...prev, kategoriSheet: e.target.value } : prev))
+                    }
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
@@ -651,7 +680,9 @@ export const UnitsView: React.FC = () => {
                         <input
                           maxLength={500}
                           value={editingUnit.lokasiUnit}
-                          onChange={(e) => setEditingUnit({ ...editingUnit, lokasiUnit: e.target.value })}
+                          onChange={(e) =>
+                            setEditingUnit((prev) => (prev ? { ...prev, lokasiUnit: e.target.value } : prev))
+                          }
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                         />
                       </div>
@@ -660,7 +691,9 @@ export const UnitsView: React.FC = () => {
                         <input
                           maxLength={300}
                           value={editingUnit.kondisiUnit}
-                          onChange={(e) => setEditingUnit({ ...editingUnit, kondisiUnit: e.target.value })}
+                          onChange={(e) =>
+                            setEditingUnit((prev) => (prev ? { ...prev, kondisiUnit: e.target.value } : prev))
+                          }
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                         />
                       </div>
@@ -669,10 +702,7 @@ export const UnitsView: React.FC = () => {
                         <DecimalInput
                           value={editingUnit.gpsLat}
                           onChange={(val) =>
-                            setEditingUnit({
-                              ...editingUnit,
-                              gpsLat: val,
-                            })
+                            setEditingUnit((prev) => (prev ? { ...prev, gpsLat: val } : prev))
                           }
                           placeholder="-7.5666"
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
@@ -683,10 +713,7 @@ export const UnitsView: React.FC = () => {
                         <DecimalInput
                           value={editingUnit.gpsLng}
                           onChange={(val) =>
-                            setEditingUnit({
-                              ...editingUnit,
-                              gpsLng: val,
-                            })
+                            setEditingUnit((prev) => (prev ? { ...prev, gpsLng: val } : prev))
                           }
                           placeholder="110.8167"
                           className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
@@ -700,7 +727,9 @@ export const UnitsView: React.FC = () => {
                     <PhotoUploader
                       labels={['Tampak Depan', 'Bagian Dalam', 'Label / Nomor Seri', 'Kondisi Fisik / Mesin']}
                       values={editingUnit.fotoSlots || ['', '', '', '']}
-                      onChange={(next) => setEditingUnit({ ...editingUnit, fotoSlots: next })}
+                      onChange={(next) =>
+                        setEditingUnit((prev) => (prev ? { ...prev, fotoSlots: next } : prev))
+                      }
                       entityType="freezer_unit"
                       entityId={editingUnit.id}
                     />
@@ -759,10 +788,14 @@ export const UnitsView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            setEditingUnit({
-                              ...editingUnit,
-                              priceList: editingUnit.priceList.filter((p) => p.id !== tier.id),
-                            })
+                            setEditingUnit((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    priceList: prev.priceList.filter((p) => p.id !== tier.id),
+                                  }
+                                : prev
+                            )
                           }
                           className="text-red-500 hover:underline px-2 py-1"
                         >
@@ -779,7 +812,9 @@ export const UnitsView: React.FC = () => {
                 <textarea
                   rows={2}
                   value={editingUnit.catatan}
-                  onChange={(e) => setEditingUnit({ ...editingUnit, catatan: e.target.value })}
+                  onChange={(e) =>
+                    setEditingUnit((prev) => (prev ? { ...prev, catatan: e.target.value } : prev))
+                  }
                   className="w-full p-3 rounded-xl border border-slate-300 text-sm"
                 />
               </div>

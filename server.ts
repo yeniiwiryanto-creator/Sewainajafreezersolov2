@@ -107,6 +107,144 @@ function parseJsonSafely(raw: string): Record<string, unknown> {
   return JSON.parse(cleaned || '{}');
 }
 
+function normalizeGeminiOcrError(error: unknown): {
+  httpStatus: number;
+  retryable: boolean;
+  userMessage: string;
+  logMessage: string;
+} {
+  const rawMessage = error instanceof Error ? error.message : String(error ?? 'Gagal memproses OCR KTP.');
+  const errObj = (error && typeof error === 'object' ? error : {}) as {
+    status?: unknown;
+    statusCode?: unknown;
+    code?: unknown;
+  };
+
+  let extractedCode =
+    typeof errObj.status === 'number'
+      ? errObj.status
+      : typeof errObj.statusCode === 'number'
+        ? errObj.statusCode
+        : typeof errObj.code === 'number'
+          ? errObj.code
+          : undefined;
+  let extractedStatus = '';
+  let extractedMsg = rawMessage;
+
+  const jsonStart = rawMessage.indexOf('{');
+  const jsonEnd = rawMessage.lastIndexOf('}');
+  if (jsonStart !== -1 && jsonEnd > jsonStart) {
+    try {
+      const parsed = JSON.parse(rawMessage.slice(jsonStart, jsonEnd + 1)) as {
+        error?: { code?: unknown; status?: unknown; message?: unknown };
+      };
+      if (parsed?.error) {
+        if (typeof parsed.error.code === 'number') extractedCode = parsed.error.code;
+        if (typeof parsed.error.status === 'string') extractedStatus = parsed.error.status;
+        if (typeof parsed.error.message === 'string') extractedMsg = parsed.error.message;
+      }
+    } catch {
+      // Ignore malformed JSON inside error message
+    }
+  }
+
+  const combined = `${extractedCode ?? ''} ${extractedStatus} ${extractedMsg} ${rawMessage}`.toLowerCase();
+
+  if (rawMessage.includes('GEMINI_API_KEY belum dikonfigurasi')) {
+    return {
+      httpStatus: 503,
+      retryable: false,
+      userMessage: 'Layanan pemindaian AI belum dikonfigurasi di server. Silakan isi biodata pelanggan secara manual.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (rawMessage.includes('Waktu tunggu habis') || combined.includes('timeout') || combined.includes('etimedout')) {
+    return {
+      httpStatus: 504,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (
+    extractedCode === 503 ||
+    extractedCode === 502 ||
+    extractedCode === 504 ||
+    extractedCode === 408 ||
+    extractedStatus === 'UNAVAILABLE' ||
+    combined.includes('503') ||
+    combined.includes('502') ||
+    combined.includes('504') ||
+    combined.includes('service unavailable') ||
+    combined.includes('high demand') ||
+    combined.includes('overloaded') ||
+    combined.includes('econnreset') ||
+    combined.includes('fetch failed')
+  ) {
+    const httpStatus = extractedCode === 502 || extractedCode === 504 ? extractedCode : 503;
+    return {
+      httpStatus,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (
+    extractedCode === 429 ||
+    extractedStatus === 'RESOURCE_EXHAUSTED' ||
+    combined.includes('resource_exhausted') ||
+    combined.includes('too many requests') ||
+    combined.includes('quota')
+  ) {
+    return {
+      httpStatus: 429,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (
+    extractedCode === 400 &&
+    (combined.includes('api_key_invalid') || combined.includes('api key not valid'))
+  ) {
+    return {
+      httpStatus: 400,
+      retryable: false,
+      userMessage: 'Konfigurasi kunci API Gemini belum valid. Silakan isi biodata pelanggan secara manual.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (extractedCode === 403 || extractedStatus === 'PERMISSION_DENIED') {
+    return {
+      httpStatus: 403,
+      retryable: false,
+      userMessage: 'Akses layanan AI sedang dibatasi oleh server. Silakan isi biodata pelanggan secara manual.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (extractedCode === 404 || extractedStatus === 'NOT_FOUND' || error instanceof SyntaxError) {
+    return {
+      httpStatus: 503,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  return {
+    httpStatus: 500,
+    retryable: true,
+    userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+    logMessage: rawMessage,
+  };
+}
+
 const OSM_USER_AGENT = 'SEWAinAjaFreezerSOC/1.0 (https://openstreetmap.org)';
 const GEOCODE_CACHE_TTL_MS = 10 * 60 * 1000;
 const geocodeCache = new Map<string, { expiresAt: number; payload: unknown }>();
@@ -469,12 +607,12 @@ async function startServer() {
 
       const { imageBase64, mimeType } = req.body ?? {};
       if (!imageBase64 || typeof imageBase64 !== 'string') {
-        res.status(400).json({ error: 'Gambar KTP tidak ditemukan.' });
+        res.status(400).json({ error: 'Gambar KTP tidak ditemukan.', retryable: false });
         return;
       }
 
       if (imageBase64.length > MAX_BASE64_LENGTH) {
-        res.status(413).json({ error: 'Ukuran gambar KTP terlalu besar. Maksimal 6 MB.' });
+        res.status(413).json({ error: 'Ukuran gambar KTP terlalu besar. Maksimal 6 MB.', retryable: false });
         return;
       }
 
@@ -482,7 +620,7 @@ async function startServer() {
         ? imageBase64.split(',')[1].trim()
         : imageBase64.trim();
       if (!cleanedBase64) {
-        res.status(400).json({ error: 'Data base64 gambar KTP tidak valid.' });
+        res.status(400).json({ error: 'Data gambar KTP tidak valid.', retryable: false });
         return;
       }
       const safeMime =
@@ -532,15 +670,16 @@ async function startServer() {
               thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             },
           }),
-          18000,
+          14000,
           'OCR cepat'
         );
         rawText = (fastResp.text ?? '').trim();
       } catch (fastErr) {
-        console.warn(
-          'Primary OCR (gemini-3.1-flash-lite) fallback triggered:',
-          fastErr instanceof Error ? fastErr.message : fastErr
-        );
+        const primaryInfo = normalizeGeminiOcrError(fastErr);
+        console.warn('Primary OCR (gemini-3.1-flash-lite) failed:', primaryInfo.logMessage);
+        if (!primaryInfo.retryable) {
+          throw fastErr;
+        }
         usedModel = 'gemini-4-hydrogen';
         const fallbackResp = await withTimeout(
           ai.models.generateContent({
@@ -552,7 +691,7 @@ async function startServer() {
               thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             },
           }),
-          20000,
+          14000,
           'OCR cadangan'
         );
         rawText = (fallbackResp.text ?? '').trim();
@@ -566,10 +705,13 @@ async function startServer() {
         data: parsed,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Gagal memproses OCR KTP.';
-      console.error('OCR KTP Error:', message);
-      const statusCode = message.includes('Waktu tunggu habis') ? 504 : 500;
-      res.status(statusCode).json({ error: message, elapsedMs: Date.now() - startedAt });
+      const info = normalizeGeminiOcrError(error);
+      console.error('OCR KTP Error:', info.logMessage);
+      res.status(info.httpStatus).json({
+        error: info.userMessage,
+        retryable: info.retryable,
+        elapsedMs: Date.now() - startedAt,
+      });
     }
   });
 

@@ -55,6 +55,7 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewModal';
 import { usePdfAutoOpenPreference } from '../utils/pdfAutoOpen';
 import { prepareTransparentPdfSignatures } from '../utils/signatureBgRemove';
+import { shouldSyncSettingsSnapshot } from '../utils/manualInputGuard';
 import {
   compressPdfAssetDataUrl,
   readFileAsDataUrl,
@@ -224,8 +225,18 @@ export const SettingsView: React.FC = () => {
     accountHolder: '',
   });
 
+  const lastSyncedSettingsJsonRef = useRef<string>(JSON.stringify(settings));
+  const formJsonRef = useRef<string>(JSON.stringify(form));
+  formJsonRef.current = JSON.stringify(form);
+
   useEffect(() => {
-    setForm(settings);
+    const incomingJson = JSON.stringify(settings);
+    if (shouldSyncSettingsSnapshot(formJsonRef.current, incomingJson, lastSyncedSettingsJsonRef.current)) {
+      lastSyncedSettingsJsonRef.current = incomingJson;
+      setForm(settings);
+    } else if (formJsonRef.current === lastSyncedSettingsJsonRef.current) {
+      lastSyncedSettingsJsonRef.current = incomingJson;
+    }
   }, [settings]);
 
   const hasUnsavedChanges = useMemo(
@@ -464,6 +475,7 @@ export const SettingsView: React.FC = () => {
             : 3,
       },
     };
+    lastSyncedSettingsJsonRef.current = JSON.stringify(sanitized);
     setForm(sanitized);
     await saveSettings(sanitized);
   };
@@ -804,7 +816,7 @@ export const SettingsView: React.FC = () => {
                       <label className="block text-xs font-semibold mb-1">Nama Perusahaan</label>
                       <input
                         value={form.companyName}
-                        onChange={(e) => setForm({ ...form, companyName: e.target.value })}
+                        onChange={(e) => setForm((prev) => ({ ...prev, companyName: e.target.value }))}
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
                     </div>
@@ -812,7 +824,7 @@ export const SettingsView: React.FC = () => {
                       <label className="block text-xs font-semibold mb-1">Tagline</label>
                       <input
                         value={form.companyTagline}
-                        onChange={(e) => setForm({ ...form, companyTagline: e.target.value })}
+                        onChange={(e) => setForm((prev) => ({ ...prev, companyTagline: e.target.value }))}
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
                     </div>
@@ -820,7 +832,7 @@ export const SettingsView: React.FC = () => {
                       <label className="block text-xs font-semibold mb-1">Telepon / WhatsApp Kantor</label>
                       <input
                         value={form.companyPhone}
-                        onChange={(e) => setForm({ ...form, companyPhone: e.target.value })}
+                        onChange={(e) => setForm((prev) => ({ ...prev, companyPhone: e.target.value }))}
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
                       />
                     </div>
@@ -829,7 +841,7 @@ export const SettingsView: React.FC = () => {
                       <input
                         type="email"
                         value={form.companyEmail}
-                        onChange={(e) => setForm({ ...form, companyEmail: e.target.value })}
+                        onChange={(e) => setForm((prev) => ({ ...prev, companyEmail: e.target.value }))}
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
                     </div>
@@ -837,7 +849,7 @@ export const SettingsView: React.FC = () => {
                       <label className="block text-xs font-semibold mb-1">Alamat Kantor / Gudang</label>
                       <input
                         value={form.companyAddress}
-                        onChange={(e) => setForm({ ...form, companyAddress: e.target.value })}
+                        onChange={(e) => setForm((prev) => ({ ...prev, companyAddress: e.target.value }))}
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
                     </div>
@@ -846,7 +858,7 @@ export const SettingsView: React.FC = () => {
                   <PhotoUploader
                     labels={['Logo Perusahaan (Untuk Header & PDF)']}
                     values={[form.companyLogo]}
-                    onChange={([logo]) => setForm({ ...form, companyLogo: logo || '' })}
+                    onChange={([logo]) => setForm((prev) => ({ ...prev, companyLogo: logo || '' }))}
                     entityType="company_settings"
                     entityId="logo"
                   />
@@ -859,7 +871,7 @@ export const SettingsView: React.FC = () => {
                       <label className="block text-xs font-semibold mb-1">Nama Owner</label>
                       <input
                         value={form.ownerName}
-                        onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
+                        onChange={(e) => setForm((prev) => ({ ...prev, ownerName: e.target.value }))}
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
                     </div>
@@ -867,7 +879,7 @@ export const SettingsView: React.FC = () => {
                       <label className="block text-xs font-semibold mb-1">Jabatan Owner</label>
                       <input
                         value={form.ownerTitle}
-                        onChange={(e) => setForm({ ...form, ownerTitle: e.target.value })}
+                        onChange={(e) => setForm((prev) => ({ ...prev, ownerTitle: e.target.value }))}
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
                     </div>
@@ -877,7 +889,7 @@ export const SettingsView: React.FC = () => {
                       </label>
                       <input
                         value={form.officerName || ''}
-                        onChange={(e) => setForm({ ...form, officerName: e.target.value })}
+                        onChange={(e) => setForm((prev) => ({ ...prev, officerName: e.target.value }))}
                         placeholder="Contoh: Andi Pratama (jika kosong menggunakan nama akun Google)"
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
@@ -889,7 +901,7 @@ export const SettingsView: React.FC = () => {
                     <SignaturePad
                       label="Tanda Tangan Permanen Owner (Otomatis Disematkan ke Invoice & Perjanjian PDF)"
                       value={form.ownerSignature}
-                      onChange={(sig) => setForm({ ...form, ownerSignature: sig })}
+                      onChange={(sig) => setForm((prev) => ({ ...prev, ownerSignature: sig }))}
                       height={130}
                     />
 
@@ -901,7 +913,9 @@ export const SettingsView: React.FC = () => {
                           min={20}
                           max={65}
                           value={form.ownerSigWidth}
-                          onChange={(e) => setForm({ ...form, ownerSigWidth: Number(e.target.value) })}
+                          onChange={(e) =>
+                            setForm((prev) => ({ ...prev, ownerSigWidth: Number(e.target.value) }))
+                          }
                           className="w-full accent-[#0284C7]"
                         />
                       </div>
@@ -912,7 +926,9 @@ export const SettingsView: React.FC = () => {
                           min={10}
                           max={35}
                           value={form.ownerSigHeight}
-                          onChange={(e) => setForm({ ...form, ownerSigHeight: Number(e.target.value) })}
+                          onChange={(e) =>
+                            setForm((prev) => ({ ...prev, ownerSigHeight: Number(e.target.value) }))
+                          }
                           className="w-full accent-[#0284C7]"
                         />
                       </div>
@@ -923,7 +939,9 @@ export const SettingsView: React.FC = () => {
                           min={-15}
                           max={15}
                           value={form.ownerSigOffsetX}
-                          onChange={(e) => setForm({ ...form, ownerSigOffsetX: Number(e.target.value) })}
+                          onChange={(e) =>
+                            setForm((prev) => ({ ...prev, ownerSigOffsetX: Number(e.target.value) }))
+                          }
                           className="w-full accent-[#0284C7]"
                         />
                       </div>
@@ -934,7 +952,9 @@ export const SettingsView: React.FC = () => {
                           min={-10}
                           max={10}
                           value={form.ownerSigOffsetY}
-                          onChange={(e) => setForm({ ...form, ownerSigOffsetY: Number(e.target.value) })}
+                          onChange={(e) =>
+                            setForm((prev) => ({ ...prev, ownerSigOffsetY: Number(e.target.value) }))
+                          }
                           className="w-full accent-[#0284C7]"
                         />
                       </div>
@@ -946,7 +966,7 @@ export const SettingsView: React.FC = () => {
                     <SignaturePad
                       label="Tanda Tangan Permanen Petugas (Otomatis Disematkan ke Transaksi, Invoice & Perjanjian PDF)"
                       value={form.officerSignature || ''}
-                      onChange={(sig) => setForm({ ...form, officerSignature: sig })}
+                      onChange={(sig) => setForm((prev) => ({ ...prev, officerSignature: sig }))}
                       height={130}
                     />
                   </div>
@@ -973,7 +993,10 @@ export const SettingsView: React.FC = () => {
                       key={preset.id}
                       type="button"
                       onClick={() =>
-                        setForm({ ...form, themePreset: preset.id as CompanySettings['themePreset'] })
+                        setForm((prev) => ({
+                          ...prev,
+                          themePreset: preset.id as CompanySettings['themePreset'],
+                        }))
                       }
                       className={`min-h-[46px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors ${
                         form.themePreset === preset.id
@@ -997,7 +1020,10 @@ export const SettingsView: React.FC = () => {
                   <select
                     value={form.fontFamily}
                     onChange={(e) =>
-                      setForm({ ...form, fontFamily: e.target.value as CompanySettings['fontFamily'] })
+                      setForm((prev) => ({
+                        ...prev,
+                        fontFamily: e.target.value as CompanySettings['fontFamily'],
+                      }))
                     }
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
                   >
@@ -1011,12 +1037,12 @@ export const SettingsView: React.FC = () => {
                     <input
                       type="color"
                       value={form.customBgColor || '#F8FAFC'}
-                      onChange={(e) => setForm({ ...form, customBgColor: e.target.value })}
+                      onChange={(e) => setForm((prev) => ({ ...prev, customBgColor: e.target.value }))}
                       className="h-11 w-14 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer"
                     />
                     <input
                       value={form.customBgColor}
-                      onChange={(e) => setForm({ ...form, customBgColor: e.target.value })}
+                      onChange={(e) => setForm((prev) => ({ ...prev, customBgColor: e.target.value }))}
                       className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
                     />
                   </div>
@@ -1046,23 +1072,24 @@ export const SettingsView: React.FC = () => {
                     <textarea
                       rows={2}
                       value={clause}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          contractClauses: form.contractClauses.map((c, i) =>
-                            i === idx ? e.target.value : c
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setForm((prev) => ({
+                          ...prev,
+                          contractClauses: (prev.contractClauses || []).map((c, i) =>
+                            i === idx ? nextVal : c
                           ),
-                        })
-                      }
+                        }));
+                      }}
                       className="flex-1 p-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed"
                     />
                     <button
                       type="button"
                       onClick={() =>
-                        setForm({
-                          ...form,
-                          contractClauses: form.contractClauses.filter((_, i) => i !== idx),
-                        })
+                        setForm((prev) => ({
+                          ...prev,
+                          contractClauses: (prev.contractClauses || []).filter((_, i) => i !== idx),
+                        }))
                       }
                       aria-label={`Hapus pasal ${idx + 1}`}
                       className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 text-red-500 flex items-center justify-center hover:bg-red-50"
@@ -1084,10 +1111,11 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   onClick={() => {
                     if (!newClause.trim()) return;
-                    setForm({
-                      ...form,
-                      contractClauses: [...(form.contractClauses || []), newClause.trim()],
-                    });
+                    const trimmedClause = newClause.trim();
+                    setForm((prev) => ({
+                      ...prev,
+                      contractClauses: [...(prev.contractClauses || []), trimmedClause],
+                    }));
                     setNewClause('');
                   }}
                   className="min-h-[44px] px-4 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0284C7] whitespace-nowrap"
@@ -2423,13 +2451,13 @@ export const SettingsView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() =>
-                              setForm({
-                                ...form,
+                              setForm((prev) => ({
+                                ...prev,
                                 paymentMethods: {
-                                  ...form.paymentMethods,
-                                  banks: form.paymentMethods.banks.filter((_, idx) => idx !== i),
+                                  ...prev.paymentMethods,
+                                  banks: (prev.paymentMethods.banks || []).filter((_, idx) => idx !== i),
                                 },
-                              })
+                              }))
                             }
                             className="min-h-[36px] px-2.5 rounded-lg text-red-600 font-semibold hover:bg-red-50"
                           >
@@ -2443,19 +2471,19 @@ export const SettingsView: React.FC = () => {
                   <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <input
                       value={newBank.bankName}
-                      onChange={(e) => setNewBank({ ...newBank, bankName: e.target.value })}
+                      onChange={(e) => setNewBank((prev) => ({ ...prev, bankName: e.target.value }))}
                       placeholder="Nama Bank (BCA/BRI)"
                       className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
                     />
                     <input
                       value={newBank.accountNumber}
-                      onChange={(e) => setNewBank({ ...newBank, accountNumber: e.target.value })}
+                      onChange={(e) => setNewBank((prev) => ({ ...prev, accountNumber: e.target.value }))}
                       placeholder="No. Rekening"
                       className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
                     />
                     <input
                       value={newBank.accountHolder}
-                      onChange={(e) => setNewBank({ ...newBank, accountHolder: e.target.value })}
+                      onChange={(e) => setNewBank((prev) => ({ ...prev, accountHolder: e.target.value }))}
                       placeholder="Atas Nama"
                       className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
                     />
@@ -2463,13 +2491,14 @@ export const SettingsView: React.FC = () => {
                       type="button"
                       onClick={() => {
                         if (!newBank.bankName || !newBank.accountNumber) return;
-                        setForm({
-                          ...form,
+                        const bankToAdd = { ...newBank };
+                        setForm((prev) => ({
+                          ...prev,
                           paymentMethods: {
-                            ...form.paymentMethods,
-                            banks: [...(form.paymentMethods.banks || []), newBank],
+                            ...prev.paymentMethods,
+                            banks: [...(prev.paymentMethods.banks || []), bankToAdd],
                           },
-                        });
+                        }));
                         setNewBank({ bankName: '', accountNumber: '', accountHolder: '' });
                       }}
                       className="min-h-[44px] px-3 rounded-xl bg-[#0A2540] text-white text-xs font-semibold hover:bg-[#0284C7]"
@@ -2485,12 +2514,13 @@ export const SettingsView: React.FC = () => {
                       <input
                         type="checkbox"
                         checked={form.paymentMethods.cashEnabled}
-                        onChange={(e) =>
-                          setForm({
-                            ...form,
-                            paymentMethods: { ...form.paymentMethods, cashEnabled: e.target.checked },
-                          })
-                        }
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setForm((prev) => ({
+                            ...prev,
+                            paymentMethods: { ...prev.paymentMethods, cashEnabled: checked },
+                          }));
+                        }}
                         className="w-4 h-4 accent-[#0284C7]"
                       />
                       Aktifkan Pembayaran Tunai
@@ -2499,12 +2529,13 @@ export const SettingsView: React.FC = () => {
                       <input
                         type="checkbox"
                         checked={form.paymentMethods.qrisEnabled}
-                        onChange={(e) =>
-                          setForm({
-                            ...form,
-                            paymentMethods: { ...form.paymentMethods, qrisEnabled: e.target.checked },
-                          })
-                        }
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setForm((prev) => ({
+                            ...prev,
+                            paymentMethods: { ...prev.paymentMethods, qrisEnabled: checked },
+                          }));
+                        }}
                         className="w-4 h-4 accent-[#0284C7]"
                       />
                       Aktifkan QRIS (Tampil di Invoice PDF)
@@ -2516,10 +2547,10 @@ export const SettingsView: React.FC = () => {
                       labels={['Gambar QRIS Pembayaran']}
                       values={[form.paymentMethods.qrisImage]}
                       onChange={([qr]) =>
-                        setForm({
-                          ...form,
-                          paymentMethods: { ...form.paymentMethods, qrisImage: qr || '' },
-                        })
+                        setForm((prev) => ({
+                          ...prev,
+                          paymentMethods: { ...prev.paymentMethods, qrisImage: qr || '' },
+                        }))
                       }
                     />
                   )}
@@ -2535,12 +2566,13 @@ export const SettingsView: React.FC = () => {
                 <input
                   type="checkbox"
                   checked={form.notifications.enabled}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      notifications: { ...form.notifications, enabled: e.target.checked },
-                    })
-                  }
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setForm((prev) => ({
+                      ...prev,
+                      notifications: { ...prev.notifications, enabled: checked },
+                    }));
+                  }}
                   className="w-4 h-4 accent-[#0284C7]"
                 />
                 Aktifkan pengingat jatuh tempo browser
@@ -2555,13 +2587,13 @@ export const SettingsView: React.FC = () => {
                   max={14}
                   value={form.notifications.remindDaysBefore}
                   onChange={(val) =>
-                    setForm({
-                      ...form,
+                    setForm((prev) => ({
+                      ...prev,
                       notifications: {
-                        ...form.notifications,
+                        ...prev.notifications,
                         remindDaysBefore: val,
                       },
-                    })
+                    }))
                   }
                   placeholder="3"
                   className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono tabular-nums"
@@ -2605,15 +2637,16 @@ export const SettingsView: React.FC = () => {
                   max={1400}
                   step={100}
                   value={form.photoCompression.maxDimensionPx}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setForm((prev) => ({
+                      ...prev,
                       photoCompression: {
-                        ...form.photoCompression,
-                        maxDimensionPx: Number(e.target.value),
+                        ...prev.photoCompression,
+                        maxDimensionPx: val,
                       },
-                    })
-                  }
+                    }));
+                  }}
                   className="w-full accent-[#0284C7]"
                 />
                 <div className="flex justify-between text-[10px] text-slate-400 font-mono">
@@ -2636,15 +2669,16 @@ export const SettingsView: React.FC = () => {
                   max={0.9}
                   step={0.05}
                   value={form.photoCompression.quality}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setForm((prev) => ({
+                      ...prev,
                       photoCompression: {
-                        ...form.photoCompression,
-                        quality: Number(e.target.value),
+                        ...prev.photoCompression,
+                        quality: val,
                       },
-                    })
-                  }
+                    }));
+                  }}
                   className="w-full accent-[#0284C7]"
                 />
                 <div className="flex justify-between text-[10px] text-slate-400 font-mono">

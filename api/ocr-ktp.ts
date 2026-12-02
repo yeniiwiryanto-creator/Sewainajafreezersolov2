@@ -155,6 +155,153 @@ function parseJsonSafely(raw: string): Record<string, unknown> {
   return JSON.parse(cleaned || '{}') as Record<string, unknown>;
 }
 
+function normalizeGeminiOcrError(error: unknown): {
+  httpStatus: number;
+  retryable: boolean;
+  userMessage: string;
+  logMessage: string;
+} {
+  if (error instanceof HttpError) {
+    return {
+      httpStatus: error.statusCode,
+      retryable: error.statusCode >= 500 || error.statusCode === 429 || error.statusCode === 408,
+      userMessage: error.message,
+      logMessage: error.message,
+    };
+  }
+
+  const rawMessage = error instanceof Error ? error.message : String(error ?? 'Gagal memproses OCR KTP.');
+  const errObj = (error && typeof error === 'object' ? error : {}) as {
+    status?: unknown;
+    statusCode?: unknown;
+    code?: unknown;
+  };
+
+  let extractedCode =
+    typeof errObj.status === 'number'
+      ? errObj.status
+      : typeof errObj.statusCode === 'number'
+        ? errObj.statusCode
+        : typeof errObj.code === 'number'
+          ? errObj.code
+          : undefined;
+  let extractedStatus = '';
+  let extractedMsg = rawMessage;
+
+  const jsonStart = rawMessage.indexOf('{');
+  const jsonEnd = rawMessage.lastIndexOf('}');
+  if (jsonStart !== -1 && jsonEnd > jsonStart) {
+    try {
+      const parsed = JSON.parse(rawMessage.slice(jsonStart, jsonEnd + 1)) as {
+        error?: { code?: unknown; status?: unknown; message?: unknown };
+      };
+      if (parsed?.error) {
+        if (typeof parsed.error.code === 'number') extractedCode = parsed.error.code;
+        if (typeof parsed.error.status === 'string') extractedStatus = parsed.error.status;
+        if (typeof parsed.error.message === 'string') extractedMsg = parsed.error.message;
+      }
+    } catch {
+      // Ignore malformed JSON inside error message
+    }
+  }
+
+  const combined = `${extractedCode ?? ''} ${extractedStatus} ${extractedMsg} ${rawMessage}`.toLowerCase();
+
+  if (rawMessage.includes('Waktu tunggu habis') || combined.includes('timeout') || combined.includes('etimedout')) {
+    return {
+      httpStatus: 504,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (
+    extractedCode === 503 ||
+    extractedCode === 502 ||
+    extractedCode === 504 ||
+    extractedCode === 408 ||
+    extractedStatus === 'UNAVAILABLE' ||
+    combined.includes('503') ||
+    combined.includes('502') ||
+    combined.includes('504') ||
+    combined.includes('service unavailable') ||
+    combined.includes('high demand') ||
+    combined.includes('overloaded') ||
+    combined.includes('econnreset') ||
+    combined.includes('fetch failed')
+  ) {
+    const httpStatus = extractedCode === 502 || extractedCode === 504 ? extractedCode : 503;
+    return {
+      httpStatus,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (
+    extractedCode === 429 ||
+    extractedStatus === 'RESOURCE_EXHAUSTED' ||
+    combined.includes('resource_exhausted') ||
+    combined.includes('too many requests') ||
+    combined.includes('quota')
+  ) {
+    return {
+      httpStatus: 429,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (
+    extractedCode === 400 &&
+    (combined.includes('api_key_invalid') || combined.includes('api key not valid'))
+  ) {
+    return {
+      httpStatus: 400,
+      retryable: false,
+      userMessage: 'Konfigurasi kunci API Gemini belum valid. Silakan isi biodata pelanggan secara manual.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (extractedCode === 403 || extractedStatus === 'PERMISSION_DENIED') {
+    return {
+      httpStatus: 403,
+      retryable: false,
+      userMessage: 'Akses layanan AI sedang dibatasi oleh server. Silakan isi biodata pelanggan secara manual.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (extractedCode === 404 || extractedStatus === 'NOT_FOUND') {
+    return {
+      httpStatus: 503,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  if (error instanceof SyntaxError) {
+    return {
+      httpStatus: 502,
+      retryable: true,
+      userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      logMessage: rawMessage,
+    };
+  }
+
+  return {
+    httpStatus: 500,
+    retryable: true,
+    userMessage: 'Server AI sedang sibuk. Silakan coba beberapa saat lagi.',
+    logMessage: rawMessage,
+  };
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const startedAt = Date.now();
 
@@ -168,8 +315,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       sendJson(res, 503, {
-        error:
-          'GEMINI_API_KEY belum dikonfigurasi di server. Tambahkan GEMINI_API_KEY di Vercel Project Settings > Environment Variables lalu redeploy.',
+        error: 'Layanan pemindaian AI belum dikonfigurasi di server. Silakan isi biodata pelanggan secara manual.',
+        retryable: false,
       });
       return;
     }
@@ -179,12 +326,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const mimeType = body.mimeType;
 
     if (!imageBase64 || typeof imageBase64 !== 'string') {
-      sendJson(res, 400, { error: 'Gambar KTP tidak ditemukan.' });
+      sendJson(res, 400, { error: 'Gambar KTP tidak ditemukan.', retryable: false });
       return;
     }
 
     if (imageBase64.length > MAX_BODY_BYTES) {
-      sendJson(res, 413, { error: 'Ukuran gambar KTP terlalu besar. Maksimal 6 MB.' });
+      sendJson(res, 413, { error: 'Ukuran gambar KTP terlalu besar. Maksimal 6 MB.', retryable: false });
       return;
     }
 
@@ -193,7 +340,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       : imageBase64.trim();
 
     if (!cleanedBase64) {
-      sendJson(res, 400, { error: 'Data base64 gambar KTP tidak valid.' });
+      sendJson(res, 400, { error: 'Data gambar KTP tidak valid.', retryable: false });
       return;
     }
 
@@ -251,15 +398,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           },
         }),
-        14000,
+        12000,
         'OCR cepat'
       );
       rawText = (fastResp.text ?? '').trim();
     } catch (fastErr) {
-      console.warn(
-        'Primary OCR (gemini-3.1-flash-lite) fallback triggered:',
-        fastErr instanceof Error ? fastErr.message : fastErr
-      );
+      const primaryInfo = normalizeGeminiOcrError(fastErr);
+      console.warn('Primary OCR (gemini-3.1-flash-lite) failed:', primaryInfo.logMessage);
+      if (!primaryInfo.retryable) {
+        throw fastErr;
+      }
       usedModel = 'gemini-4-hydrogen';
       const fallbackResp = await withTimeout(
         ai.models.generateContent({
@@ -271,7 +419,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           },
         }),
-        14000,
+        12000,
         'OCR cadangan'
       );
       rawText = (fallbackResp.text ?? '').trim();
@@ -285,16 +433,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       data: parsed,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Gagal memproses OCR KTP.';
-    console.error('Vercel OCR KTP Error:', message);
-    const statusCode =
-      error instanceof HttpError
-        ? error.statusCode
-        : message.includes('Waktu tunggu habis')
-          ? 504
-          : 500;
-    sendJson(res, statusCode, {
-      error: message,
+    const info = normalizeGeminiOcrError(error);
+    console.error('Vercel OCR KTP Error:', info.logMessage);
+    sendJson(res, info.httpStatus, {
+      error: info.userMessage,
+      retryable: info.retryable,
       elapsedMs: Date.now() - startedAt,
     });
   }

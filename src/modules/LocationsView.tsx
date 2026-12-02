@@ -1,11 +1,21 @@
-import React, { useMemo, useState } from 'react';
-import { Crosshair, ExternalLink, MapPin, Save } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Check, Crosshair, ExternalLink, MapPin, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { buildGoogleMapsUrl } from '../utils/format';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 import { GoogleMapPicker } from '../components/GoogleMapPicker';
 import { parseSignedDecimalInput } from '../utils/numericInput';
+
+interface PendingLocationPrefill {
+  sourceLabel: string;
+  namaUsaha: string;
+  alamatLokasi: string;
+  gpsLat: string;
+  gpsLng: string;
+  gpsAccuracy: number | null;
+  fotoLokasi: string[];
+}
 
 export const LocationsView: React.FC = () => {
   const { data, upsertRecord, notify } = useApp();
@@ -18,18 +28,33 @@ export const LocationsView: React.FC = () => {
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [fotoLokasi, setFotoLokasi] = useState<string[]>(['', '']);
   const [saving, setSaving] = useState(false);
+  const [pendingPrefill, setPendingPrefill] = useState<PendingLocationPrefill | null>(null);
+  const manualEditedRef = useRef(false);
+
+  const hasExistingInputs = Boolean(
+    namaUsaha.trim() || alamatLokasi.trim() || gpsLat.trim() || gpsLng.trim()
+  );
+
+  const applyPrefill = (prefill: PendingLocationPrefill) => {
+    setNamaUsaha(prefill.namaUsaha);
+    setAlamatLokasi(prefill.alamatLokasi);
+    setGpsLat(prefill.gpsLat);
+    setGpsLng(prefill.gpsLng);
+    setGpsAccuracy(prefill.gpsAccuracy);
+    if (prefill.fotoLokasi.some(Boolean)) {
+      setFotoLokasi(prefill.fotoLokasi);
+    }
+    manualEditedRef.current = false;
+    setPendingPrefill(null);
+  };
 
   const handleSelectUnit = (unitId: string) => {
     setSelectedUnitId(unitId);
     const unit = data.freezer_units.find((u) => u.id === unitId);
     if (!unit) return;
-    setAlamatLokasi(unit.lokasiUnit || '');
-    setGpsLat(typeof unit.gpsLat === 'number' ? String(unit.gpsLat) : '');
-    setGpsLng(typeof unit.gpsLng === 'number' ? String(unit.gpsLng) : '');
-    setGpsAccuracy(unit.gpsAccuracy ?? null);
-    setFotoLokasi([unit.fotoLokasi?.[0] || '', unit.fotoLokasi?.[1] || '']);
 
-    // Find linked customer from active transaction if any
+    let nextNamaUsaha = '';
+    let nextAlamat = unit.lokasiUnit || '';
     const item = data.transaction_unit_items.find((i) => i.unitId === unitId);
     if (item) {
       const tx = data.transactions.find((t) => t.id === item.transactionId);
@@ -37,10 +62,26 @@ export const LocationsView: React.FC = () => {
         setSelectedCustomerId(tx.customerId);
         const cust = data.customers.find((c) => c.id === tx.customerId);
         if (cust) {
-          setNamaUsaha(cust.namaUsaha || '');
-          if (!unit.lokasiUnit) setAlamatLokasi(cust.lokasiPenggunaanDefault || tx.lokasiPenggunaan || '');
+          nextNamaUsaha = cust.namaUsaha || '';
+          if (!unit.lokasiUnit) nextAlamat = cust.lokasiPenggunaanDefault || tx.lokasiPenggunaan || '';
         }
       }
+    }
+
+    const candidate: PendingLocationPrefill = {
+      sourceLabel: `Unit ${unit.kodeUnit}`,
+      namaUsaha: nextNamaUsaha,
+      alamatLokasi: nextAlamat,
+      gpsLat: typeof unit.gpsLat === 'number' ? String(unit.gpsLat) : '',
+      gpsLng: typeof unit.gpsLng === 'number' ? String(unit.gpsLng) : '',
+      gpsAccuracy: unit.gpsAccuracy ?? null,
+      fotoLokasi: [unit.fotoLokasi?.[0] || '', unit.fotoLokasi?.[1] || ''],
+    };
+
+    if (manualEditedRef.current && hasExistingInputs) {
+      setPendingPrefill(candidate);
+    } else {
+      applyPrefill(candidate);
     }
   };
 
@@ -48,14 +89,23 @@ export const LocationsView: React.FC = () => {
     setSelectedCustomerId(custId);
     const cust = data.customers.find((c) => c.id === custId);
     if (!cust) return;
-    setNamaUsaha(cust.namaUsaha || '');
-    setAlamatLokasi(cust.lokasiPenggunaanDefault || '');
     const effLat = cust.lokasiPenggunaanLat ?? cust.gpsLat;
     const effLng = cust.lokasiPenggunaanLng ?? cust.gpsLng;
-    setGpsLat(typeof effLat === 'number' ? String(effLat) : '');
-    setGpsLng(typeof effLng === 'number' ? String(effLng) : '');
-    setGpsAccuracy(cust.gpsAccuracy ?? null);
-    setFotoLokasi([cust.fotoLokasiFreezer || '', cust.fotoLokasiDepan || '']);
+    const candidate: PendingLocationPrefill = {
+      sourceLabel: `Pelanggan ${cust.nama}`,
+      namaUsaha: cust.namaUsaha || '',
+      alamatLokasi: cust.lokasiPenggunaanDefault || '',
+      gpsLat: typeof effLat === 'number' ? String(effLat) : '',
+      gpsLng: typeof effLng === 'number' ? String(effLng) : '',
+      gpsAccuracy: cust.gpsAccuracy ?? null,
+      fotoLokasi: [cust.fotoLokasiFreezer || '', cust.fotoLokasiDepan || ''],
+    };
+
+    if (manualEditedRef.current && hasExistingInputs) {
+      setPendingPrefill(candidate);
+    } else {
+      applyPrefill(candidate);
+    }
   };
 
   const handleCaptureGps = () => {
@@ -197,6 +247,37 @@ export const LocationsView: React.FC = () => {
           </div>
         </div>
 
+        {pendingPrefill && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-bold text-amber-900">
+                Data lokasi tersimpan ditemukan untuk {pendingPrefill.sourceLabel}
+              </p>
+              <p className="text-[11px] text-amber-800 truncate mt-0.5">
+                {pendingPrefill.namaUsaha ? `${pendingPrefill.namaUsaha} · ` : ''}
+                {pendingPrefill.alamatLokasi || 'Koordinat GPS tersedia'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => applyPrefill(pendingPrefill)}
+                className="min-h-[36px] px-3 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0369A1]"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Terapkan Data
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingPrefill(null)}
+                className="min-h-[36px] px-3 rounded-lg border border-amber-300 bg-white text-amber-900 text-[11px] font-semibold hover:bg-amber-100"
+              >
+                Pertahankan Input Manual
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
             <label className="block text-xs font-semibold text-[#172B4D] mb-1">
@@ -204,7 +285,10 @@ export const LocationsView: React.FC = () => {
             </label>
             <input
               value={namaUsaha}
-              onChange={(e) => setNamaUsaha(e.target.value)}
+              onChange={(e) => {
+                manualEditedRef.current = true;
+                setNamaUsaha(e.target.value);
+              }}
               placeholder="Mis. Kedai Es Krim Manahan"
               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
             />
@@ -239,7 +323,10 @@ export const LocationsView: React.FC = () => {
           <textarea
             rows={2}
             value={alamatLokasi}
-            onChange={(e) => setAlamatLokasi(e.target.value)}
+            onChange={(e) => {
+              manualEditedRef.current = true;
+              setAlamatLokasi(e.target.value);
+            }}
             placeholder="Jl. Slamet Riyadi No. ..., Surakarta"
             className="w-full p-3 rounded-xl border border-slate-300 text-sm"
           />
@@ -252,7 +339,10 @@ export const LocationsView: React.FC = () => {
               type="text"
               inputMode="decimal"
               value={gpsLat}
-              onChange={(e) => setGpsLat(parseSignedDecimalInput(e.target.value).display)}
+              onChange={(e) => {
+                manualEditedRef.current = true;
+                setGpsLat(parseSignedDecimalInput(e.target.value).display);
+              }}
               placeholder="-7.566600"
               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
             />
@@ -263,7 +353,10 @@ export const LocationsView: React.FC = () => {
               type="text"
               inputMode="decimal"
               value={gpsLng}
-              onChange={(e) => setGpsLng(parseSignedDecimalInput(e.target.value).display)}
+              onChange={(e) => {
+                manualEditedRef.current = true;
+                setGpsLng(parseSignedDecimalInput(e.target.value).display);
+              }}
               placeholder="110.816700"
               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
             />
@@ -294,7 +387,10 @@ export const LocationsView: React.FC = () => {
             reverseGeocodeOnMove
             addressText={alamatLokasi}
             searchPlaceholder="Cari alamat outlet / lokasi pemasangan freezer..."
-            onAddressInputChange={setAlamatLokasi}
+            onAddressInputChange={(val) => {
+              manualEditedRef.current = true;
+              setAlamatLokasi(val);
+            }}
             heightClass="h-[240px] sm:h-[280px]"
             markerLabel="Lokasi Penggunaan Freezer (geser marker untuk menyesuaikan)"
             helperText="Tahan & geser marker di peta (atau aktifkan mode Satelit) lalu klik Simpan Lokasi & GPS."

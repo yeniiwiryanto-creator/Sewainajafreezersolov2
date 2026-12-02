@@ -13,6 +13,7 @@ import {
   MapPin,
   Plus,
   Receipt,
+  RefreshCw,
   Save,
   ScanLine,
   Search,
@@ -47,6 +48,15 @@ import {
   type OverviewMapPoint,
 } from '../components/GoogleMapPicker';
 import { DecimalInput } from '../components/NumericInput';
+import {
+  OcrKtpError,
+  requestKtpOcrWithRetry,
+  sanitizeOcrErrorMessage,
+} from '../utils/ocrKtpClient';
+import {
+  partitionAutomatedUpdates,
+  type ConfirmableFieldCandidate,
+} from '../utils/manualInputGuard';
 
 const EMPTY_CUSTOMER = (userId: string, existingCodes: string[]): Customer => ({
   id: generateId('cust'),
@@ -149,20 +159,45 @@ export const CustomersView: React.FC = () => {
   const [ocrLastDurationSec, setOcrLastDurationSec] = useState<number | null>(null);
   const [ocrConfidence, setOcrConfidence] = useState<OcrConfidenceMap>({});
   const [heldFields, setHeldFields] = useState<Array<{ label: string; custKey: keyof Customer; value: string; confidence: number }>>([]);
+  const [ocrConflictFields, setOcrConflictFields] = useState<
+    Array<ConfirmableFieldCandidate<Extract<keyof Customer, string>> & { existingValue: string }>
+  >([]);
+  const [pendingExternalFields, setPendingExternalFields] = useState<
+    Array<ConfirmableFieldCandidate<Extract<keyof Customer, string>> & { existingValue: string }>
+  >([]);
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrAbortReasonRef = useRef<'user' | 'timeout' | null>(null);
+  const ocrInFlightRef = useRef(false);
+  const lastOcrImageRef = useRef<{ dataUrl: string; mimeType: string } | null>(null);
+  const editingRef = useRef<Customer | null>(null);
+  editingRef.current = editing;
+  const handledNavIntentRef = useRef<string | null>(null);
 
-  // Auto-geocode KTP address state
+  // Manual-confirmed geocode KTP address state
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoStatus, setGeoStatus] = useState('');
   const [pinMode, setPinMode] = useState<'auto' | 'manual' | 'gps' | null>(null);
-  const manualPinAddrRef = useRef<string | null>(null);
-  const initialEditAddrRef = useRef<string | null>(null);
+  const [pendingKtpGeoConfirm, setPendingKtpGeoConfirm] = useState<{
+    lat: number;
+    lng: number;
+    googleMapsUrl: string;
+  } | null>(null);
 
   // Default freezer usage location geocode & visual map state
   const [usageGeoLoading, setUsageGeoLoading] = useState(false);
   const [usageGeoStatus, setUsageGeoStatus] = useState('');
   const [usagePinMode, setUsagePinMode] = useState<'auto' | 'manual' | 'gps' | 'ktp' | null>(null);
+  const [pendingUsageGeoConfirm, setPendingUsageGeoConfirm] = useState<{
+    lat: number;
+    lng: number;
+    googleMapsUrl: string;
+  } | null>(null);
+  const [pendingUsageCopyConfirm, setPendingUsageCopyConfirm] = useState<{
+    addr: string;
+    lat: number | null;
+    lng: number | null;
+    mapsUrl: string;
+  } | null>(null);
 
   useEffect(() => {
     setDetailPinDraft(null);
@@ -188,91 +223,47 @@ export const CustomersView: React.FC = () => {
     editing?.provinsi,
   ]);
 
-  const hasEnoughKtpAddress = Boolean(
-    editing &&
-      (editing.alamatKtp.trim().length >= 4 ||
-        editing.kelurahanDesa.trim().length >= 3 ||
-        editing.kecamatan.trim().length >= 3)
-  );
-
-  useEffect(() => {
-    if (!editing || !hasEnoughKtpAddress) return;
-    if (manualPinAddrRef.current === ktpAddressQuery) return;
-    if (
-      initialEditAddrRef.current === ktpAddressQuery &&
-      typeof editing.gpsLat === 'number' &&
-      typeof editing.gpsLng === 'number'
-    ) {
+  const handleManualGeocodeKtp = async () => {
+    const current = editingRef.current;
+    if (!current || !ktpAddressQuery || ktpAddressQuery.length < 4) {
+      notify('Lengkapi alamat KTP terlebih dahulu.', 'warning');
       return;
     }
+    setGeoLoading(true);
+    setGeoStatus('Mencari titik peta dari alamat KTP...');
+    try {
+      const res = await geocodeAddressViaProxy(ktpAddressQuery);
+      if (res.found && res.result) {
+        const lat = Number(res.result.lat.toFixed(6));
+        const lng = Number(res.result.lng.toFixed(6));
+        const mapsUrl = buildGoogleMapsUrl(lat, lng);
+        const latest = editingRef.current;
+        const hasManualCoords =
+          latest &&
+          typeof latest.gpsLat === 'number' &&
+          typeof latest.gpsLng === 'number' &&
+          (Math.abs(latest.gpsLat - lat) > 0.00001 || Math.abs(latest.gpsLng - lng) > 0.00001);
 
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        setGeoLoading(true);
-        setGeoStatus('Mencari koordinat otomatis dari alamat KTP...');
-        const res = await geocodeAddressViaProxy(ktpAddressQuery, controller.signal);
-        if (controller.signal.aborted) return;
-        if (res.found && res.result) {
-          const lat = Number(res.result.lat.toFixed(6));
-          const lng = Number(res.result.lng.toFixed(6));
+        if (hasManualCoords) {
+          setPendingKtpGeoConfirm({ lat, lng, googleMapsUrl: mapsUrl });
+          setGeoStatus('Koordinat baru ditemukan. Konfirmasi apakah ingin mengganti titik yang sudah ada.');
+          notify('Koordinat baru ditemukan — konfirmasi sebelum menimpa titik manual.', 'info');
+        } else {
+          setPendingKtpGeoConfirm(null);
           setEditing((prev) =>
             prev
               ? {
                   ...prev,
                   gpsLat: lat,
                   gpsLng: lng,
-                  googleMapsUrl: buildGoogleMapsUrl(lat, lng),
+                  googleMapsUrl: mapsUrl,
                 }
               : prev
           );
-          setGeoStatus('Koordinat otomatis terisi dari alamat KTP. Geser pin jika perlu penyesuaian.');
           setPinMode('auto');
-        } else {
-          setGeoStatus(res.error || 'Alamat KTP belum ditemukan di peta. Silakan geser pin manual.');
+          setGeoStatus('Koordinat berhasil diperbarui dari alamat KTP.');
+          notify('Koordinat peta diperbarui sesuai alamat KTP.', 'success');
         }
-      } catch (err) {
-        if (!(err instanceof DOMException && err.name === 'AbortError')) {
-          setGeoStatus('Gagal mencari koordinat otomatis. Anda dapat memilih titik manual di peta.');
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setGeoLoading(false);
-        }
-      }
-    }, 800);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [ktpAddressQuery, hasEnoughKtpAddress, editing?.id]);
-
-  const handleManualGeocodeKtp = async () => {
-    if (!editing || !ktpAddressQuery || ktpAddressQuery.length < 4) {
-      notify('Lengkapi alamat KTP terlebih dahulu.', 'warning');
-      return;
-    }
-    manualPinAddrRef.current = null;
-    setGeoLoading(true);
-    setGeoStatus('Menyelaraskan titik peta dari alamat KTP...');
-    try {
-      const res = await geocodeAddressViaProxy(ktpAddressQuery);
-      if (res.found && res.result) {
-        const lat = Number(res.result.lat.toFixed(6));
-        const lng = Number(res.result.lng.toFixed(6));
-        setEditing((prev) =>
-          prev
-            ? {
-                ...prev,
-                gpsLat: lat,
-                gpsLng: lng,
-                googleMapsUrl: buildGoogleMapsUrl(lat, lng),
-              }
-            : prev
-        );
-        setGeoStatus('Koordinat berhasil diperbarui dari alamat KTP.');
-        notify('Koordinat peta diperbarui sesuai alamat KTP.', 'success');
       } else {
         setGeoStatus(res.error || 'Alamat tidak ditemukan. Silakan klik peta secara manual.');
         notify(res.error || 'Alamat KTP tidak ditemukan di OpenStreetMap.', 'warning');
@@ -285,8 +276,9 @@ export const CustomersView: React.FC = () => {
   };
 
   const handleGeocodeUsageLocation = async () => {
-    if (!editing) return;
-    const query = (editing.lokasiPenggunaanDefault || '').trim();
+    const current = editingRef.current;
+    if (!current) return;
+    const query = (current.lokasiPenggunaanDefault || '').trim();
     if (query.length < 4) {
       notify('Isi alamat lokasi penggunaan freezer terlebih dahulu (min. 4 karakter).', 'warning');
       return;
@@ -299,20 +291,35 @@ export const CustomersView: React.FC = () => {
         const lat = Number(res.result.lat.toFixed(6));
         const lng = Number(res.result.lng.toFixed(6));
         const mapsUrl = buildGoogleMapsUrl(lat, lng);
-        setEditing((prev) =>
-          prev
-            ? {
-                ...prev,
-                lokasiPenggunaanLat: lat,
-                lokasiPenggunaanLng: lng,
-                lokasiPenggunaanMapsUrl: mapsUrl,
-                googleMapsUrl: prev.googleMapsUrl || mapsUrl,
-              }
-            : prev
-        );
-        setUsagePinMode('auto');
-        setUsageGeoStatus('Titik koordinat ditemukan dari alamat lokasi penggunaan. Geser marker untuk presisi.');
-        notify('Titik peta lokasi penggunaan freezer berhasil ditemukan.', 'success');
+        const latest = editingRef.current;
+        const hasManualCoords =
+          latest &&
+          typeof latest.lokasiPenggunaanLat === 'number' &&
+          typeof latest.lokasiPenggunaanLng === 'number' &&
+          (Math.abs(latest.lokasiPenggunaanLat - lat) > 0.00001 ||
+            Math.abs(latest.lokasiPenggunaanLng - lng) > 0.00001);
+
+        if (hasManualCoords) {
+          setPendingUsageGeoConfirm({ lat, lng, googleMapsUrl: mapsUrl });
+          setUsageGeoStatus('Titik baru ditemukan — konfirmasi jika ingin mengganti koordinat lokasi saat ini.');
+          notify('Titik peta baru ditemukan — konfirmasi sebelum menimpa koordinat yang ada.', 'info');
+        } else {
+          setPendingUsageGeoConfirm(null);
+          setEditing((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  lokasiPenggunaanLat: lat,
+                  lokasiPenggunaanLng: lng,
+                  lokasiPenggunaanMapsUrl: mapsUrl,
+                  googleMapsUrl: prev.googleMapsUrl || mapsUrl,
+                }
+              : prev
+          );
+          setUsagePinMode('auto');
+          setUsageGeoStatus('Titik koordinat ditemukan dari alamat lokasi penggunaan. Geser marker untuk presisi.');
+          notify('Titik peta lokasi penggunaan freezer berhasil ditemukan.', 'success');
+        }
       } else {
         setUsageGeoStatus(res.error || 'Alamat lokasi tidak ditemukan. Silakan cari lewat kolom peta atau klik peta manual.');
         notify(res.error || 'Alamat lokasi penggunaan tidak ditemukan di OpenStreetMap.', 'warning');
@@ -325,7 +332,7 @@ export const CustomersView: React.FC = () => {
   };
 
   const handleCaptureUsageGps = () => {
-    if (!editing) return;
+    if (!editingRef.current) return;
     if (!navigator.geolocation) {
       notify('Geolocation tidak tersedia di browser ini.', 'error');
       return;
@@ -335,6 +342,7 @@ export const CustomersView: React.FC = () => {
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
         const mapsUrl = buildGoogleMapsUrl(lat, lng);
+        setPendingUsageGeoConfirm(null);
         setEditing((prev) =>
           prev
             ? {
@@ -357,20 +365,43 @@ export const CustomersView: React.FC = () => {
   };
 
   const handleCopyFromKtpLocation = () => {
-    if (!editing) return;
-    const fullKtpAddr = ktpAddressQuery || editing.alamatKtp.trim();
+    const current = editingRef.current;
+    if (!current) return;
+    const fullKtpAddr = ktpAddressQuery || current.alamatKtp.trim();
     const hasKtpCoords =
-      typeof editing.gpsLat === 'number' &&
-      typeof editing.gpsLng === 'number' &&
-      Number.isFinite(editing.gpsLat) &&
-      Number.isFinite(editing.gpsLng);
+      typeof current.gpsLat === 'number' &&
+      typeof current.gpsLng === 'number' &&
+      Number.isFinite(current.gpsLat) &&
+      Number.isFinite(current.gpsLng);
     if (!fullKtpAddr && !hasKtpCoords) {
       notify('Alamat atau titik koordinat KTP belum diisi.', 'warning');
       return;
     }
     const mapsUrl = hasKtpCoords
-      ? buildGoogleMapsUrl(editing.gpsLat, editing.gpsLng)
-      : editing.googleMapsUrl || '';
+      ? buildGoogleMapsUrl(current.gpsLat, current.gpsLng)
+      : current.googleMapsUrl || '';
+
+    const existingAddr = (current.lokasiPenggunaanDefault || '').trim();
+    const hasDifferentManualAddr = Boolean(existingAddr) && Boolean(fullKtpAddr) && existingAddr !== fullKtpAddr;
+    const hasDifferentManualCoords =
+      hasKtpCoords &&
+      typeof current.lokasiPenggunaanLat === 'number' &&
+      typeof current.lokasiPenggunaanLng === 'number' &&
+      (Math.abs(current.lokasiPenggunaanLat - (current.gpsLat as number)) > 0.00001 ||
+        Math.abs(current.lokasiPenggunaanLng - (current.gpsLng as number)) > 0.00001);
+
+    if (hasDifferentManualAddr || hasDifferentManualCoords) {
+      setPendingUsageCopyConfirm({
+        addr: fullKtpAddr || existingAddr,
+        lat: hasKtpCoords ? (current.gpsLat ?? null) : (current.lokasiPenggunaanLat ?? null),
+        lng: hasKtpCoords ? (current.gpsLng ?? null) : (current.lokasiPenggunaanLng ?? null),
+        mapsUrl: mapsUrl || current.lokasiPenggunaanMapsUrl || '',
+      });
+      notify('Kolom lokasi penggunaan sudah berisi data — konfirmasi sebelum menimpa.', 'info');
+      return;
+    }
+
+    setPendingUsageCopyConfirm(null);
     setEditing((prev) =>
       prev
         ? {
@@ -404,6 +435,9 @@ export const CustomersView: React.FC = () => {
 
   useEffect(() => {
     if (!navIntent || navIntent.tab !== 'customers') return;
+    const intentKey = `${navIntent.tab}:${navIntent.entityId || ''}:${navIntent.action || ''}`;
+    if (handledNavIntentRef.current === intentKey) return;
+    handledNavIntentRef.current = intentKey;
     if (navIntent.entityId) {
       const found = data.customers.find((c) => c.id === navIntent.entityId);
       if (found) setSelectedDetail(found);
@@ -504,22 +538,27 @@ export const CustomersView: React.FC = () => {
     ocrAbortReasonRef.current = 'user';
     ocrAbortRef.current?.abort();
     ocrAbortRef.current = null;
+    ocrInFlightRef.current = false;
+    lastOcrImageRef.current = null;
     setOcrLoading(false);
     setOcrStatus('');
     setOcrError(null);
     setOcrLastDurationSec(null);
     setOcrConfidence({});
     setHeldFields([]);
+    setOcrConflictFields([]);
+    setPendingExternalFields([]);
   };
 
   const openCreate = () => {
     resetOcrState();
-    manualPinAddrRef.current = null;
-    initialEditAddrRef.current = null;
     setGeoStatus('');
     setPinMode(null);
+    setPendingKtpGeoConfirm(null);
     setUsageGeoStatus('');
     setUsagePinMode(null);
+    setPendingUsageGeoConfirm(null);
+    setPendingUsageCopyConfirm(null);
     setEditing(
       EMPTY_CUSTOMER(
         user?.uid || '',
@@ -531,21 +570,13 @@ export const CustomersView: React.FC = () => {
 
   const openEdit = (c: Customer) => {
     resetOcrState();
-    manualPinAddrRef.current = null;
-    initialEditAddrRef.current = [
-      c.alamatKtp,
-      c.kelurahanDesa,
-      c.kecamatan,
-      c.kabupatenKota,
-      c.provinsi,
-    ]
-      .map((s) => (s || '').trim())
-      .filter(Boolean)
-      .join(', ');
     setGeoStatus('');
     setPinMode(null);
+    setPendingKtpGeoConfirm(null);
     setUsageGeoStatus('');
     setUsagePinMode(null);
+    setPendingUsageGeoConfirm(null);
+    setPendingUsageCopyConfirm(null);
     setEditing({
       ...c,
       lokasiPenggunaanLat: c.lokasiPenggunaanLat ?? null,
@@ -561,7 +592,7 @@ export const CustomersView: React.FC = () => {
     const navContacts = (navigator as unknown as {
       contacts?: { select: (props: string[], opts?: { multiple?: boolean }) => Promise<Array<{ name?: string[]; tel?: string[] }>> };
     }).contacts;
-    if (!navContacts || !editing) {
+    if (!navContacts || !editingRef.current) {
       notify('Contact Picker API hanya didukung pada browser mobile tertentu (Chrome Android).', 'info');
       return;
     }
@@ -569,13 +600,28 @@ export const CustomersView: React.FC = () => {
       const picked = await navContacts.select(['name', 'tel'], { multiple: false });
       if (picked?.[0]) {
         const tel = normalizeIndonesianPhone(picked[0].tel?.[0] || '');
-        setEditing({
-          ...editing,
-          nama: editing.nama || picked[0].name?.[0] || '',
-          noHp: tel || editing.noHp,
-          noWa: tel || editing.noWa,
-        });
-        notify('Kontak berhasil dipilih.', 'success');
+        const pickedName = (picked[0].name?.[0] || '').trim();
+        const current = editingRef.current;
+        if (!current) return;
+        const candidates: Array<ConfirmableFieldCandidate<Extract<keyof Customer, string>>> = [];
+        if (pickedName) candidates.push({ key: 'nama', label: 'Nama Lengkap', value: pickedName });
+        if (tel) {
+          candidates.push({ key: 'noHp', label: 'No. HP / Telepon', value: tel });
+          candidates.push({ key: 'noWa', label: 'No. WhatsApp', value: tel });
+        }
+        const { safeEmptyUpdates, conflictCandidates } = partitionAutomatedUpdates(
+          current as unknown as Record<string, unknown>,
+          candidates
+        );
+        if (Object.keys(safeEmptyUpdates).length > 0) {
+          setEditing((prev) => (prev ? { ...prev, ...safeEmptyUpdates } : prev));
+        }
+        if (conflictCandidates.length > 0) {
+          setPendingExternalFields(conflictCandidates);
+          notify('Sebagian data kontak ditahan karena kolom sudah terisi manual. Silakan konfirmasi.', 'info');
+        } else {
+          notify('Kontak berhasil dipilih.', 'success');
+        }
       }
     } catch {
       notify('Pemilihan kontak dibatalkan.', 'info');
@@ -586,14 +632,126 @@ export const CustomersView: React.FC = () => {
     ocrAbortReasonRef.current = 'user';
     ocrAbortRef.current?.abort();
     ocrAbortRef.current = null;
+    ocrInFlightRef.current = false;
     setOcrLoading(false);
     setOcrStatus('');
-    setOcrError('Pemindaian dibatalkan. Anda dapat mencoba foto ulang kapan saja.');
+    setOcrError('Pemindaian dibatalkan. Foto KTP tetap tersimpan — klik "COBA SCAN KEMBALI" atau isi biodata secara manual.');
+  };
+
+  const runOcrWithPreparedImage = async (
+    imageDataUrl: string,
+    mimeType: string,
+    controller: AbortController,
+    startedAt: number
+  ) => {
+    const result = await requestKtpOcrWithRetry({
+      imageBase64: imageDataUrl,
+      mimeType,
+      signal: controller.signal,
+      onStatus: (msg) => {
+        if (!controller.signal.aborted && ocrAbortRef.current === controller) {
+          setOcrStatus(msg);
+        }
+      },
+    });
+
+    if (controller.signal.aborted) return;
+
+    const ocr = result.data;
+    if (!ocr.isValidKtp) {
+      setOcrError(
+        'Gambar terdeteksi bukan e-KTP Indonesia yang jelas. Pastikan seluruh kartu KTP terlihat terang & tidak buram.'
+      );
+      notify('Gambar terdeteksi bukan e-KTP Indonesia yang jelas. Silakan ulangi foto.', 'warning');
+    }
+
+    const confMap: OcrConfidenceMap = {};
+    const nextHeld: Array<{ label: string; custKey: keyof Customer; value: string; confidence: number }> = [];
+    const ocrCandidates: Array<ConfirmableFieldCandidate<Extract<keyof Customer, string>>> = [];
+
+    for (const mapping of KTP_FIELD_TO_CUSTOMER) {
+      const field = ocr[mapping.ocrKey];
+      if (!field) continue;
+      confMap[mapping.ocrKey] = field;
+      const val = String(field.value || '').trim();
+      const conf = Number(field.confidence || 0);
+
+      if (!val) continue;
+
+      if (conf < 50) {
+        nextHeld.push({ label: mapping.label, custKey: mapping.custKey, value: val, confidence: conf });
+      } else if (ocr.isValidKtp) {
+        if (mapping.custKey === 'jenisKelamin') {
+          const norm = val.toLowerCase().includes('perempuan')
+            ? 'Perempuan'
+            : val.toLowerCase().includes('laki')
+              ? 'Laki-laki'
+              : '';
+          if (norm) {
+            ocrCandidates.push({
+              key: 'jenisKelamin',
+              label: mapping.label,
+              value: norm,
+              confidence: conf,
+            });
+          }
+        } else if (mapping.custKey === 'nik') {
+          const cleanNik = val.replace(/\D/g, '').slice(0, 16);
+          if (cleanNik) {
+            ocrCandidates.push({
+              key: 'nik',
+              label: mapping.label,
+              value: cleanNik,
+              confidence: conf,
+            });
+          }
+        } else {
+          ocrCandidates.push({
+            key: mapping.custKey as Extract<keyof Customer, string>,
+            label: mapping.label,
+            value: val,
+            confidence: conf,
+          });
+        }
+      }
+    }
+
+    const currentRecord = (editingRef.current || {}) as unknown as Record<string, unknown>;
+    const { safeEmptyUpdates, conflictCandidates } = partitionAutomatedUpdates(
+      currentRecord,
+      ocrCandidates
+    );
+
+    setOcrConfidence(confMap);
+    setHeldFields(nextHeld);
+    setOcrConflictFields(conflictCandidates);
+    setEditing((prev) =>
+      prev
+        ? {
+            ...prev,
+            fotoKtpDepan: imageDataUrl,
+            ...(safeEmptyUpdates as Partial<Customer>),
+          }
+        : prev
+    );
+    const elapsedSec = Number(((Date.now() - startedAt) / 1000).toFixed(1));
+    setOcrLastDurationSec(elapsedSec);
+
+    const lowCount = Object.values(confMap).filter((f) => f && f.confidence >= 50 && f.confidence < 80).length;
+    if (ocr.isValidKtp) {
+      notify(
+        `OCR KTP selesai (${elapsedSec} dtk)! ${lowCount > 0 ? `${lowCount} field ditandai kuning (<80%). ` : ''}${
+          nextHeld.length > 0 ? `${nextHeld.length} field ditahan (<50%). ` : ''
+        }${conflictCandidates.length > 0 ? `${conflictCandidates.length} field manual dipertahankan hingga dikonfirmasi.` : ''}`,
+        'success'
+      );
+    }
   };
 
   const handleOcrKtpFile = async (file?: File) => {
-    if (!file || !editing) return;
-    ocrAbortRef.current?.abort();
+    if (!file || !editing || ocrInFlightRef.current) return;
+    ocrInFlightRef.current = true;
+
     const controller = new AbortController();
     ocrAbortRef.current = controller;
     ocrAbortReasonRef.current = null;
@@ -605,11 +763,6 @@ export const CustomersView: React.FC = () => {
     setOcrStatus('Mengompresi foto KTP...');
     setHeldFields([]);
 
-    const timeoutId = window.setTimeout(() => {
-      ocrAbortReasonRef.current = 'timeout';
-      controller.abort();
-    }, 35000);
-
     try {
       const compressed = await compressImageFile(file, {
         maxDimensionPx: 960,
@@ -618,110 +771,85 @@ export const CustomersView: React.FC = () => {
 
       if (controller.signal.aborted) return;
 
-      // Attach KTP front photo automatically
+      lastOcrImageRef.current = {
+        dataUrl: compressed.dataUrl,
+        mimeType: compressed.mimeType,
+      };
+
+      // Attach KTP front photo immediately and preserve it regardless of OCR result
       setEditing((prev) => (prev ? { ...prev, fotoKtpDepan: compressed.dataUrl } : prev));
-      setOcrStatus('Memindai data e-KTP dengan Gemini Vision...');
 
-      const res = await fetch('/api/ocr-ktp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: compressed.dataUrl,
-          mimeType: compressed.mimeType,
-        }),
-        signal: controller.signal,
-      });
-
-      const rawBody = await res.text();
-      let json: { success?: boolean; data?: KtpOcrResult; error?: string; elapsedMs?: number } = {};
-      try {
-        json = rawBody ? JSON.parse(rawBody) : {};
-      } catch {
-        throw new Error(
-          res.status === 404
-            ? 'Layanan OCR (/api/ocr-ktp) belum aktif (HTTP 404). Pastikan kode terbaru sudah di-deploy ulang beserta folder api/.'
-            : res.status === 504 || res.status === 502
-              ? 'Server OCR sibuk atau waktu tunggu habis. Silakan coba lagi.'
-              : `Respon server tidak valid (HTTP ${res.status}).`
-        );
-      }
-
-      if (!res.ok || !json.success || !json.data) {
-        throw new Error(json.error || `Gagal memproses OCR KTP (HTTP ${res.status}).`);
-      }
-
-      const ocr = json.data;
-      if (!ocr.isValidKtp) {
-        setOcrError('Gambar terdeteksi bukan e-KTP Indonesia yang jelas. Pastikan seluruh kartu KTP terlihat terang & tidak buram.');
-        notify('Gambar terdeteksi bukan e-KTP Indonesia yang jelas. Silakan ulangi foto.', 'warning');
-      }
-
-      const confMap: OcrConfidenceMap = {};
-      const nextHeld: Array<{ label: string; custKey: keyof Customer; value: string; confidence: number }> = [];
-      const updates: Partial<Customer> = { fotoKtpDepan: compressed.dataUrl };
-
-      for (const mapping of KTP_FIELD_TO_CUSTOMER) {
-        const field = ocr[mapping.ocrKey];
-        if (!field) continue;
-        confMap[mapping.ocrKey] = field;
-        const val = String(field.value || '').trim();
-        const conf = Number(field.confidence || 0);
-
-        if (!val) continue;
-
-        if (conf < 50) {
-          // Hold back autofill if confidence < 50%
-          nextHeld.push({ label: mapping.label, custKey: mapping.custKey, value: val, confidence: conf });
-        } else {
-          if (mapping.custKey === 'jenisKelamin') {
-            const norm = val.toLowerCase().includes('perempuan')
-              ? 'Perempuan'
-              : val.toLowerCase().includes('laki')
-                ? 'Laki-laki'
-                : '';
-            updates.jenisKelamin = norm;
-          } else if (mapping.custKey === 'nik') {
-            updates.nik = val.replace(/\D/g, '').slice(0, 16);
-          } else {
-            (updates as Record<string, unknown>)[mapping.custKey] = val;
-          }
-        }
-      }
-
-      setOcrConfidence(confMap);
-      setHeldFields(nextHeld);
-      setEditing((prev) => (prev ? { ...prev, ...updates } : prev));
-      const elapsedSec = Number(((Date.now() - startedAt) / 1000).toFixed(1));
-      setOcrLastDurationSec(elapsedSec);
-
-      const lowCount = Object.values(confMap).filter((f) => f && f.confidence >= 50 && f.confidence < 80).length;
-      if (ocr.isValidKtp) {
-        notify(
-          `OCR KTP selesai (${elapsedSec} dtk)! ${lowCount > 0 ? `${lowCount} field ditandai kuning (<80%). ` : ''}${
-            nextHeld.length > 0 ? `${nextHeld.length} field ditahan (<50%).` : ''
-          }`,
-          'success'
-        );
-      }
+      await runOcrWithPreparedImage(compressed.dataUrl, compressed.mimeType, controller, startedAt);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        if (ocrAbortReasonRef.current === 'timeout') {
-          const msg = 'Waktu pemindaian habis (35 dtk). Periksa koneksi internet dan ulangi foto KTP yang lebih jelas.';
-          setOcrError(msg);
-          notify(msg, 'error');
-        }
-      } else {
-        const msg = err instanceof Error ? err.message : 'Gagal menjalankan OCR KTP.';
-        setOcrError(msg);
-        notify(msg, 'error');
+      if (err instanceof OcrKtpError && err.isUserAborted) {
+        return;
       }
+      if (err instanceof DOMException && err.name === 'AbortError' && ocrAbortReasonRef.current === 'user') {
+        return;
+      }
+      const friendlyMsg = sanitizeOcrErrorMessage(
+        err instanceof Error ? err.message : '',
+        err instanceof OcrKtpError ? err.status : undefined
+      );
+      setOcrError(friendlyMsg);
+      notify(friendlyMsg, 'error');
     } finally {
-      window.clearTimeout(timeoutId);
       if (ocrAbortRef.current === controller) {
         ocrAbortRef.current = null;
+        ocrInFlightRef.current = false;
+        setOcrLoading(false);
+        setOcrStatus('');
       }
-      setOcrLoading(false);
-      setOcrStatus('');
+    }
+  };
+
+  const handleRetryOcrScan = async () => {
+    if (!editing || ocrInFlightRef.current) return;
+    const savedPhoto = lastOcrImageRef.current?.dataUrl || editing.fotoKtpDepan;
+    if (!savedPhoto) {
+      notify('Pilih atau ambil foto KTP terlebih dahulu sebelum memindai ulang.', 'warning');
+      return;
+    }
+
+    const mimeMatch = savedPhoto.match(/^data:(image\/[a-z0-9.+-]+);base64,/i);
+    const resolvedMime =
+      lastOcrImageRef.current?.mimeType || (mimeMatch ? mimeMatch[1].toLowerCase() : 'image/jpeg');
+    lastOcrImageRef.current = { dataUrl: savedPhoto, mimeType: resolvedMime };
+
+    ocrInFlightRef.current = true;
+    const controller = new AbortController();
+    ocrAbortRef.current = controller;
+    ocrAbortReasonRef.current = null;
+
+    const startedAt = Date.now();
+    setOcrLoading(true);
+    setOcrError(null);
+    setOcrLastDurationSec(null);
+    setOcrStatus('Menyiapkan pemindaian ulang KTP...');
+    setHeldFields([]);
+
+    try {
+      await runOcrWithPreparedImage(savedPhoto, resolvedMime, controller, startedAt);
+    } catch (err) {
+      if (err instanceof OcrKtpError && err.isUserAborted) {
+        return;
+      }
+      if (err instanceof DOMException && err.name === 'AbortError' && ocrAbortReasonRef.current === 'user') {
+        return;
+      }
+      const friendlyMsg = sanitizeOcrErrorMessage(
+        err instanceof Error ? err.message : '',
+        err instanceof OcrKtpError ? err.status : undefined
+      );
+      setOcrError(friendlyMsg);
+      notify(friendlyMsg, 'error');
+    } finally {
+      if (ocrAbortRef.current === controller) {
+        ocrAbortRef.current = null;
+        ocrInFlightRef.current = false;
+        setOcrLoading(false);
+        setOcrStatus('');
+      }
     }
   };
 
@@ -1384,20 +1512,33 @@ export const CustomersView: React.FC = () => {
                         Batalkan
                       </button>
                     ) : (
-                      <label className="min-h-[44px] px-3.5 rounded-xl bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-white/25">
-                        Upload Foto
-                        <input
-                          type="file"
-                          accept="image/*"
-                          disabled={ocrLoading}
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            e.currentTarget.value = '';
-                            handleOcrKtpFile(f);
-                          }}
-                        />
-                      </label>
+                      <>
+                        <label className="min-h-[44px] px-3.5 rounded-xl bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-white/25">
+                          Upload Foto
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={ocrLoading}
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.currentTarget.value = '';
+                              handleOcrKtpFile(f);
+                            }}
+                          />
+                        </label>
+                        {!ocrError && (editing.fotoKtpDepan || lastOcrImageRef.current) && (
+                          <button
+                            type="button"
+                            disabled={ocrLoading}
+                            onClick={handleRetryOcrScan}
+                            className="min-h-[44px] px-3.5 rounded-xl bg-sky-400/20 border border-sky-300/40 text-sky-100 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-sky-400/30 disabled:opacity-60"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            COBA SCAN KEMBALI
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1422,9 +1563,22 @@ export const CustomersView: React.FC = () => {
                 )}
 
                 {!ocrLoading && ocrError && (
-                  <div className="rounded-xl bg-red-500/20 border border-red-400/40 px-3 py-2.5 text-xs text-red-100 flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-red-300 shrink-0 mt-0.5" />
-                    <span>{ocrError}</span>
+                  <div className="rounded-xl bg-red-500/20 border border-red-400/40 px-3 py-2.5 text-xs text-red-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-red-300 shrink-0 mt-0.5" />
+                      <span>{ocrError}</span>
+                    </div>
+                    {(editing.fotoKtpDepan || lastOcrImageRef.current) && (
+                      <button
+                        type="button"
+                        disabled={ocrLoading}
+                        onClick={handleRetryOcrScan}
+                        className="min-h-[38px] px-3.5 rounded-lg bg-white text-[#0A2540] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-sky-50 shrink-0 disabled:opacity-60"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        COBA SCAN KEMBALI
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1457,7 +1611,125 @@ export const CustomersView: React.FC = () => {
                     </div>
                   </div>
                 )}
+
+                {ocrConflictFields.length > 0 && (
+                  <div className="rounded-xl bg-sky-500/20 border border-sky-400/40 p-3 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-sky-100 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-300" />
+                        Isian manual dipertahankan! Konfirmasi jika ingin mengganti dengan hasil OCR:
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing((prev) => {
+                              if (!prev) return prev;
+                              const patch: Partial<Customer> = {};
+                              for (const item of ocrConflictFields) {
+                                (patch as Record<string, unknown>)[item.key] = item.value;
+                              }
+                              return { ...prev, ...patch };
+                            });
+                            setOcrConflictFields([]);
+                          }}
+                          className="px-2.5 py-1 rounded bg-sky-400 text-[#0A2540] font-bold"
+                        >
+                          Terapkan Semua
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOcrConflictFields([])}
+                          className="px-2.5 py-1 rounded bg-white/15 text-white font-semibold"
+                        >
+                          Pertahankan Manual
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      {ocrConflictFields.map((cf) => (
+                        <div key={cf.key} className="flex flex-wrap items-center justify-between gap-2 bg-black/25 rounded-lg px-2.5 py-1.5">
+                          <div className="min-w-0">
+                            <span className="font-semibold">{cf.label}:</span>{' '}
+                            <span className="text-slate-300">Manual: {cf.existingValue}</span>{' '}
+                            <span className="text-sky-200">&rarr; OCR: <strong>{cf.value}</strong></span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditing((prev) =>
+                                  prev ? ({ ...prev, [cf.key]: cf.value } as Customer) : prev
+                                );
+                                setOcrConflictFields((prev) => prev.filter((x) => x.key !== cf.key));
+                              }}
+                              className="px-2 py-1 rounded bg-sky-400 text-[#0A2540] font-semibold"
+                            >
+                              Terapkan
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOcrConflictFields((prev) => prev.filter((x) => x.key !== cf.key))
+                              }
+                              className="px-2 py-1 rounded bg-white/15 text-white font-semibold"
+                            >
+                              Abaikan
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
+
+              {pendingExternalFields.length > 0 && (
+                <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-amber-900">
+                      Konfirmasi data dari Kontak (kolom sudah berisi input manual):
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setPendingExternalFields([])}
+                      className="text-slate-600 font-semibold hover:underline"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                  {pendingExternalFields.map((cf) => (
+                    <div key={cf.key} className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-lg border border-amber-200 px-2.5 py-1.5">
+                      <span>
+                        <strong>{cf.label}</strong>: &ldquo;{cf.existingValue}&rdquo; &rarr; &ldquo;{cf.value}&rdquo;
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing((prev) =>
+                              prev ? ({ ...prev, [cf.key]: cf.value } as Customer) : prev
+                            );
+                            setPendingExternalFields((prev) => prev.filter((x) => x.key !== cf.key));
+                          }}
+                          className="px-2.5 py-1 rounded bg-amber-500 text-white font-semibold"
+                        >
+                          Terapkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingExternalFields((prev) => prev.filter((x) => x.key !== cf.key))
+                          }
+                          className="px-2.5 py-1 rounded border border-slate-300 text-slate-700 font-semibold"
+                        >
+                          Pertahankan
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {/* Identitas Utama */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1465,7 +1737,9 @@ export const CustomersView: React.FC = () => {
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kode Pelanggan</label>
                   <input
                     value={editing.kodePelanggan}
-                    onChange={(e) => setEditing({ ...editing, kodePelanggan: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, kodePelanggan: e.target.value } : prev))
+                    }
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-slate-50 text-sm font-mono"
                   />
                 </div>
@@ -1478,9 +1752,10 @@ export const CustomersView: React.FC = () => {
                     value={editing.nik}
                     maxLength={16}
                     inputMode="numeric"
-                    onChange={(e) =>
-                      setEditing({ ...editing, nik: e.target.value.replace(/\D/g, '').slice(0, 16) })
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 16);
+                      setEditing((prev) => (prev ? { ...prev, nik: val } : prev));
+                    }}
                     placeholder="3372xxxxxxxxxxxx"
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm font-mono ${getFieldHighlight('nik')}`}
                   />
@@ -1508,7 +1783,9 @@ export const CustomersView: React.FC = () => {
                   <input
                     required
                     value={editing.nama}
-                    onChange={(e) => setEditing({ ...editing, nama: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, nama: e.target.value } : prev))
+                    }
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('nama')}`}
                   />
                 </div>
@@ -1527,17 +1804,8 @@ export const CustomersView: React.FC = () => {
                   <input
                     type="tel"
                     value={editing.noHp}
-                    onChange={(e) => setEditing({ ...editing, noHp: e.target.value })}
-                    onBlur={() =>
-                      setEditing((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              noHp: normalizeIndonesianPhone(prev.noHp),
-                              noWa: prev.noWa || normalizeIndonesianPhone(prev.noHp),
-                            }
-                          : prev
-                      )
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, noHp: e.target.value } : prev))
                     }
                     placeholder="0812xxxxxxxx"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
@@ -1545,15 +1813,25 @@ export const CustomersView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">No. WhatsApp</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-[#172B4D]">No. WhatsApp</label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditing((prev) =>
+                          prev && prev.noHp ? { ...prev, noWa: prev.noHp } : prev
+                        )
+                      }
+                      className="text-[11px] font-semibold text-[#0284C7] inline-flex items-center gap-1 hover:underline"
+                    >
+                      <Copy className="w-3 h-3" /> Samakan dgn No. HP
+                    </button>
+                  </div>
                   <input
                     type="tel"
                     value={editing.noWa}
-                    onChange={(e) => setEditing({ ...editing, noWa: e.target.value })}
-                    onBlur={() =>
-                      setEditing((prev) =>
-                        prev ? { ...prev, noWa: normalizeIndonesianPhone(prev.noWa) } : prev
-                      )
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, noWa: e.target.value } : prev))
                     }
                     placeholder="0812xxxxxxxx"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
@@ -1567,7 +1845,9 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <input
                     value={editing.tempatLahir}
-                    onChange={(e) => setEditing({ ...editing, tempatLahir: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, tempatLahir: e.target.value } : prev))
+                    }
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('tempatLahir')}`}
                   />
                 </div>
@@ -1579,7 +1859,9 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <input
                     value={editing.tanggalLahir}
-                    onChange={(e) => setEditing({ ...editing, tanggalLahir: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, tanggalLahir: e.target.value } : prev))
+                    }
                     placeholder="17-08-1990"
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm font-mono ${getFieldHighlight('tanggalLahir')}`}
                   />
@@ -1595,12 +1877,10 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <select
                     value={editing.jenisKelamin}
-                    onChange={(e) =>
-                      setEditing({
-                        ...editing,
-                        jenisKelamin: e.target.value as Customer['jenisKelamin'],
-                      })
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value as Customer['jenisKelamin'];
+                      setEditing((prev) => (prev ? { ...prev, jenisKelamin: val } : prev));
+                    }}
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm bg-white ${getFieldHighlight('jenisKelamin')}`}
                   >
                     <option value="">-- Pilih --</option>
@@ -1616,7 +1896,9 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <input
                     value={editing.agama}
-                    onChange={(e) => setEditing({ ...editing, agama: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, agama: e.target.value } : prev))
+                    }
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('agama')}`}
                   />
                 </div>
@@ -1628,7 +1910,9 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <input
                     value={editing.statusPerkawinan}
-                    onChange={(e) => setEditing({ ...editing, statusPerkawinan: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, statusPerkawinan: e.target.value } : prev))
+                    }
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('statusPerkawinan')}`}
                   />
                 </div>
@@ -1640,7 +1924,9 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <input
                     value={editing.pekerjaan}
-                    onChange={(e) => setEditing({ ...editing, pekerjaan: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, pekerjaan: e.target.value } : prev))
+                    }
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('pekerjaan')}`}
                   />
                 </div>
@@ -1652,7 +1938,9 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <input
                     value={editing.kewarganegaraan}
-                    onChange={(e) => setEditing({ ...editing, kewarganegaraan: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, kewarganegaraan: e.target.value } : prev))
+                    }
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('kewarganegaraan')}`}
                   />
                 </div>
@@ -1664,7 +1952,9 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <input
                     value={editing.berlakuHingga}
-                    onChange={(e) => setEditing({ ...editing, berlakuHingga: e.target.value })}
+                    onChange={(e) =>
+                      setEditing((prev) => (prev ? { ...prev, berlakuHingga: e.target.value } : prev))
+                    }
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('berlakuHingga')}`}
                   />
                 </div>
@@ -1681,7 +1971,9 @@ export const CustomersView: React.FC = () => {
                     </div>
                     <input
                       value={editing.alamatKtp}
-                      onChange={(e) => setEditing({ ...editing, alamatKtp: e.target.value })}
+                      onChange={(e) =>
+                        setEditing((prev) => (prev ? { ...prev, alamatKtp: e.target.value } : prev))
+                      }
                       className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('alamat')}`}
                     />
                   </div>
@@ -1692,7 +1984,9 @@ export const CustomersView: React.FC = () => {
                     </div>
                     <input
                       value={editing.rtRw}
-                      onChange={(e) => setEditing({ ...editing, rtRw: e.target.value })}
+                      onChange={(e) =>
+                        setEditing((prev) => (prev ? { ...prev, rtRw: e.target.value } : prev))
+                      }
                       placeholder="001/002"
                       className={`w-full min-h-[44px] px-3 rounded-xl border text-sm font-mono ${getFieldHighlight('rtRw')}`}
                     />
@@ -1704,7 +1998,9 @@ export const CustomersView: React.FC = () => {
                     </div>
                     <input
                       value={editing.kelurahanDesa}
-                      onChange={(e) => setEditing({ ...editing, kelurahanDesa: e.target.value })}
+                      onChange={(e) =>
+                        setEditing((prev) => (prev ? { ...prev, kelurahanDesa: e.target.value } : prev))
+                      }
                       className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('kelurahanDesa')}`}
                     />
                   </div>
@@ -1715,7 +2011,9 @@ export const CustomersView: React.FC = () => {
                     </div>
                     <input
                       value={editing.kecamatan}
-                      onChange={(e) => setEditing({ ...editing, kecamatan: e.target.value })}
+                      onChange={(e) =>
+                        setEditing((prev) => (prev ? { ...prev, kecamatan: e.target.value } : prev))
+                      }
                       className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('kecamatan')}`}
                     />
                   </div>
@@ -1726,13 +2024,15 @@ export const CustomersView: React.FC = () => {
                     </div>
                     <input
                       value={editing.kabupatenKota}
-                      onChange={(e) => setEditing({ ...editing, kabupatenKota: e.target.value })}
+                      onChange={(e) =>
+                        setEditing((prev) => (prev ? { ...prev, kabupatenKota: e.target.value } : prev))
+                      }
                       className={`w-full min-h-[44px] px-3 rounded-xl border text-sm ${getFieldHighlight('kabupatenKota')}`}
                     />
                   </div>
                 </div>
 
-                {/* Koordinat Otomatis Alamat KTP & Visual Google Maps Picker */}
+                {/* Koordinat Alamat KTP & Visual Google Maps Picker */}
                 <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1741,8 +2041,8 @@ export const CustomersView: React.FC = () => {
                       </p>
                       <p className="text-[11px] text-slate-500">
                         {geoLoading
-                          ? 'Mencari koordinat otomatis dari alamat KTP...'
-                          : geoStatus || 'Latitude & Longitude terisi otomatis saat alamat KTP diisi.'}
+                          ? 'Mencari koordinat dari alamat KTP...'
+                          : geoStatus || 'Ketik koordinat manual, geser marker di peta, atau klik "Cari dari Alamat KTP".'}
                       </p>
                     </div>
                     <button
@@ -1760,20 +2060,63 @@ export const CustomersView: React.FC = () => {
                     </button>
                   </div>
 
+                  {pendingKtpGeoConfirm && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Titik baru ditemukan ({pendingKtpGeoConfirm.lat.toFixed(6)}, {pendingKtpGeoConfirm.lng.toFixed(6)}). Ganti koordinat yang sudah ada?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = pendingKtpGeoConfirm;
+                            setEditing((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    gpsLat: next.lat,
+                                    gpsLng: next.lng,
+                                    googleMapsUrl: next.googleMapsUrl,
+                                  }
+                                : prev
+                            );
+                            setPinMode('auto');
+                            setPendingKtpGeoConfirm(null);
+                            setGeoStatus('Koordinat baru dari alamat KTP diterapkan.');
+                          }}
+                          className="px-2.5 py-1 rounded bg-amber-500 text-white font-semibold"
+                        >
+                          Terapkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingKtpGeoConfirm(null)}
+                          className="px-2.5 py-1 rounded border border-amber-300 bg-white text-amber-900 font-semibold"
+                        >
+                          Pertahankan Manual
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Latitude (Otomatis / Manual)
+                        Latitude (Manual / Pin)
                       </label>
                       <DecimalInput
                         value={editing.gpsLat}
                         onChange={(nextLat) => {
-                          manualPinAddrRef.current = ktpAddressQuery;
-                          setEditing({
-                            ...editing,
-                            gpsLat: nextLat,
-                            googleMapsUrl: buildGoogleMapsUrl(nextLat, editing.gpsLng),
-                          });
+                          setPendingKtpGeoConfirm(null);
+                          setEditing((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  gpsLat: nextLat,
+                                  googleMapsUrl: buildGoogleMapsUrl(nextLat, prev.gpsLng),
+                                }
+                              : prev
+                          );
                         }}
                         placeholder="-7.566600"
                         className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
@@ -1781,17 +2124,21 @@ export const CustomersView: React.FC = () => {
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Longitude (Otomatis / Manual)
+                        Longitude (Manual / Pin)
                       </label>
                       <DecimalInput
                         value={editing.gpsLng}
                         onChange={(nextLng) => {
-                          manualPinAddrRef.current = ktpAddressQuery;
-                          setEditing({
-                            ...editing,
-                            gpsLng: nextLng,
-                            googleMapsUrl: buildGoogleMapsUrl(editing.gpsLat, nextLng),
-                          });
+                          setPendingKtpGeoConfirm(null);
+                          setEditing((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  gpsLng: nextLng,
+                                  googleMapsUrl: buildGoogleMapsUrl(prev.gpsLat, nextLng),
+                                }
+                              : prev
+                          );
                         }}
                         placeholder="110.816700"
                         className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
@@ -1802,15 +2149,16 @@ export const CustomersView: React.FC = () => {
                   <GoogleMapPicker
                     lat={editing.gpsLat}
                     lng={editing.gpsLng}
+                    reverseGeocodeOnMove={false}
                     heightClass="h-[230px] sm:h-[260px]"
                     markerLabel="Geser marker untuk menentukan titik GPS pelanggan secara akurat"
                     helperText={
                       pinMode === 'manual'
                         ? 'Titik disesuaikan manual lewat marker peta. Anda masih bisa menggeser pin untuk akurasi.'
-                        : 'Jika titik otomatis kurang akurat, tahan & geser marker di peta (gunakan mode Satelit untuk presisi tinggi).'
+                        : 'Jika titik kurang akurat, tahan & geser marker di peta (gunakan mode Satelit untuk presisi tinggi).'
                     }
                     onSelectLocation={({ lat, lng, googleMapsUrl, source }) => {
-                      manualPinAddrRef.current = ktpAddressQuery;
+                      setPendingKtpGeoConfirm(null);
                       setPinMode(source === 'gps' ? 'gps' : 'manual');
                       setGeoStatus(
                         source === 'marker-drag'
@@ -1844,7 +2192,7 @@ export const CustomersView: React.FC = () => {
                       Lokasi Penggunaan Freezer Default
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      Tentukan alamat outlet/pemasangan beserta titik koordinat &amp; peta interaktif agar otomatis terpakai saat transaksi.
+                      Tentukan alamat outlet/pemasangan beserta titik koordinat &amp; peta interaktif agar tersedia sebagai pilihan saat transaksi.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1880,12 +2228,54 @@ export const CustomersView: React.FC = () => {
                   </div>
                 </div>
 
+                {pendingUsageCopyConfirm && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Lokasi penggunaan sudah terisi manual. Timpa dengan alamat &amp; koordinat KTP (&ldquo;{pendingUsageCopyConfirm.addr}&rdquo;)?
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const c = pendingUsageCopyConfirm;
+                          setEditing((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  lokasiPenggunaanDefault: c.addr,
+                                  lokasiPenggunaanLat: c.lat,
+                                  lokasiPenggunaanLng: c.lng,
+                                  lokasiPenggunaanMapsUrl: c.mapsUrl || prev.lokasiPenggunaanMapsUrl,
+                                }
+                              : prev
+                          );
+                          setUsagePinMode('ktp');
+                          setPendingUsageCopyConfirm(null);
+                          setUsageGeoStatus('Alamat & titik koordinat disalin dari data KTP.');
+                        }}
+                        className="px-2.5 py-1 rounded bg-amber-500 text-white font-semibold"
+                      >
+                        Timpa dgn KTP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingUsageCopyConfirm(null)}
+                        className="px-2.5 py-1 rounded border border-amber-300 bg-white text-amber-900 font-semibold"
+                      >
+                        Pertahankan Manual
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nama Usaha / Toko</label>
                     <input
                       value={editing.namaUsaha}
-                      onChange={(e) => setEditing({ ...editing, namaUsaha: e.target.value })}
+                      onChange={(e) =>
+                        setEditing((prev) => (prev ? { ...prev, namaUsaha: e.target.value } : prev))
+                      }
                       placeholder="Contoh: Frozen Food Barokah Solo"
                       className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                     />
@@ -1901,13 +2291,18 @@ export const CustomersView: React.FC = () => {
                           editing.lokasiPenggunaanMapsUrl ||
                           buildGoogleMapsUrl(editing.lokasiPenggunaanLat, editing.lokasiPenggunaanLng)
                         }
-                        onChange={(e) =>
-                          setEditing({
-                            ...editing,
-                            lokasiPenggunaanMapsUrl: e.target.value,
-                            googleMapsUrl: e.target.value || editing.googleMapsUrl,
-                          })
-                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditing((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  lokasiPenggunaanMapsUrl: val,
+                                  googleMapsUrl: val || prev.googleMapsUrl,
+                                }
+                              : prev
+                          );
+                        }}
                         placeholder="https://www.openstreetmap.org/?mlat=..."
                         className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                       />
@@ -1935,13 +2330,55 @@ export const CustomersView: React.FC = () => {
                     <input
                       value={editing.lokasiPenggunaanDefault}
                       onChange={(e) =>
-                        setEditing({ ...editing, lokasiPenggunaanDefault: e.target.value })
+                        setEditing((prev) =>
+                          prev ? { ...prev, lokasiPenggunaanDefault: e.target.value } : prev
+                        )
                       }
                       placeholder="Jl. Slamet Riyadi No. ..., Kel. ..., Kec. ..., Surakarta"
                       className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                     />
                   </div>
                 </div>
+
+                {pendingUsageGeoConfirm && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Koordinat baru ditemukan ({pendingUsageGeoConfirm.lat.toFixed(6)}, {pendingUsageGeoConfirm.lng.toFixed(6)}). Ganti koordinat lokasi saat ini?
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = pendingUsageGeoConfirm;
+                          setEditing((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  lokasiPenggunaanLat: next.lat,
+                                  lokasiPenggunaanLng: next.lng,
+                                  lokasiPenggunaanMapsUrl: next.googleMapsUrl,
+                                  googleMapsUrl: prev.googleMapsUrl || next.googleMapsUrl,
+                                }
+                              : prev
+                          );
+                          setUsagePinMode('auto');
+                          setPendingUsageGeoConfirm(null);
+                          setUsageGeoStatus('Koordinat baru lokasi penggunaan diterapkan.');
+                        }}
+                        className="px-2.5 py-1 rounded bg-amber-500 text-white font-semibold"
+                      >
+                        Terapkan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingUsageGeoConfirm(null)}
+                        className="px-2.5 py-1 rounded border border-amber-300 bg-white text-amber-900 font-semibold"
+                      >
+                        Pertahankan Manual
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Visual Koordinat & Google Maps Interaktif untuk Lokasi Penggunaan Freezer Default */}
                 <div className="rounded-xl border border-sky-200 bg-[#F8FAFC] p-3.5 space-y-3">
@@ -1977,18 +2414,22 @@ export const CustomersView: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Latitude Lokasi Freezer (Otomatis / Manual)
+                        Latitude Lokasi Freezer (Manual / Pin)
                       </label>
                       <DecimalInput
                         value={editing.lokasiPenggunaanLat}
                         onChange={(nextLat) => {
-                          const nextUrl = buildGoogleMapsUrl(nextLat, editing.lokasiPenggunaanLng);
                           setUsagePinMode('manual');
-                          setEditing({
-                            ...editing,
-                            lokasiPenggunaanLat: nextLat,
-                            lokasiPenggunaanMapsUrl: nextUrl,
-                            googleMapsUrl: nextUrl || editing.googleMapsUrl,
+                          setPendingUsageGeoConfirm(null);
+                          setEditing((prev) => {
+                            if (!prev) return prev;
+                            const nextUrl = buildGoogleMapsUrl(nextLat, prev.lokasiPenggunaanLng);
+                            return {
+                              ...prev,
+                              lokasiPenggunaanLat: nextLat,
+                              lokasiPenggunaanMapsUrl: nextUrl,
+                              googleMapsUrl: nextUrl || prev.googleMapsUrl,
+                            };
                           });
                         }}
                         placeholder="-7.566600"
@@ -1997,18 +2438,22 @@ export const CustomersView: React.FC = () => {
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Longitude Lokasi Freezer (Otomatis / Manual)
+                        Longitude Lokasi Freezer (Manual / Pin)
                       </label>
                       <DecimalInput
                         value={editing.lokasiPenggunaanLng}
                         onChange={(nextLng) => {
-                          const nextUrl = buildGoogleMapsUrl(editing.lokasiPenggunaanLat, nextLng);
                           setUsagePinMode('manual');
-                          setEditing({
-                            ...editing,
-                            lokasiPenggunaanLng: nextLng,
-                            lokasiPenggunaanMapsUrl: nextUrl,
-                            googleMapsUrl: nextUrl || editing.googleMapsUrl,
+                          setPendingUsageGeoConfirm(null);
+                          setEditing((prev) => {
+                            if (!prev) return prev;
+                            const nextUrl = buildGoogleMapsUrl(prev.lokasiPenggunaanLat, nextLng);
+                            return {
+                              ...prev,
+                              lokasiPenggunaanLng: nextLng,
+                              lokasiPenggunaanMapsUrl: nextUrl,
+                              googleMapsUrl: nextUrl || prev.googleMapsUrl,
+                            };
                           });
                         }}
                         placeholder="110.816700"
@@ -2039,6 +2484,7 @@ export const CustomersView: React.FC = () => {
                           : 'Cari alamat di kotak peta, klik titik lokasi, atau tahan & geser marker ke posisi pemasangan freezer.'
                     }
                     onSelectLocation={({ lat, lng, googleMapsUrl, formattedAddress, source }) => {
+                      setPendingUsageGeoConfirm(null);
                       setUsagePinMode(source === 'gps' ? 'gps' : source === 'search' ? 'auto' : 'manual');
                       setUsageGeoStatus(
                         source === 'marker-drag'
@@ -2046,18 +2492,15 @@ export const CustomersView: React.FC = () => {
                           : source === 'gps'
                             ? 'Titik lokasi penggunaan diambil dari GPS perangkat.'
                             : source === 'search'
-                              ? 'Titik & alamat lokasi penggunaan dipilih dari pencarian OpenStreetMap.'
+                              ? 'Titik lokasi penggunaan dipilih dari pencarian OpenStreetMap.'
                               : 'Titik lokasi penggunaan dipilih manual di peta.'
                       );
                       setEditing((prev) => {
                         if (!prev) return prev;
-                        const shouldUpdateAddress =
-                          Boolean(formattedAddress) &&
-                          (source === 'search' || !prev.lokasiPenggunaanDefault.trim());
                         return {
                           ...prev,
-                          lokasiPenggunaanDefault: shouldUpdateAddress
-                            ? (formattedAddress as string)
+                          lokasiPenggunaanDefault: formattedAddress
+                            ? formattedAddress
                             : prev.lokasiPenggunaanDefault,
                           lokasiPenggunaanLat: lat,
                           lokasiPenggunaanLng: lng,
@@ -2077,12 +2520,25 @@ export const CustomersView: React.FC = () => {
                 <PhotoUploader
                   labels={['Foto KTP Depan']}
                   values={[editing.fotoKtpDepan]}
-                  onChange={([ktpD]) =>
-                    setEditing({
-                      ...editing,
-                      fotoKtpDepan: ktpD || '',
-                    })
-                  }
+                  onChange={([ktpD]) => {
+                    if (!ktpD) {
+                      lastOcrImageRef.current = null;
+                    } else {
+                      const mimeMatch = ktpD.match(/^data:(image\/[a-z0-9.+-]+);base64,/i);
+                      lastOcrImageRef.current = {
+                        dataUrl: ktpD,
+                        mimeType: mimeMatch ? mimeMatch[1].toLowerCase() : 'image/jpeg',
+                      };
+                    }
+                    setEditing((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            fotoKtpDepan: ktpD || '',
+                          }
+                        : prev
+                    );
+                  }}
                   entityType="customer"
                   entityId={editing.id}
                 />
