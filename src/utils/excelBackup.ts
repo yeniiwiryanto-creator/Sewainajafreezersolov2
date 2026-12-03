@@ -145,6 +145,7 @@ export function detectCustomerDuplicates(
       fotoPelanggan: '',
       fotoLokasiFreezer: '',
       fotoLokasiDepan: '',
+      customerSignature: '',
       catatan: String(row.catatan || ''),
     };
 

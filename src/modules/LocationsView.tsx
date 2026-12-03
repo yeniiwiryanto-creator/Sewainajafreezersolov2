@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Check, Crosshair, ExternalLink, MapPin, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { buildGoogleMapsUrl } from '../utils/format';
+import { buildGoogleMapsUrl, toUpperText } from '../utils/format';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 import { GoogleMapPicker } from '../components/GoogleMapPicker';
@@ -144,7 +144,7 @@ export const LocationsView: React.FC = () => {
         if (unit) {
           await upsertRecord('freezer_units', {
             ...unit,
-            lokasiUnit: alamatLokasi.trim() || unit.lokasiUnit,
+            lokasiUnit: toUpperText(alamatLokasi) || unit.lokasiUnit,
             gpsLat: latNum,
             gpsLng: lngNum,
             gpsAccuracy,
@@ -157,8 +157,8 @@ export const LocationsView: React.FC = () => {
         if (cust) {
           await upsertRecord('customers', {
             ...cust,
-            namaUsaha: namaUsaha.trim() || cust.namaUsaha,
-            lokasiPenggunaanDefault: alamatLokasi.trim() || cust.lokasiPenggunaanDefault,
+            namaUsaha: toUpperText(namaUsaha) || cust.namaUsaha,
+            lokasiPenggunaanDefault: toUpperText(alamatLokasi) || cust.lokasiPenggunaanDefault,
             lokasiPenggunaanLat: latNum,
             lokasiPenggunaanLng: lngNum,
             lokasiPenggunaanMapsUrl: mapsUrl || cust.lokasiPenggunaanMapsUrl || '',

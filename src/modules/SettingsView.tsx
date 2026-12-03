@@ -48,6 +48,7 @@ import {
   generateCustomerCode,
   generateId,
   sendBrowserNotification,
+  toUpperText,
 } from '../utils/format';
 import { SignaturePad } from '../components/SignaturePad';
 import { PhotoUploader } from '../components/PhotoUploader';
@@ -459,8 +460,27 @@ export const SettingsView: React.FC = () => {
     const baseMargin = clampMargin(form.pdfTemplate.marginMm, 14);
     const sanitized: CompanySettings = {
       ...form,
+      companyName: toUpperText(form.companyName) || form.companyName,
+      companyTagline: toUpperText(form.companyTagline),
+      companyAddress: toUpperText(form.companyAddress),
+      ownerName: toUpperText(form.ownerName),
+      ownerTitle: toUpperText(form.ownerTitle),
+      officerName: toUpperText(form.officerName),
+      contractClauses: (form.contractClauses || []).map((c) => toUpperText(c)).filter(Boolean),
+      paymentMethods: {
+        ...form.paymentMethods,
+        banks: (form.paymentMethods?.banks || []).map((b) => ({
+          ...b,
+          bankName: toUpperText(b.bankName),
+          accountNumber: toUpperText(b.accountNumber),
+          accountHolder: toUpperText(b.accountHolder),
+        })),
+      },
       pdfTemplate: {
         ...form.pdfTemplate,
+        headerTitle: toUpperText(form.pdfTemplate.headerTitle),
+        contractTitle: toUpperText(form.pdfTemplate.contractTitle || ''),
+        footerNote: toUpperText(form.pdfTemplate.footerNote),
         marginMm: baseMargin,
         marginTopMm: clampMargin(form.pdfTemplate.marginTopMm, baseMargin),
         marginBottomMm: clampMargin(form.pdfTemplate.marginBottomMm, baseMargin),
@@ -1111,7 +1131,7 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   onClick={() => {
                     if (!newClause.trim()) return;
-                    const trimmedClause = newClause.trim();
+                    const trimmedClause = toUpperText(newClause);
                     setForm((prev) => ({
                       ...prev,
                       contractClauses: [...(prev.contractClauses || []), trimmedClause],

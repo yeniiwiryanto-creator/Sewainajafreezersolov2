@@ -30,10 +30,9 @@ export const LoginGate: React.FC = () => {
           <div className="relative z-10 p-6 sm:p-8 flex flex-col justify-between h-full bg-gradient-to-t from-[#0A2540] via-[#0A2540]/70 to-transparent">
             <div className="flex items-center gap-3">
               <img
-                src="/src/assets/images/brand_freezer_icon_1795710956098.jpg"
+                src="/assets/aistudio/ic_sewain_freezer_logo_57c361c8.png"
                 alt="Logo SEWAin Aja Freezer SOC"
-                referrerPolicy="no-referrer"
-                className="w-11 h-11 rounded-xl border border-white/20 object-cover shrink-0"
+                className="w-12 h-12 rounded-xl border border-white/20 object-cover shrink-0 bg-[#0A2540]"
               />
               <div>
                 <p className="text-sm font-bold tracking-tight text-white">SEWAin Aja Freezer SOC</p>

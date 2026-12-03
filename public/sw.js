@@ -1,7 +1,7 @@
-const CACHE_NAME = 'sewain-freezer-soc-v17';
+const CACHE_NAME = 'sewain-freezer-soc-v18';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
-  '/icon.svg',
+  '/assets/aistudio/ic_sewain_freezer_logo_57c361c8.png',
   '/icon-192.png',
   '/icon-512.png',
   '/apple-touch-icon.png'

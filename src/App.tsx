@@ -56,10 +56,9 @@ const AppShell: React.FC = () => {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6">
         <img
-          src="/src/assets/images/brand_freezer_icon_1795710956098.jpg"
+          src="/assets/aistudio/ic_sewain_freezer_logo_57c361c8.png"
           alt="SEWAin Aja Freezer SOC"
-          referrerPolicy="no-referrer"
-          className="w-14 h-14 rounded-2xl shadow-sm"
+          className="w-20 h-20 rounded-2xl shadow-md object-cover bg-[#0A2540]"
         />
         <p className="mt-4 text-sm font-semibold text-[#172B4D]">Memuat SEWAin Aja Freezer SOC...</p>
       </div>
@@ -107,10 +106,9 @@ const AppShell: React.FC = () => {
               aria-label="Kembali ke Dashboard"
             >
               <img
-                src={settings.companyLogo || '/src/assets/images/brand_freezer_icon_1795710956098.jpg'}
+                src={settings.companyLogo || '/assets/aistudio/ic_sewain_freezer_logo_57c361c8.png'}
                 alt={settings.companyName}
-                referrerPolicy="no-referrer"
-                className="w-9 h-9 rounded-xl object-cover border border-white/15 bg-white"
+                className="w-9 h-9 rounded-xl object-cover border border-white/20 bg-[#0A2540]"
               />
             </button>
             <div className="min-w-0 flex flex-col items-start">

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Download, Eye, Loader2, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { RETURN_CONDITIONS, type FreezerReturn, type ReturnCondition } from '../types';
-import { formatDateId, generateId, generateReturnCode, todayIsoDate } from '../utils/format';
+import { formatDateId, generateId, generateReturnCode, toUpperText, todayIsoDate } from '../utils/format';
 import { generateReturnPdf, generateReturnPdfPreview } from '../utils/pdfGenerator';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { SignaturePad } from '../components/SignaturePad';
@@ -72,18 +72,18 @@ export const ReturnsView: React.FC = () => {
         transactionId: tx.id,
         nomorInvoice: tx.nomorInvoice,
         customerId: tx.customerId,
-        customerNama: tx.customerNama,
+        customerNama: toUpperText(tx.customerNama),
         unitId: item.unitId,
-        kodeUnit: item.kodeUnit,
-        namaUnit: item.namaUnit,
+        kodeUnit: toUpperText(item.kodeUnit),
+        namaUnit: toUpperText(item.namaUnit),
         tanggalPengembalian,
         kondisiKembali,
         statusUnitBaru,
-        catatanKondisi: catatanKondisi.trim(),
+        catatanKondisi: toUpperText(catatanKondisi),
         fotoSlots: fotoSlots.filter(Boolean).slice(0, 4),
         customerSignature: customerSig,
         officerSignature: officerSig || settings.officerSignature || '',
-        namaPetugas: namaPetugas.trim() || settings.officerName?.trim() || user.displayName || 'Petugas',
+        namaPetugas: toUpperText(namaPetugas) || toUpperText(settings.officerName) || toUpperText(user.displayName) || 'PETUGAS',
       };
 
       await upsertRecord('freezer_returns', retRecord);
@@ -158,9 +158,20 @@ export const ReturnsView: React.FC = () => {
               required
               value={transactionId}
               onChange={(e) => {
-                setTransactionId(e.target.value);
-                const first = data.transaction_unit_items.find((i) => i.transactionId === e.target.value);
+                const nextTxId = e.target.value;
+                setTransactionId(nextTxId);
+                const first = data.transaction_unit_items.find((i) => i.transactionId === nextTxId);
                 setUnitId(first?.unitId || '');
+                if (!customerSig && nextTxId) {
+                  const txSig = data.transaction_signatures.find((s) => s.transactionId === nextTxId);
+                  const txObj = data.transactions.find((t) => t.id === nextTxId);
+                  const custSig = txObj
+                    ? data.customers.find((c) => c.id === txObj.customerId)?.customerSignature
+                    : '';
+                  if (txSig?.customerSignature || custSig) {
+                    setCustomerSig(txSig?.customerSignature || custSig || '');
+                  }
+                }
               }}
               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
             >

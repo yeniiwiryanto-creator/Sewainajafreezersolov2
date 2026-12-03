@@ -32,6 +32,7 @@ import {
   generateCustomerCode,
   generateId,
   normalizeIndonesianPhone,
+  toUpperText,
   validateNik16,
   validateTanggalLahirDmy,
 } from '../utils/format';
@@ -40,6 +41,7 @@ import { generateContractPdfPreview } from '../utils/pdfGenerator';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewModal';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
+import { SignaturePad } from '../components/SignaturePad';
 import { prepareTransparentPdfSignatures } from '../utils/signatureBgRemove';
 import {
   GoogleLocationsOverviewMap,
@@ -94,6 +96,7 @@ const EMPTY_CUSTOMER = (userId: string, existingCodes: string[]): Customer => ({
   fotoPelanggan: '',
   fotoLokasiFreezer: '',
   fotoLokasiDepan: '',
+  customerSignature: '',
   catatan: '',
 });
 
@@ -584,6 +587,7 @@ export const CustomersView: React.FC = () => {
       lokasiPenggunaanMapsUrl:
         c.lokasiPenggunaanMapsUrl ||
         buildGoogleMapsUrl(c.lokasiPenggunaanLat ?? null, c.lokasiPenggunaanLng ?? null),
+      customerSignature: c.customerSignature || '',
     });
     setIsNew(false);
   };
@@ -886,9 +890,29 @@ export const CustomersView: React.FC = () => {
         resolvedUsageMapsUrl ||
         editing.googleMapsUrl ||
         buildGoogleMapsUrl(usageLat ?? editing.gpsLat, usageLng ?? editing.gpsLng);
+      const previousCustomerSig = !isNew
+        ? data.customers.find((c) => c.id === editing.id)?.customerSignature || ''
+        : '';
       const saved = await upsertRecord('customers', {
         ...editing,
-        nama: editing.nama.trim(),
+        kodePelanggan: toUpperText(editing.kodePelanggan) || editing.kodePelanggan,
+        nama: toUpperText(editing.nama),
+        tempatLahir: toUpperText(editing.tempatLahir),
+        alamatKtp: toUpperText(editing.alamatKtp),
+        rtRw: toUpperText(editing.rtRw),
+        kelurahanDesa: toUpperText(editing.kelurahanDesa),
+        kecamatan: toUpperText(editing.kecamatan),
+        kabupatenKota: toUpperText(editing.kabupatenKota),
+        provinsi: toUpperText(editing.provinsi),
+        agama: toUpperText(editing.agama),
+        statusPerkawinan: toUpperText(editing.statusPerkawinan),
+        pekerjaan: toUpperText(editing.pekerjaan),
+        kewarganegaraan: toUpperText(editing.kewarganegaraan),
+        berlakuHingga: toUpperText(editing.berlakuHingga),
+        lokasiPenggunaanDefault: toUpperText(editing.lokasiPenggunaanDefault),
+        namaUsaha: toUpperText(editing.namaUsaha),
+        catatan: toUpperText(editing.catatan),
+        customerSignature: editing.customerSignature || '',
         noHp: normHp,
         noWa: normWa,
         lokasiPenggunaanLat: usageLat,
@@ -896,6 +920,25 @@ export const CustomersView: React.FC = () => {
         lokasiPenggunaanMapsUrl: resolvedUsageMapsUrl,
         googleMapsUrl: resolvedPrimaryMapsUrl,
       });
+      if (saved.customerSignature) {
+        const custTxIds = new Set(
+          data.transactions.filter((t) => t.customerId === saved.id).map((t) => t.id)
+        );
+        const sigsToSync = data.transaction_signatures.filter(
+          (s) =>
+            custTxIds.has(s.transactionId) &&
+            (!s.customerSignature ||
+              (previousCustomerSig && s.customerSignature === previousCustomerSig)) &&
+            s.customerSignature !== saved.customerSignature
+        );
+        for (const s of sigsToSync) {
+          await upsertRecord('transaction_signatures', {
+            ...s,
+            customerSignature: saved.customerSignature,
+            customerName: saved.nama,
+          });
+        }
+      }
       setEditing(null);
       if (selectedDetail?.id === saved.id) setSelectedDetail(saved);
       notify(isNew ? 'Pelanggan baru berhasil disimpan.' : 'Data pelanggan diperbarui.', 'success');
@@ -1177,6 +1220,7 @@ export const CustomersView: React.FC = () => {
                       generate: async () => {
                         const clean = await prepareTransparentPdfSignatures({
                           signature: sig,
+                          customer: customerSnapshot,
                           settings,
                         });
                         return generateContractPdfPreview({
@@ -1266,6 +1310,20 @@ export const CustomersView: React.FC = () => {
                     </div>
                   );
                 })()}
+                {selectedDetail.customerSignature && (
+                  <div className="pt-2 border-t border-slate-100">
+                    <p className="text-[11px] font-semibold text-slate-600 mb-1">
+                      Tanda Tangan Digital Pelanggan:
+                    </p>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1.5">
+                      <img
+                        src={selectedDetail.customerSignature}
+                        alt={`Tanda tangan ${selectedDetail.nama}`}
+                        className="h-14 w-auto object-contain"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Interactive Draggable Google Map for Default Freezer Usage Location */}
@@ -2287,6 +2345,7 @@ export const CustomersView: React.FC = () => {
                     <div className="flex items-center gap-1.5">
                       <input
                         type="url"
+                        data-preserve-case="true"
                         value={
                           editing.lokasiPenggunaanMapsUrl ||
                           buildGoogleMapsUrl(editing.lokasiPenggunaanLat, editing.lokasiPenggunaanLng)
@@ -2541,6 +2600,34 @@ export const CustomersView: React.FC = () => {
                   }}
                   entityType="customer"
                   entityId={editing.id}
+                />
+              </div>
+
+              {/* Tanda Tangan Digital Pelanggan */}
+              <div className="pt-4 border-t border-slate-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-[#0A2540]">
+                      Tanda Tangan Digital Pelanggan
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Otomatis terintegrasi ke transaksi sewa &amp; dokumen PDF (Invoice / Surat Perjanjian).
+                    </p>
+                  </div>
+                  {editing.customerSignature && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      <CheckCircle2 className="w-3 h-3" />
+                      TTD Tersimpan
+                    </span>
+                  )}
+                </div>
+                <SignaturePad
+                  label="Tanda Tangan Penyewa / Pelanggan"
+                  value={editing.customerSignature || ''}
+                  onChange={(sig) =>
+                    setEditing((prev) => (prev ? { ...prev, customerSignature: sig } : prev))
+                  }
+                  height={130}
                 />
               </div>
             </div>

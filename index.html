@@ -14,16 +14,17 @@
       content="Mobile-First PWA Manajemen Sewa Freezer wilayah Solo Raya dengan dukungan Offline-First & Cloud Sync."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="/assets/aistudio/ic_sewain_freezer_logo_57c361c8.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#0A2540" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="SEWAin Freezer" />
+    <meta name="apple-mobile-web-app-title" content="SEWAin Aja" />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -37,7 +38,7 @@
       if ('caches' in window) {
         caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k.indexOf('sewain-freezer-soc-') === 0 && k !== 'sewain-freezer-soc-v17') {
+            if (k.indexOf('sewain-freezer-soc-') === 0 && k !== 'sewain-freezer-soc-v18') {
               caches.delete(k);
             }
           });
@@ -49,8 +50,8 @@
       if ('serviceWorker' in navigator) {
         var hadController = Boolean(navigator.serviceWorker.controller);
         navigator.serviceWorker.addEventListener('controllerchange', function () {
-          if (hadController && !sessionStorage.getItem('sw_reloaded_v17')) {
-            sessionStorage.setItem('sw_reloaded_v17', '1');
+          if (hadController && !sessionStorage.getItem('sw_reloaded_v18')) {
+            sessionStorage.setItem('sw_reloaded_v18', '1');
             window.location.reload();
           }
         });

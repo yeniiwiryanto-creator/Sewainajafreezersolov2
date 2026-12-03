@@ -20,7 +20,7 @@ import {
   type UnitPriceTier,
   type UnitStatus,
 } from '../types';
-import { buildGoogleMapsUrl, formatRupiah, generateId, generateUnitCode } from '../utils/format';
+import { buildGoogleMapsUrl, formatRupiah, generateId, generateUnitCode, toUpperText } from '../utils/format';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { DecimalInput, NominalInput } from '../components/NumericInput';
@@ -234,12 +234,24 @@ export const UnitsView: React.FC = () => {
       const payload: FreezerUnit = {
         ...(existingUnit || {}),
         ...editingUnit,
-        kodeUnit: kodeClean,
-        namaUnit: namaClean,
+        kodeUnit: toUpperText(kodeClean),
+        namaUnit: toUpperText(namaClean),
+        merek: toUpperText(editingUnit.merek),
+        model: toUpperText(editingUnit.model),
+        nomorSeri: toUpperText(editingUnit.nomorSeri),
+        owner: toUpperText(editingUnit.owner),
+        kategoriSheet: toUpperText(editingUnit.kategoriSheet),
+        lokasiUnit: toUpperText(editingUnit.lokasiUnit),
+        kondisiUnit: toUpperText(editingUnit.kondisiUnit),
+        catatan: toUpperText(editingUnit.catatan),
+        priceList: (editingUnit.priceList || []).map((t) => ({
+          ...t,
+          label: toUpperText(t.label),
+        })),
         kapasitasLiter: numericKapasitas,
         kapasitas: Number(editingUnit.kapasitas ?? numericKapasitas) || 0,
-        kodePelanggan: editingUnit.kodePelanggan ?? existingUnit?.kodePelanggan ?? '',
-        namaPelanggan: editingUnit.namaPelanggan ?? existingUnit?.namaPelanggan ?? '',
+        kodePelanggan: toUpperText(editingUnit.kodePelanggan ?? existingUnit?.kodePelanggan ?? ''),
+        namaPelanggan: toUpperText(editingUnit.namaPelanggan ?? existingUnit?.namaPelanggan ?? ''),
         fotoSlots: (editingUnit.fotoSlots || []).filter(Boolean).slice(0, 4),
         ...(existingUnit?.clientCreatedAt
           ? { clientCreatedAt: existingUnit.clientCreatedAt }
@@ -291,7 +303,7 @@ export const UnitsView: React.FC = () => {
       durasiHari: days,
       programSewa: tierProgram,
       harga: price,
-      label: tierLabel.trim() || `${days} Hari (${tierProgram})`,
+      label: toUpperText(tierLabel) || toUpperText(`${days} HARI (${tierProgram})`),
     };
     setEditingUnit((prev) =>
       prev ? { ...prev, priceList: [...(prev.priceList || []), tier] } : prev

@@ -461,6 +461,9 @@ export function collectTransactionAttachmentPhotos(params: {
       p.tanggalBayar ? formatDateId(p.tanggalBayar) : '',
       p.metode || '',
       p.nominal > 0 ? formatRupiah(p.nominal) : '',
+      Number(p.nonUnitAlokasi) > 0
+        ? `Biaya Tambahan: ${formatRupiah(Number(p.nonUnitAlokasi))}`
+        : '',
       p.catatan || '',
     ].filter(Boolean);
     photos.push({
@@ -816,6 +819,7 @@ function buildInvoicePdfDoc(params: {
     ['Subtotal Sewa', formatRupiah(transaction.subtotalSewa)],
     ['Ongkos Kirim', formatRupiah(transaction.ongkir)],
     ['Deposit / Jaminan', formatRupiah(transaction.deposit)],
+    ['Biaya Lain', formatRupiah(transaction.biayaLain || 0)],
     ['Diskon', `- ${formatRupiah(transaction.diskon)}`],
     ['TOTAL TAGIHAN', formatRupiah(transaction.totalTagihan), true, true],
     ['Total Dibayar', formatRupiah(transaction.totalDibayar)],
@@ -836,7 +840,30 @@ function buildInvoicePdfDoc(params: {
     ry += 5.6;
   }
 
-  y = Math.max(y, ry) + 10;
+  y = Math.max(y, ry) + 6;
+
+  if (transaction.catatanBiayaLain || transaction.catatan) {
+    pdf.setFont(style.font, 'normal');
+    pdf.setFontSize(Math.max(8, baseFont - 1.5));
+    pdf.setTextColor(...style.textRgb);
+    const noteTexts: string[] = [];
+    if (transaction.catatanBiayaLain) {
+      noteTexts.push(`Catatan Biaya Lain: ${transaction.catatanBiayaLain}`);
+    }
+    if (transaction.catatan) {
+      noteTexts.push(`Catatan Transaksi: ${transaction.catatan}`);
+    }
+    const wrappedNotes = pdf.splitTextToSize(noteTexts.join(' | '), contentWidth) as string[];
+    if (y + wrappedNotes.length * 4.5 > safeBottomLimit) {
+      drawFooter(pdf, style);
+      addStyledPage(pdf, settings, style);
+      y = top;
+    }
+    pdf.text(wrappedNotes, left, y);
+    y += wrappedNotes.length * 4.5 + 5;
+  } else {
+    y += 4;
+  }
 
   // Signatures section
   if (y > safeBottomLimit) {
@@ -854,7 +881,14 @@ function buildInvoicePdfDoc(params: {
   pdf.text(settings.ownerTitle || 'Pemilik / Owner', left + colW * 2.5, y, { align: 'center' });
 
   const sigTop = y + 3;
-  tryAddImage(pdf, signature?.customerSignature, left + (colW - sigW) / 2, sigTop, sigW, 18);
+  tryAddImage(
+    pdf,
+    signature?.customerSignature || customer?.customerSignature,
+    left + (colW - sigW) / 2,
+    sigTop,
+    sigW,
+    18
+  );
   const officerSigImg = settings.officerSignature || signature?.officerSignature;
   tryAddImage(pdf, officerSigImg, left + colW + (colW - sigW) / 2, sigTop, sigW, 18);
 
@@ -1064,10 +1098,23 @@ function buildContractPdfDoc(params: {
   }
 
   y += 3;
-  const periodLines = pdf.splitTextToSize(
-    `Periode Sewa: ${formatDateId(transaction.tanggalMulai)} s.d. ${formatDateId(transaction.tanggalAkhir)} (Jatuh Tempo: ${formatDateId(transaction.tanggalJatuhTempo)}) | Total Tagihan: ${formatRupiah(transaction.totalTagihan)}`,
-    contentWidth
-  );
+  const extraFeeDetails = [
+    Number(transaction.ongkir || 0) > 0 ? `Ongkir ${formatRupiah(transaction.ongkir)}` : '',
+    Number(transaction.deposit || 0) > 0 ? `Deposit ${formatRupiah(transaction.deposit)}` : '',
+    Number(transaction.biayaLain || 0) > 0
+      ? `Biaya Lain ${formatRupiah(transaction.biayaLain || 0)}${
+          transaction.catatanBiayaLain ? ` (${transaction.catatanBiayaLain})` : ''
+        }`
+      : '',
+    Number(transaction.diskon || 0) > 0 ? `Diskon -${formatRupiah(transaction.diskon)}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const periodSummaryText =
+    `Periode Sewa: ${formatDateId(transaction.tanggalMulai)} s.d. ${formatDateId(transaction.tanggalAkhir)} (Jatuh Tempo: ${formatDateId(transaction.tanggalJatuhTempo)}) | Total Tagihan: ${formatRupiah(transaction.totalTagihan)}` +
+    (extraFeeDetails ? ` | Rincian Biaya: ${extraFeeDetails}` : '') +
+    (transaction.catatan ? ` | Catatan: ${transaction.catatan}` : '');
+  const periodLines = pdf.splitTextToSize(periodSummaryText, contentWidth);
   pdf.text(periodLines, left, y);
   y += periodLines.length * 4.5 + 4;
 
@@ -1111,7 +1158,14 @@ function buildContractPdfDoc(params: {
   pdf.text('PIHAK PERTAMA (Owner)', left + colW * 2.5, y, { align: 'center' });
 
   const sigY = y + 3;
-  tryAddImage(pdf, signature?.customerSignature, left + (colW - sigW) / 2, sigY, sigW, 18);
+  tryAddImage(
+    pdf,
+    signature?.customerSignature || customer?.customerSignature,
+    left + (colW - sigW) / 2,
+    sigY,
+    sigW,
+    18
+  );
   const contractOfficerSigImg = settings.officerSignature || signature?.officerSignature;
   tryAddImage(pdf, contractOfficerSigImg, left + colW + (colW - sigW) / 2, sigY, sigW, 18);
   const ownerSigImg = signature?.ownerSignatureSnapshot || settings.ownerSignature;
@@ -1371,6 +1425,7 @@ function getSamplePdfParams(
     fotoPelanggan: '',
     fotoLokasiFreezer: '',
     fotoLokasiDepan: '',
+    customerSignature: '',
     catatan: '',
   };
 
@@ -1395,6 +1450,8 @@ function getSamplePdfParams(
     subtotalSewa: 350000,
     ongkir: 25000,
     deposit: 100000,
+    biayaLain: 0,
+    catatanBiayaLain: '',
     diskon: 0,
     totalTagihan,
     totalDibayar,

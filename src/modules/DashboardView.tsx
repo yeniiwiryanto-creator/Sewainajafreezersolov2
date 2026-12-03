@@ -31,7 +31,12 @@ import {
   formatRupiah,
   sendBrowserNotification,
 } from '../utils/format';
-import { computeTotalCashIn, getMonthlyRevenuePerInvoice } from '../utils/financials';
+import {
+  buildRecentYearMonthKeys,
+  computeCurrentMonthSummary,
+  computeMonthlyFinancialBreakdown,
+  getCurrentYearMonthKey,
+} from '../utils/financials';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 
 const RENTED_STATUSES = new Set(['Sedang disewa', 'Disewa', 'Dipesan', 'Dalam pengiriman']);
@@ -52,17 +57,23 @@ export const DashboardView: React.FC = () => {
     return { total, tersedia, disewa, maintenance, hilang, lainnya };
   }, [data.freezer_units]);
 
+  const currentMonthKey = getCurrentYearMonthKey();
+
   const txStats = useMemo(() => {
     const aktif = data.transactions.filter(
       (t) => t.statusPenyewaan === 'Dalam Penyewaan' || t.statusPenyewaan === 'Booking'
     ).length;
     const selesai = data.transactions.filter((t) => t.statusPenyewaan === 'Selesai').length;
-    const totalTagihanAktif = data.transactions
-      .filter((t) => t.statusPenyewaan !== 'Dibatalkan')
-      .reduce((acc, t) => acc + Number(t.totalTagihan || 0), 0);
-    const totalKasMasuk = computeTotalCashIn(data.transactions, data.payment_proofs);
-    return { aktif, selesai, totalTagihanAktif, totalKasMasuk };
-  }, [data.transactions, data.payment_proofs]);
+    const currentMonth = computeCurrentMonthSummary(data.transactions, data.payment_proofs);
+    return {
+      aktif,
+      selesai,
+      currentMonthLabel: currentMonth.fullLabel,
+      currentMonthInvoiceCount: currentMonth.invoiceCount,
+      totalTagihanAktif: currentMonth.omzetTagihan,
+      totalKasMasuk: currentMonth.kasMasuk,
+    };
+  }, [data.transactions, data.payment_proofs, currentMonthKey]);
 
   // Global cross-entity search
   const searchResults = useMemo(() => {
@@ -106,18 +117,11 @@ export const DashboardView: React.FC = () => {
     };
   }, [globalQuery, data.customers, data.freezer_units, data.transactions]);
 
-  // Monthly revenue (last 6 months, per invoice & capped at Lunas)
+  // Monthly omzet & cash-in (last 6 months ending at current running month)
   const monthlyRevenue = useMemo(() => {
-    const months: Array<{ key: string; label: string; pendapatan: number }> = [];
-    const now = new Date();
-    for (let i = 5; i >= 0; i -= 1) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const label = d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' });
-      months.push({ key, label, pendapatan: 0 });
-    }
-    return getMonthlyRevenuePerInvoice(data.transactions, data.payment_proofs, months);
-  }, [data.payment_proofs, data.transactions]);
+    const monthKeys = buildRecentYearMonthKeys(6);
+    return computeMonthlyFinancialBreakdown(data.transactions, data.payment_proofs, monthKeys);
+  }, [data.payment_proofs, data.transactions, currentMonthKey]);
 
   const donutData = useMemo(
     () =>
@@ -409,11 +413,17 @@ export const DashboardView: React.FC = () => {
             <p className="mt-1 text-base sm:text-lg font-bold font-mono tabular-nums text-[#172B4D] truncate">
               {formatRupiah(txStats.totalTagihanAktif)}
             </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              {txStats.currentMonthLabel} · {txStats.currentMonthInvoiceCount} transaksi
+            </p>
           </div>
           <div className="rounded-2xl bg-white border border-slate-200 p-4">
             <p className="text-xs text-slate-500">Kas Masuk Tercatat</p>
             <p className="mt-1 text-base sm:text-lg font-bold font-mono tabular-nums text-[#0284C7] truncate">
               {formatRupiah(txStats.totalKasMasuk)}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Bulan berjalan ({txStats.currentMonthLabel})
             </p>
           </div>
         </div>
@@ -422,13 +432,25 @@ export const DashboardView: React.FC = () => {
       {/* Charts Section */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 rounded-2xl bg-white border border-slate-200 p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
             <div>
               <h3 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#0284C7]" />
-                Pendapatan Bulanan (6 Bulan Terakhir)
+                Omzet &amp; Kas Masuk Bulanan (6 Bulan Terakhir)
               </h3>
-              <p className="text-xs text-slate-500">Akumulasi pembayaran masuk per bulan</p>
+              <p className="text-xs text-slate-500">
+                Perbandingan total omzet tagihan dan kas masuk tercatat per bulan hingga {txStats.currentMonthLabel}
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] text-slate-600 shrink-0">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#0A2540]" />
+                Omzet Tagihan
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#0284C7]" />
+                Kas Masuk
+              </span>
             </div>
           </div>
           <div className="h-[220px] w-full">
@@ -442,10 +464,15 @@ export const DashboardView: React.FC = () => {
                   tickFormatter={(v) => (v >= 1000000 ? `${(v / 1000000).toFixed(1)}jt` : `${Math.round(v / 1000)}rb`)}
                 />
                 <Tooltip
-                  formatter={(value: unknown) => [formatRupiah(Number(value)), 'Pendapatan']}
+                  formatter={(value: unknown, name: unknown) => [formatRupiah(Number(value)), String(name)]}
+                  labelFormatter={(label, payload) => {
+                    const row = payload?.[0]?.payload as { fullLabel?: string } | undefined;
+                    return row?.fullLabel || String(label);
+                  }}
                   contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 12 }}
                 />
-                <Bar dataKey="pendapatan" fill="#0284C7" radius={[6, 6, 0, 0]} maxBarSize={42} />
+                <Bar dataKey="omzetTagihan" name="Total Omzet Tagihan" fill="#0A2540" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="kasMasuk" name="Kas Masuk Tercatat" fill="#0284C7" radius={[6, 6, 0, 0]} maxBarSize={28} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -133,7 +133,7 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
     'lokasiPenggunaanDefault', 'lokasiPenggunaanLat', 'lokasiPenggunaanLng', 'lokasiPenggunaanMapsUrl',
     'namaUsaha', 'gpsLat', 'gpsLng', 'gpsAccuracy',
     'googleMapsUrl', 'fotoKtpDepan', 'fotoKtpBelakang', 'fotoPelanggan',
-    'fotoLokasiFreezer', 'fotoLokasiDepan', 'catatan',
+    'fotoLokasiFreezer', 'fotoLokasiDepan', 'customerSignature', 'catatan',
     'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt',
   ],
   freezer_units: [
@@ -150,7 +150,7 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
     'id', 'userId', 'nomorInvoice', 'customerId', 'customerNama', 'customerNik',
     'customerWa', 'lokasiPenggunaan', 'gpsLat', 'gpsLng', 'googleMapsUrl', 'tanggalMulai',
     'tanggalAkhir', 'tanggalJatuhTempo', 'durasiHari', 'subtotalSewa',
-    'ongkir', 'deposit', 'diskon', 'totalTagihan', 'totalDibayar', 'sisaTagihan',
+    'ongkir', 'deposit', 'biayaLain', 'catatanBiayaLain', 'diskon', 'totalTagihan', 'totalDibayar', 'sisaTagihan',
     'statusPembayaran', 'statusPenyewaan', 'namaPetugas', 'metodePembayaran',
     'parentTransactionId', 'isExtension', 'extensionHistory', 'officerAuditLogs',
     'fotoSerahTerima', 'fotoUnitFreezer', 'fotoDepanLokasi',
@@ -163,7 +163,7 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
     'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt',
   ],
   payment_proofs: [
-    'id', 'userId', 'transactionId', 'customerId', 'tanggalBayar', 'nominal',
+    'id', 'userId', 'transactionId', 'customerId', 'tanggalBayar', 'nominal', 'nonUnitAlokasi',
     'metode', 'buktiFoto', 'catatan', 'clientCreatedAt', 'clientUpdatedAt',
     'createdAt', 'updatedAt',
   ],
@@ -242,6 +242,7 @@ const STRING_LIMITS_MAP: Record<string, number> = {
   fotoPelanggan: 950000,
   fotoLokasiFreezer: 950000,
   fotoLokasiDepan: 950000,
+  catatanBiayaLain: 500,
   catatan: 2000,
   clientCreatedAt: 64,
   clientUpdatedAt: 64,
@@ -375,6 +376,7 @@ const STRICT_NUMERIC_KEYS = new Set([
   'subtotalSewa',
   'ongkir',
   'deposit',
+  'biayaLain',
   'diskon',
   'totalTagihan',
   'totalDibayar',
@@ -384,6 +386,7 @@ const STRICT_NUMERIC_KEYS = new Set([
   'hargaSewa',
   'dibayarAlokasi',
   'nominal',
+  'nonUnitAlokasi',
   'nominalAlokasi',
   'pembayaranKeSnapshot',
   'sizeBytes',
@@ -505,7 +508,7 @@ function sanitizeForFirestore(
       } else {
         const num = typeof v === 'number' ? v : Number(v);
         let safeNum = Number.isFinite(num) ? num : 0;
-        if ((k === 'nominal' || k === 'nominalAlokasi') && safeNum < 0) safeNum = 0;
+        if ((k === 'nominal' || k === 'nominalAlokasi' || k === 'nonUnitAlokasi') && safeNum < 0) safeNum = 0;
         if (k === 'schemaVersion' && safeNum < 1) safeNum = 1;
         clean[k] = safeNum;
       }
@@ -871,7 +874,7 @@ export async function pushDocToCloud(
         }
         if (NULLABLE_NUMERIC_KEYS.has(k) || STRICT_NUMERIC_KEYS.has(k)) {
           if (val !== null && (typeof val !== 'number' || !Number.isFinite(val))) return true;
-          if ((k === 'nominal' || k === 'nominalAlokasi') && (typeof val !== 'number' || val < 0)) return true;
+          if ((k === 'nominal' || k === 'nominalAlokasi' || k === 'nonUnitAlokasi') && (typeof val !== 'number' || val < 0)) return true;
         }
         if (k in STRING_LIMITS_MAP && k !== 'createdAt' && k !== 'updatedAt') {
           if (val !== null) {

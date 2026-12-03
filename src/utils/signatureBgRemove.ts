@@ -1,4 +1,4 @@
-import type { CompanySettings, FreezerReturn, TransactionSignature } from '../types';
+import type { CompanySettings, Customer, FreezerReturn, TransactionSignature } from '../types';
 
 const cleanedCache = new Map<string, string>();
 
@@ -233,9 +233,11 @@ export async function removeSignatureBackgroundFromFile(file: File): Promise<str
  */
 export async function prepareTransparentPdfSignatures(params: {
   signature?: TransactionSignature;
+  customer?: Customer;
   settings: CompanySettings;
 }): Promise<{ signature?: TransactionSignature; settings: CompanySettings }> {
-  const { signature, settings } = params;
+  const { signature, customer, settings } = params;
+  const rawCustSig = signature?.customerSignature || customer?.customerSignature || '';
 
   const [cleanOwnerSig, cleanSettingsOffSig, cleanCustSig, cleanOffSig, cleanOwnerSnap] =
     await Promise.all([
@@ -245,9 +247,9 @@ export async function prepareTransparentPdfSignatures(params: {
       settings.officerSignature
         ? removeSignatureBackgroundFromDataUrl(settings.officerSignature)
         : Promise.resolve(settings.officerSignature),
-      signature?.customerSignature
-        ? removeSignatureBackgroundFromDataUrl(signature.customerSignature)
-        : Promise.resolve(signature?.customerSignature || ''),
+      rawCustSig
+        ? removeSignatureBackgroundFromDataUrl(rawCustSig)
+        : Promise.resolve(rawCustSig),
       signature?.officerSignature
         ? removeSignatureBackgroundFromDataUrl(signature.officerSignature)
         : Promise.resolve(signature?.officerSignature || ''),
@@ -272,7 +274,20 @@ export async function prepareTransparentPdfSignatures(params: {
         officerSignature: cleanOffSig,
         ownerSignatureSnapshot: cleanOwnerSnap,
       }
-    : undefined;
+    : cleanCustSig
+      ? {
+          id: `sig_cust_${customer?.id || 'tmp'}`,
+          userId: settings.userId,
+          transactionId: '',
+          customerSignature: cleanCustSig,
+          officerSignature: cleanSettingsOffSig || '',
+          ownerSignatureSnapshot: cleanOwnerSig || '',
+          customerName: customer?.nama || '',
+          officerName: settings.officerName || '',
+          ownerName: settings.ownerName || '',
+          signedAt: new Date().toISOString(),
+        }
+      : undefined;
 
   return { signature: nextSignature, settings: nextSettings };
 }

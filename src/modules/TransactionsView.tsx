@@ -41,9 +41,14 @@ import {
   formatRupiah,
   generateId,
   generateInvoiceCode,
+  toUpperText,
   todayIsoDate,
 } from '../utils/format';
-import { getCappedPaymentHistory } from '../utils/financials';
+import {
+  calculateTransactionTotal,
+  computePaymentModalState,
+  getCappedPaymentHistory,
+} from '../utils/financials';
 import {
   generateContractPdf,
   generateContractPdfPreview,
@@ -140,6 +145,8 @@ export const TransactionsView: React.FC = () => {
   const [tanggalJatuhTempo, setTanggalJatuhTempo] = useState(addDaysIso(todayIsoDate(), 30));
   const [ongkir, setOngkir] = useState(0);
   const [deposit, setDeposit] = useState(0);
+  const [biayaLain, setBiayaLain] = useState(0);
+  const [catatanBiayaLain, setCatatanBiayaLain] = useState('');
   const [diskon, setDiskon] = useState(0);
   const [statusPenyewaan, setStatusPenyewaan] = useState<RentalStatus>('Dalam Penyewaan');
   const [metodePembayaran, setMetodePembayaran] = useState('Transfer Bank');
@@ -149,12 +156,15 @@ export const TransactionsView: React.FC = () => {
 
   // Payment Allocation Modal
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [pendingOpenPaymentTxId, setPendingOpenPaymentTxId] = useState<string | null>(null);
   const [payDate, setPayDate] = useState(todayIsoDate());
   const [payMethod, setPayMethod] = useState('Transfer Bank');
   const [payNote, setPayNote] = useState('');
   const [payProofPhoto, setPayProofPhoto] = useState<string[]>(['']);
   const [unitAllocations, setUnitAllocations] = useState<Record<string, number>>({});
   const [unitAllocationInputs, setUnitAllocationInputs] = useState<Record<string, string>>({});
+  const [nonUnitAllocation, setNonUnitAllocation] = useState(0);
+  const [nonUnitAllocationInput, setNonUnitAllocationInput] = useState('');
   const [savingPayment, setSavingPayment] = useState(false);
 
   // Signature Modal
@@ -165,6 +175,8 @@ export const TransactionsView: React.FC = () => {
   const [showExtModal, setShowExtModal] = useState(false);
   const [extDays, setExtDays] = useState(30);
   const [extNominal, setExtNominal] = useState(0);
+  const [extBiayaLain, setExtBiayaLain] = useState(0);
+  const [extBiayaLainNote, setExtBiayaLainNote] = useState('');
   const [extPayMethod, setExtPayMethod] = useState<'Transfer' | 'Cash' | 'QRIS'>('Transfer');
   const [extPayPhoto, setExtPayPhoto] = useState<string[]>(['']);
   const [extMarkPaid, setExtMarkPaid] = useState(true);
@@ -239,6 +251,8 @@ export const TransactionsView: React.FC = () => {
     setTanggalJatuhTempo(addDaysIso(start, 30));
     setOngkir(0);
     setDeposit(0);
+    setBiayaLain(0);
+    setCatatanBiayaLain('');
     setDiskon(0);
     setStatusPenyewaan('Dalam Penyewaan');
     setMetodePembayaran('Transfer Bank');
@@ -259,7 +273,7 @@ export const TransactionsView: React.FC = () => {
     } else if (navIntent.entityId) {
       setSelectedTxId(navIntent.entityId);
       if (navIntent.action === 'open-payment') {
-        setShowPaymentModal(true);
+        setPendingOpenPaymentTxId(navIntent.entityId);
       }
     }
     clearNavIntent();
@@ -270,10 +284,13 @@ export const TransactionsView: React.FC = () => {
     [selectedUnits]
   );
 
-  const totalTagihan = Math.max(
-    0,
-    subtotalSewa + Number(ongkir || 0) + Number(deposit || 0) - Number(diskon || 0)
-  );
+  const totalTagihan = calculateTransactionTotal({
+    subtotalSewa,
+    ongkir,
+    deposit,
+    biayaLain,
+    diskon,
+  });
 
   const handleAddUnitToTx = (unitId: string) => {
     if (!unitId) return;
@@ -330,6 +347,8 @@ export const TransactionsView: React.FC = () => {
     setTanggalJatuhTempo(tx.tanggalJatuhTempo);
     setOngkir(tx.ongkir);
     setDeposit(tx.deposit);
+    setBiayaLain(tx.biayaLain || 0);
+    setCatatanBiayaLain(tx.catatanBiayaLain || '');
     setDiskon(tx.diskon);
     setStatusPenyewaan(tx.statusPenyewaan);
     setMetodePembayaran(tx.metodePembayaran || 'Transfer Bank');
@@ -394,10 +413,13 @@ export const TransactionsView: React.FC = () => {
           generateInvoiceCode(data.transactions.map((t) => t.nomorInvoice))
         ).trim(),
         customerId: customer.id,
-        customerNama: customer.nama,
+        customerNama: toUpperText(customer.nama),
         customerNik: customer.nik,
         customerWa: customer.noWa || customer.noHp,
-        lokasiPenggunaan: lokasiPenggunaan.trim() || customer.lokasiPenggunaanDefault || customer.alamatKtp,
+        lokasiPenggunaan:
+          toUpperText(lokasiPenggunaan) ||
+          toUpperText(customer.lokasiPenggunaanDefault) ||
+          toUpperText(customer.alamatKtp),
         gpsLat: resolvedLat,
         gpsLng: resolvedLng,
         googleMapsUrl: resolvedMapsUrl,
@@ -411,22 +433,41 @@ export const TransactionsView: React.FC = () => {
         subtotalSewa,
         ongkir: Number(ongkir) || 0,
         deposit: Number(deposit) || 0,
+        biayaLain: Number(biayaLain) || 0,
+        catatanBiayaLain: toUpperText(catatanBiayaLain),
         diskon: Number(diskon) || 0,
         totalTagihan,
         totalDibayar: alreadyPaid,
         sisaTagihan: sisa,
         statusPembayaran: paymentStatus,
         statusPenyewaan,
-        namaPetugas: resolvedOfficerName,
+        namaPetugas: toUpperText(resolvedOfficerName),
         metodePembayaran,
         parentTransactionId: existingTx?.parentTransactionId || '',
         isExtension: existingTx?.isExtension || false,
         extensionHistory: existingTx?.extensionHistory || [],
         officerAuditLogs: officerLogs,
-        catatan: catatan.trim(),
+        catatan: toUpperText(catatan),
       };
 
       await upsertRecord('transactions', txRecord);
+
+      // Integrasi otomatis TTD digital pelanggan ke transaksi bila sudah tersimpan di biodata pelanggan
+      const existingSig = data.transaction_signatures.find((s) => s.transactionId === txId);
+      if (customer.customerSignature && !existingSig?.customerSignature) {
+        await upsertRecord('transaction_signatures', {
+          id: existingSig?.id || `sig_${txId}`,
+          userId: user.uid,
+          transactionId: txId,
+          customerSignature: customer.customerSignature,
+          officerSignature: settings.officerSignature || existingSig?.officerSignature || '',
+          ownerSignatureSnapshot: settings.ownerSignature || '',
+          customerName: toUpperText(customer.nama),
+          officerName: toUpperText(resolvedOfficerName),
+          ownerName: toUpperText(settings.ownerName),
+          signedAt: existingSig?.signedAt || new Date().toISOString(),
+        });
+      }
 
       // Save each TransactionUnitItem and update FreezerUnit status
       for (const item of selectedUnits) {
@@ -436,8 +477,8 @@ export const TransactionsView: React.FC = () => {
           userId: user.uid,
           transactionId: txId,
           unitId: item.unitId,
-          kodeUnit: item.kodeUnit,
-          namaUnit: item.namaUnit,
+          kodeUnit: toUpperText(item.kodeUnit),
+          namaUnit: toUpperText(item.namaUnit),
           programSewa: item.programSewa,
           periodeHakMilikBulan: item.programSewa === 'Sewa Hak Milik' ? item.periodeHakMilikBulan : 0,
           pembayaranKe:
@@ -500,33 +541,40 @@ export const TransactionsView: React.FC = () => {
       notify('Transaksi yang dibatalkan tidak dapat menerima pembayaran.', 'warning');
       return;
     }
-    const remainingBill = Math.max(
-      0,
-      (Number(selectedTx.totalTagihan) || 0) - (Number(selectedTx.totalDibayar) || 0)
-    );
-    if (selectedTx.statusPembayaran === 'Lunas' || remainingBill <= 0) {
+    const payState = computePaymentModalState({
+      transaction: selectedTx,
+      items: selectedTxItems,
+    });
+    if (selectedTx.statusPembayaran === 'Lunas' || payState.remainingBill <= 0) {
       notify('Transaksi ini sudah Lunas. Pembayaran tidak dapat dicatat melebihi tagihan Lunas.', 'info');
       return;
     }
 
     const initMap: Record<string, number> = {};
     const initInputMap: Record<string, string> = {};
-    let budgetLeft = remainingBill;
     for (const it of selectedTxItems) {
-      const unitRemaining = Math.max(0, (Number(it.hargaSewa) || 0) - (Number(it.dibayarAlokasi) || 0));
-      const suggested = Math.min(unitRemaining, budgetLeft);
-      budgetLeft = Math.max(0, budgetLeft - suggested);
+      const suggested = payState.suggestedUnitAllocations[it.id] || 0;
       initMap[it.id] = suggested;
       initInputMap[it.id] = suggested > 0 ? String(suggested) : '';
     }
     setUnitAllocations(initMap);
     setUnitAllocationInputs(initInputMap);
+    setNonUnitAllocation(payState.suggestedNonUnitAllocation);
+    setNonUnitAllocationInput(
+      payState.suggestedNonUnitAllocation > 0 ? String(payState.suggestedNonUnitAllocation) : ''
+    );
     setPayDate(todayIsoDate());
     setPayMethod(selectedTx.metodePembayaran || 'Transfer Bank');
     setPayNote('');
     setPayProofPhoto(['']);
     setShowPaymentModal(true);
   };
+
+  useEffect(() => {
+    if (!pendingOpenPaymentTxId || !selectedTx || selectedTx.id !== pendingOpenPaymentTxId) return;
+    setPendingOpenPaymentTxId(null);
+    openPaymentAllocation();
+  }, [pendingOpenPaymentTxId, selectedTx, selectedTxItems]);
 
   const handleSavePaymentAllocation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -565,7 +613,12 @@ export const TransactionsView: React.FC = () => {
       const rawVal = unitAllocationInputs[it.id] ?? unitAllocations[it.id] ?? 0;
       normalizedAllocations[it.id] = Math.max(0, toSafeNum(rawVal));
     }
-    const totalAlloc = Object.values(normalizedAllocations).reduce((sum, amt) => sum + amt, 0);
+    const normalizedNonUnitAlloc = Math.max(
+      0,
+      toSafeNum(nonUnitAllocationInput !== '' ? nonUnitAllocationInput : nonUnitAllocation)
+    );
+    const totalUnitAlloc = Object.values(normalizedAllocations).reduce((sum, amt) => sum + amt, 0);
+    const totalAlloc = totalUnitAlloc + normalizedNonUnitAlloc;
     if (totalAlloc <= 0) {
       notify('Masukkan nominal alokasi pembayaran minimal > Rp 0.', 'error');
       return;
@@ -590,7 +643,7 @@ export const TransactionsView: React.FC = () => {
 
       const proofId = generateId('pay');
       const safeProofPhoto = typeof payProofPhoto[0] === 'string' ? payProofPhoto[0] : '';
-      const safePayNote = (payNote || '').trim();
+      const safePayNote = toUpperText(payNote);
       await upsertRecord('payment_proofs', {
         id: proofId,
         userId: currentUser.uid,
@@ -598,6 +651,7 @@ export const TransactionsView: React.FC = () => {
         customerId: selectedTx.customerId || '',
         tanggalBayar: payDate || todayIsoDate(),
         nominal: toSafeNum(totalAlloc),
+        nonUnitAlokasi: normalizedNonUnitAlloc,
         metode: (payMethod || 'Transfer Bank').trim() || 'Transfer Bank',
         buktiFoto: safeProofPhoto,
         catatan: safePayNote,
@@ -667,6 +721,8 @@ export const TransactionsView: React.FC = () => {
           durasiHariTambahan: toSafeNum(ex.durasiHariTambahan),
           tanggalJatuhTempoBaru: ex.tanggalJatuhTempoBaru || '',
           nominal: toSafeNum(ex.nominal),
+          biayaLain: toSafeNum(ex.biayaLain),
+          catatanBiayaLain: ex.catatanBiayaLain || '',
           metodePembayaran: ex.metodePembayaran || '',
           buktiFoto: ex.buktiFoto || '',
           catatan: ex.catatan || '',
@@ -701,6 +757,8 @@ export const TransactionsView: React.FC = () => {
         subtotalSewa: toSafeNum(selectedTx.subtotalSewa),
         ongkir: toSafeNum(selectedTx.ongkir),
         deposit: toSafeNum(selectedTx.deposit),
+        biayaLain: toSafeNum(selectedTx.biayaLain),
+        catatanBiayaLain: selectedTx.catatanBiayaLain || '',
         diskon: toSafeNum(selectedTx.diskon),
         totalTagihan: safeTotalTagihan,
         totalDibayar: nextTotalDibayar,
@@ -720,7 +778,12 @@ export const TransactionsView: React.FC = () => {
       });
 
       setShowPaymentModal(false);
-      notify(`Pembayaran ${formatRupiah(totalAlloc)} & alokasi per unit berhasil dicatat.`, 'success');
+      notify(
+        normalizedNonUnitAlloc > 0
+          ? `Pembayaran ${formatRupiah(totalAlloc)} (unit + biaya tambahan) berhasil dicatat.`
+          : `Pembayaran ${formatRupiah(totalAlloc)} & alokasi per unit berhasil dicatat.`,
+        'success'
+      );
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : 'Gagal menyimpan alokasi pembayaran.';
       if (
@@ -740,7 +803,8 @@ export const TransactionsView: React.FC = () => {
   // Save Digital Signatures (Customer + Permanent Officer & Owner Snapshots from Settings)
   const openSignatureModal = () => {
     if (!selectedTx) return;
-    setSigCustomer(selectedTxSig?.customerSignature || '');
+    const txCustomer = data.customers.find((c) => c.id === selectedTx.customerId);
+    setSigCustomer(selectedTxSig?.customerSignature || txCustomer?.customerSignature || '');
     setShowSigModal(true);
   };
 
@@ -754,12 +818,19 @@ export const TransactionsView: React.FC = () => {
         customerSignature: sigCustomer,
         officerSignature: settings.officerSignature || selectedTxSig?.officerSignature || '',
         ownerSignatureSnapshot: settings.ownerSignature || '',
-        customerName: selectedTx.customerNama,
-        officerName: settings.officerName?.trim() || selectedTx.namaPetugas || '',
-        ownerName: settings.ownerName,
+        customerName: toUpperText(selectedTx.customerNama),
+        officerName: toUpperText(settings.officerName?.trim() || selectedTx.namaPetugas || ''),
+        ownerName: toUpperText(settings.ownerName),
         signedAt: new Date().toISOString(),
       };
       await upsertRecord('transaction_signatures', sigDoc);
+      const txCustomer = data.customers.find((c) => c.id === selectedTx.customerId);
+      if (txCustomer && sigCustomer && !txCustomer.customerSignature) {
+        await upsertRecord('customers', {
+          ...txCustomer,
+          customerSignature: sigCustomer,
+        });
+      }
       setShowSigModal(false);
       notify('Tanda tangan digital & snapshot TTD Owner/Petugas tersimpan.', 'success');
     } catch (err) {
@@ -772,6 +843,8 @@ export const TransactionsView: React.FC = () => {
     if (!selectedTx) return;
     setExtDays(selectedTx.durasiHari || 30);
     setExtNominal(selectedTx.subtotalSewa || 0);
+    setExtBiayaLain(0);
+    setExtBiayaLainNote('');
     setExtPayMethod('Transfer');
     setExtPayPhoto(['']);
     setExtMarkPaid(true);
@@ -790,8 +863,12 @@ export const TransactionsView: React.FC = () => {
       const newEnd = addDaysIso(newStart, safeExtDays);
       const childId = generateId('tx');
       const nominalVal = Number(extNominal) || 0;
-      const isPaidNow = extMarkPaid && nominalVal > 0;
+      const biayaLainVal = Number(extBiayaLain) || 0;
+      const totalExtTagihan = Math.max(0, nominalVal + biayaLainVal);
+      const isPaidNow = extMarkPaid && totalExtTagihan > 0;
       const proofPhoto = extPayPhoto[0] || '';
+      const resolvedExtBiayaNote = toUpperText(extBiayaLainNote);
+      const resolvedExtNote = toUpperText(extNote);
 
       const childTx: Transaction = {
         ...selectedTx,
@@ -808,22 +885,41 @@ export const TransactionsView: React.FC = () => {
         subtotalSewa: nominalVal,
         ongkir: 0,
         deposit: 0,
+        biayaLain: biayaLainVal,
+        catatanBiayaLain: resolvedExtBiayaNote,
         diskon: 0,
-        totalTagihan: nominalVal,
-        totalDibayar: isPaidNow ? nominalVal : 0,
-        sisaTagihan: isPaidNow ? 0 : nominalVal,
+        totalTagihan: totalExtTagihan,
+        totalDibayar: isPaidNow ? totalExtTagihan : 0,
+        sisaTagihan: isPaidNow ? 0 : totalExtTagihan,
         statusPembayaran: isPaidNow ? 'Lunas' : 'Belum Bayar',
         statusPenyewaan: 'Dalam Penyewaan',
-        namaPetugas: settings.officerName?.trim() || selectedTx.namaPetugas || user.displayName || 'Petugas',
+        namaPetugas: toUpperText(settings.officerName?.trim() || selectedTx.namaPetugas || user.displayName || 'Petugas'),
         metodePembayaran: extPayMethod,
         parentTransactionId: selectedTx.id,
         isExtension: true,
         extensionHistory: [],
         officerAuditLogs: [],
-        catatan: extNote.trim() || `Perpanjangan dari ${selectedTx.nomorInvoice} (${extPayMethod})`,
+        catatan: resolvedExtNote || `PERPANJANGAN DARI ${selectedTx.nomorInvoice} (${extPayMethod})`,
       };
 
       await upsertRecord('transactions', childTx);
+
+      const parentCust = data.customers.find((c) => c.id === selectedTx.customerId);
+      const inheritedCustomerSig = selectedTxSig?.customerSignature || parentCust?.customerSignature || '';
+      if (inheritedCustomerSig) {
+        await upsertRecord('transaction_signatures', {
+          id: `sig_${childId}`,
+          userId: user.uid,
+          transactionId: childId,
+          customerSignature: inheritedCustomerSig,
+          officerSignature: settings.officerSignature || selectedTxSig?.officerSignature || '',
+          ownerSignatureSnapshot: settings.ownerSignature || '',
+          customerName: toUpperText(selectedTx.customerNama),
+          officerName: toUpperText(childTx.namaPetugas),
+          ownerName: toUpperText(settings.ownerName),
+          signedAt: new Date().toISOString(),
+        });
+      }
 
       let extProofId = '';
       if (isPaidNow || proofPhoto) {
@@ -834,10 +930,11 @@ export const TransactionsView: React.FC = () => {
           transactionId: childId,
           customerId: selectedTx.customerId,
           tanggalBayar: todayIsoDate(),
-          nominal: isPaidNow ? nominalVal : 0,
+          nominal: isPaidNow ? totalExtTagihan : 0,
+          nonUnitAlokasi: isPaidNow ? biayaLainVal : 0,
           metode: extPayMethod,
           buktiFoto: proofPhoto,
-          catatan: extNote.trim() || `Pembayaran perpanjangan ${newInv} (${extPayMethod})`,
+          catatan: resolvedExtNote || `PEMBAYARAN PERPANJANGAN ${newInv} (${extPayMethod})`,
         });
       }
 
@@ -897,9 +994,11 @@ export const TransactionsView: React.FC = () => {
           durasiHariTambahan: safeExtDays,
           tanggalJatuhTempoBaru: newEnd,
           nominal: nominalVal,
+          biayaLain: biayaLainVal,
+          catatanBiayaLain: resolvedExtBiayaNote,
           metodePembayaran: extPayMethod,
           buktiFoto: proofPhoto,
-          catatan: extNote.trim(),
+          catatan: resolvedExtNote,
         },
       ];
       await upsertRecord('transactions', {
@@ -1358,6 +1457,7 @@ export const TransactionsView: React.FC = () => {
                           generate: async () => {
                             const clean = await prepareTransparentPdfSignatures({
                               signature: sigSnapshot,
+                              customer: customerSnapshot,
                               settings,
                             });
                             return generateInvoicePdfPreview({
@@ -1378,6 +1478,7 @@ export const TransactionsView: React.FC = () => {
                           try {
                             const clean = await prepareTransparentPdfSignatures({
                               signature: sigSnapshot,
+                              customer: customerSnapshot,
                               settings,
                             });
                             generateInvoicePdf({
@@ -1429,6 +1530,7 @@ export const TransactionsView: React.FC = () => {
                           generate: async () => {
                             const clean = await prepareTransparentPdfSignatures({
                               signature: sigSnapshot,
+                              customer: customerSnapshot,
                               settings,
                             });
                             return generateContractPdfPreview({
@@ -1449,6 +1551,7 @@ export const TransactionsView: React.FC = () => {
                           try {
                             const clean = await prepareTransparentPdfSignatures({
                               signature: sigSnapshot,
+                              customer: customerSnapshot,
                               settings,
                             });
                             generateContractPdf({
@@ -1498,6 +1601,7 @@ export const TransactionsView: React.FC = () => {
                           try {
                             const clean = await prepareTransparentPdfSignatures({
                               signature: sigSnapshot,
+                              customer: customerSnapshot,
                               settings,
                             });
                             const preview = generateInvoicePdfPreview({
@@ -1580,6 +1684,48 @@ export const TransactionsView: React.FC = () => {
                   <p className="text-slate-500">Sisa Tagihan</p>
                   <p className="font-mono font-bold text-[#EF4444] mt-0.5">{formatRupiah(selectedTx.sisaTagihan)}</p>
                 </div>
+              </div>
+
+              {/* Rincian Biaya & Catatan */}
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs space-y-1.5">
+                <div className="flex justify-between font-mono tabular-nums">
+                  <span className="font-sans text-slate-600">Subtotal Sewa Unit</span>
+                  <span className="font-semibold text-[#172B4D]">{formatRupiah(selectedTx.subtotalSewa)}</span>
+                </div>
+                {Number(selectedTx.ongkir || 0) > 0 && (
+                  <div className="flex justify-between font-mono tabular-nums">
+                    <span className="font-sans text-slate-600">Ongkos Kirim</span>
+                    <span className="font-semibold text-[#172B4D]">{formatRupiah(selectedTx.ongkir)}</span>
+                  </div>
+                )}
+                {Number(selectedTx.deposit || 0) > 0 && (
+                  <div className="flex justify-between font-mono tabular-nums">
+                    <span className="font-sans text-slate-600">Deposit / Jaminan</span>
+                    <span className="font-semibold text-[#172B4D]">{formatRupiah(selectedTx.deposit)}</span>
+                  </div>
+                )}
+                {(Number(selectedTx.biayaLain || 0) > 0 || selectedTx.catatanBiayaLain) && (
+                  <div className="flex justify-between gap-2 font-mono tabular-nums">
+                    <span className="font-sans text-slate-600">
+                      Biaya Lain{selectedTx.catatanBiayaLain ? ` (${selectedTx.catatanBiayaLain})` : ''}
+                    </span>
+                    <span className="font-semibold text-[#172B4D] shrink-0">
+                      {formatRupiah(selectedTx.biayaLain || 0)}
+                    </span>
+                  </div>
+                )}
+                {Number(selectedTx.diskon || 0) > 0 && (
+                  <div className="flex justify-between font-mono tabular-nums">
+                    <span className="font-sans text-slate-600">Diskon</span>
+                    <span className="font-semibold text-[#EF4444]">- {formatRupiah(selectedTx.diskon)}</span>
+                  </div>
+                )}
+                {selectedTx.catatan && (
+                  <div className="pt-1.5 mt-1 border-t border-slate-200 text-slate-700">
+                    <span className="font-semibold text-[#0A2540]">Catatan: </span>
+                    {selectedTx.catatan}
+                  </div>
+                )}
               </div>
 
               {/* Lokasi Pemasangan & Interactive Draggable Google Map */}
@@ -1773,33 +1919,41 @@ export const TransactionsView: React.FC = () => {
                 <div className="space-y-1.5">
                   <h4 className="text-xs font-bold text-[#0A2540]">Riwayat Perpanjangan Sewa</h4>
                   <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 text-xs">
-                    {selectedTx.extensionHistory.map((ex) => (
-                      <div key={ex.id} className="p-2.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p>
-                            <strong className="font-mono">{ex.childInvoiceNumber}</strong> (+{ex.durasiHariTambahan} hr, s.d.{' '}
-                            {formatDateId(ex.tanggalJatuhTempoBaru)})
-                          </p>
-                          {ex.metodePembayaran && (
-                            <p className="text-[11px] text-slate-500">
-                              Metode: <strong className="text-[#172B4D]">{ex.metodePembayaran}</strong>
-                              {ex.catatan ? ` · ${ex.catatan}` : ''}
+                    {selectedTx.extensionHistory.map((ex) => {
+                      const extTotal = (Number(ex.nominal) || 0) + (Number(ex.biayaLain) || 0);
+                      return (
+                        <div key={ex.id} className="p-2.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p>
+                              <strong className="font-mono">{ex.childInvoiceNumber}</strong> (+{ex.durasiHariTambahan} hr, s.d.{' '}
+                              {formatDateId(ex.tanggalJatuhTempoBaru)})
                             </p>
-                          )}
+                            {ex.metodePembayaran && (
+                              <p className="text-[11px] text-slate-500">
+                                Metode: <strong className="text-[#172B4D]">{ex.metodePembayaran}</strong>
+                                {(Number(ex.biayaLain) || 0) > 0
+                                  ? ` · Biaya Lain: ${formatRupiah(Number(ex.biayaLain))}${
+                                      ex.catatanBiayaLain ? ` (${ex.catatanBiayaLain})` : ''
+                                    }`
+                                  : ''}
+                                {ex.catatan ? ` · ${ex.catatan}` : ''}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {ex.buktiFoto && (
+                              <img
+                                src={ex.buktiFoto}
+                                alt="Bukti perpanjangan"
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 rounded-lg object-cover border border-slate-200"
+                              />
+                            )}
+                            <span className="font-mono font-bold text-[#0284C7]">{formatRupiah(extTotal)}</span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {ex.buktiFoto && (
-                            <img
-                              src={ex.buktiFoto}
-                              alt="Bukti perpanjangan"
-                              referrerPolicy="no-referrer"
-                              className="w-10 h-10 rounded-lg object-cover border border-slate-200"
-                            />
-                          )}
-                          <span className="font-mono font-bold text-[#0284C7]">{formatRupiah(ex.nominal)}</span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1921,6 +2075,32 @@ export const TransactionsView: React.FC = () => {
                     ))}
                   </select>
                 </div>
+
+                {customerId && (() => {
+                  const chosenCust = data.customers.find((c) => c.id === customerId);
+                  if (!chosenCust) return null;
+                  return chosenCust.customerSignature ? (
+                    <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-emerald-800">
+                          Tanda Tangan Digital Pelanggan Tersimpan
+                        </p>
+                        <p className="text-[11px] text-emerald-700">
+                          Otomatis tersemat ke transaksi, Invoice PDF, dan Surat Perjanjian Sewa.
+                        </p>
+                      </div>
+                      <img
+                        src={chosenCust.customerSignature}
+                        alt={`TTD ${chosenCust.nama}`}
+                        className="h-10 w-auto rounded bg-white border border-emerald-200 px-1.5 object-contain shrink-0"
+                      />
+                    </div>
+                  ) : (
+                    <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] text-slate-600">
+                      Pelanggan ini belum memiliki tanda tangan digital di profilnya (Anda tetap dapat menambahkan di menu Data Pelanggan atau tombol Tanda Tangan setelah transaksi dibuat).
+                    </div>
+                  );
+                })()}
 
                 {pendingCustomerLocConfirm && (
                   <div className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2318,8 +2498,8 @@ export const TransactionsView: React.FC = () => {
                 )}
               </div>
 
-              {/* Costs & Officer */}
-              <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Costs, Other Fees, Notes & Officer */}
+              <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Ongkir (Rp)</label>
                   <NominalInput
@@ -2339,12 +2519,32 @@ export const TransactionsView: React.FC = () => {
                   />
                 </div>
                 <div>
+                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Biaya Lain (Rp)</label>
+                  <NominalInput
+                    value={biayaLain}
+                    onChange={setBiayaLain}
+                    placeholder="0"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                  />
+                </div>
+                <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Diskon (Rp)</label>
                   <NominalInput
                     value={diskon}
                     onChange={setDiskon}
                     placeholder="0"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+                    Catatan Biaya Lain
+                  </label>
+                  <input
+                    value={catatanBiayaLain}
+                    onChange={(e) => setCatatanBiayaLain(e.target.value)}
+                    placeholder="MIS. BIAYA PASANG RAK, KABEL EXTENSION, ATAU BIAYA TAMBAHAN LAINNYA"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
                 <div>
@@ -2373,6 +2573,18 @@ export const TransactionsView: React.FC = () => {
                     <option value="Tunai">Tunai</option>
                   </select>
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+                    Catatan Transaksi
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={catatan}
+                    onChange={(e) => setCatatan(e.target.value)}
+                    placeholder="CATATAN TAMBAHAN UNTUK TRANSAKSI SEWA INI..."
+                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
               </div>
 
               {/* Lampiran Galeri Foto Dokumentasi */}
@@ -2398,7 +2610,7 @@ export const TransactionsView: React.FC = () => {
                 <div>
                   <p className="text-xs text-sky-200">Total Tagihan Otomatis</p>
                   <p className="text-[11px] text-slate-300">
-                    Subtotal {formatRupiah(subtotalSewa)} + Ongkir + Deposit - Diskon
+                    Subtotal {formatRupiah(subtotalSewa)} + Ongkir + Deposit + Biaya Lain - Diskon
                   </p>
                 </div>
                 <p className="text-xl font-extrabold font-mono tabular-nums">{formatRupiah(totalTagihan)}</p>
@@ -2470,94 +2682,177 @@ export const TransactionsView: React.FC = () => {
 
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-[#0A2540]">
-                  Alokasi Pembayaran Parsial per Unit
+                  Alokasi Pembayaran per Unit &amp; Biaya Tambahan
                 </label>
-                {selectedTxItems.map((it) => {
-                  const rawDisplay =
-                    unitAllocationInputs[it.id] !== undefined
-                      ? unitAllocationInputs[it.id]
-                      : unitAllocations[it.id] > 0
-                        ? String(unitAllocations[it.id])
-                        : '';
-                  return (
-                    <div key={it.id} className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-3">
-                      <div className="min-w-0 text-xs">
-                        <p className="font-bold text-[#172B4D] truncate">{it.kodeUnit} · {it.namaUnit}</p>
-                        <p className="text-slate-500">
-                          Tagihan {formatRupiah(Number(it.hargaSewa) || 0)} · Terbayar {formatRupiah(Number(it.dibayarAlokasi) || 0)}
-                        </p>
-                      </div>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        placeholder="0"
-                        value={rawDisplay}
-                        onChange={(e) => {
-                          const { display, value } = parseNominalInput(e.target.value);
-                          setUnitAllocationInputs((prev) => ({
-                            ...prev,
-                            [it.id]: display,
-                          }));
-                          setUnitAllocations((prev) => ({
-                            ...prev,
-                            [it.id]: value,
-                          }));
-                        }}
-                        onBlur={() => {
-                          const currentNum = Number(unitAllocations[it.id]) || 0;
-                          setUnitAllocations((prev) => ({ ...prev, [it.id]: currentNum }));
-                          setUnitAllocationInputs((prev) => ({
-                            ...prev,
-                            [it.id]: currentNum > 0 ? String(currentNum) : '',
-                          }));
-                        }}
-                        className="w-32 min-h-[40px] px-2.5 rounded-lg border border-slate-300 text-xs font-mono text-right"
-                      />
-                    </div>
-                  );
-                })}
                 {(() => {
-                  const totalBayarIni = selectedTxItems.reduce(
+                  const payState = computePaymentModalState({
+                    transaction: selectedTx,
+                    items: selectedTxItems,
+                  });
+                  const nonUnitParts = [
+                    Number(selectedTx.ongkir || 0) > 0
+                      ? `Ongkir ${formatRupiah(Number(selectedTx.ongkir))}`
+                      : '',
+                    Number(selectedTx.deposit || 0) > 0
+                      ? `Deposit ${formatRupiah(Number(selectedTx.deposit))}`
+                      : '',
+                    Number(selectedTx.biayaLain || 0) > 0
+                      ? `Biaya Lain ${formatRupiah(Number(selectedTx.biayaLain))}${
+                          selectedTx.catatanBiayaLain ? ` (${selectedTx.catatanBiayaLain})` : ''
+                        }`
+                      : '',
+                    Number(selectedTx.diskon || 0) > 0
+                      ? `Diskon -${formatRupiah(Number(selectedTx.diskon))}`
+                      : '',
+                  ].filter(Boolean);
+                  const totalBayarUnit = selectedTxItems.reduce(
                     (sum, it) => sum + (Number(unitAllocations[it.id]) || 0),
                     0
                   );
+                  const totalBayarIni = totalBayarUnit + (Number(nonUnitAllocation) || 0);
                   const totalSebelumnya = Number(selectedTx.totalDibayar) || 0;
                   const totalTagihanNum = Number(selectedTx.totalTagihan) || 0;
                   const maksBayar = Math.max(0, totalTagihanNum - totalSebelumnya);
                   const isOverLimit = totalBayarIni > maksBayar;
                   const totalTerbayarBaru = Math.min(totalTagihanNum, totalSebelumnya + totalBayarIni);
                   const sisaBaru = Math.max(0, totalTagihanNum - totalTerbayarBaru);
+                  const rawNonUnitDisplay =
+                    nonUnitAllocationInput !== undefined
+                      ? nonUnitAllocationInput
+                      : nonUnitAllocation > 0
+                        ? String(nonUnitAllocation)
+                        : '';
+
                   return (
-                    <div className="space-y-2">
-                      <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3 text-xs space-y-1 font-mono tabular-nums">
-                        <div className="flex justify-between">
-                          <span className="font-sans text-slate-600">Batas Maksimal Sampai Lunas</span>
-                          <strong className="text-[#172B4D]">{formatRupiah(maksBayar)}</strong>
+                    <>
+                      <div className="rounded-xl bg-sky-50/70 border border-sky-200 p-3 text-[11px] space-y-1">
+                        <div className="flex justify-between font-mono tabular-nums">
+                          <span className="font-sans text-slate-600">Total Tagihan Transaksi</span>
+                          <strong className="text-[#0A2540]">{formatRupiah(totalTagihanNum)}</strong>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="font-sans text-slate-600">Nominal Pembayaran Ini</span>
-                          <strong className={isOverLimit ? 'text-[#EF4444]' : 'text-[#0284C7]'}>
-                            {formatRupiah(totalBayarIni)}
-                          </strong>
+                        <div className="flex justify-between font-mono tabular-nums">
+                          <span className="font-sans text-slate-600">
+                            Subtotal Unit ({selectedTxItems.length} unit)
+                          </span>
+                          <span className="text-[#172B4D]">{formatRupiah(Number(selectedTx.subtotalSewa) || 0)}</span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="font-sans text-slate-600">Total Terbayar Setelah Simpan</span>
-                          <strong className="text-[#10B981]">{formatRupiah(totalTerbayarBaru)}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="font-sans text-slate-600">Sisa Tagihan</span>
-                          <strong className={sisaBaru > 0 ? 'text-[#EF4444]' : 'text-[#10B981]'}>
-                            {formatRupiah(sisaBaru)}
-                          </strong>
-                        </div>
+                        {nonUnitParts.length > 0 && (
+                          <div className="text-slate-600 font-sans pt-0.5">
+                            Komponen Non-Unit: <strong className="text-[#172B4D]">{nonUnitParts.join(' · ')}</strong>
+                          </div>
+                        )}
                       </div>
-                      {isOverLimit && (
-                        <p className="text-[11px] font-semibold text-[#EF4444]">
-                          Nominal melebihi sisa tagihan. Kurangi alokasi agar total maksimal {formatRupiah(maksBayar)} (Lunas).
-                        </p>
+
+                      {selectedTxItems.map((it) => {
+                        const rawDisplay =
+                          unitAllocationInputs[it.id] !== undefined
+                            ? unitAllocationInputs[it.id]
+                            : unitAllocations[it.id] > 0
+                              ? String(unitAllocations[it.id])
+                              : '';
+                        return (
+                          <div key={it.id} className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-3">
+                            <div className="min-w-0 text-xs">
+                              <p className="font-bold text-[#172B4D] truncate">{it.kodeUnit} · {it.namaUnit}</p>
+                              <p className="text-slate-500">
+                                Tagihan {formatRupiah(Number(it.hargaSewa) || 0)} · Terbayar {formatRupiah(Number(it.dibayarAlokasi) || 0)}
+                              </p>
+                            </div>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              placeholder="0"
+                              value={rawDisplay}
+                              onChange={(e) => {
+                                const { display, value } = parseNominalInput(e.target.value);
+                                setUnitAllocationInputs((prev) => ({
+                                  ...prev,
+                                  [it.id]: display,
+                                }));
+                                setUnitAllocations((prev) => ({
+                                  ...prev,
+                                  [it.id]: value,
+                                }));
+                              }}
+                              onBlur={() => {
+                                const currentNum = Number(unitAllocations[it.id]) || 0;
+                                setUnitAllocations((prev) => ({ ...prev, [it.id]: currentNum }));
+                                setUnitAllocationInputs((prev) => ({
+                                  ...prev,
+                                  [it.id]: currentNum > 0 ? String(currentNum) : '',
+                                }));
+                              }}
+                              className="w-32 min-h-[40px] px-2.5 rounded-lg border border-slate-300 text-xs font-mono text-right"
+                            />
+                          </div>
+                        );
+                      })}
+
+                      {(payState.hasNonUnitCosts || nonUnitAllocation > 0) && (
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3 flex items-center justify-between gap-3">
+                          <div className="min-w-0 text-xs">
+                            <p className="font-bold text-[#0A2540]">
+                              Biaya Tambahan (Ongkir / Deposit / Biaya Lain)
+                            </p>
+                            <p className="text-slate-600">
+                              {nonUnitParts.join(' · ')}
+                              {payState.nonUnitRemaining > 0
+                                ? ` · Sisa belum terbayar: ${formatRupiah(payState.nonUnitRemaining)}`
+                                : ''}
+                            </p>
+                          </div>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            placeholder="0"
+                            value={rawNonUnitDisplay}
+                            onChange={(e) => {
+                              const { display, value } = parseNominalInput(e.target.value);
+                              setNonUnitAllocationInput(display);
+                              setNonUnitAllocation(value);
+                            }}
+                            onBlur={() => {
+                              const currentNum = Number(nonUnitAllocation) || 0;
+                              setNonUnitAllocation(currentNum);
+                              setNonUnitAllocationInput(currentNum > 0 ? String(currentNum) : '');
+                            }}
+                            className="w-32 min-h-[40px] px-2.5 rounded-lg border border-sky-300 bg-white text-xs font-mono text-right"
+                          />
+                        </div>
                       )}
-                    </div>
+
+                      <div className="space-y-2">
+                        <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3 text-xs space-y-1 font-mono tabular-nums">
+                          <div className="flex justify-between">
+                            <span className="font-sans text-slate-600">Batas Maksimal Sampai Lunas</span>
+                            <strong className="text-[#172B4D]">{formatRupiah(maksBayar)}</strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="font-sans text-slate-600">Nominal Pembayaran Ini</span>
+                            <strong className={isOverLimit ? 'text-[#EF4444]' : 'text-[#0284C7]'}>
+                              {formatRupiah(totalBayarIni)}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="font-sans text-slate-600">Total Terbayar Setelah Simpan</span>
+                            <strong className="text-[#10B981]">{formatRupiah(totalTerbayarBaru)}</strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="font-sans text-slate-600">Sisa Tagihan</span>
+                            <strong className={sisaBaru > 0 ? 'text-[#EF4444]' : 'text-[#10B981]'}>
+                              {formatRupiah(sisaBaru)}
+                            </strong>
+                          </div>
+                        </div>
+                        {isOverLimit && (
+                          <p className="text-[11px] font-semibold text-[#EF4444]">
+                            Nominal melebihi sisa tagihan. Kurangi alokasi agar total maksimal {formatRupiah(maksBayar)} (Lunas).
+                          </p>
+                        )}
+                      </div>
+                    </>
                   );
                 })()}
               </div>
@@ -2594,10 +2889,11 @@ export const TransactionsView: React.FC = () => {
                 disabled={
                   savingPayment ||
                   (() => {
-                    const totalBayarIni = selectedTxItems.reduce(
+                    const totalBayarUnit = selectedTxItems.reduce(
                       (sum, it) => sum + (Number(unitAllocations[it.id]) || 0),
                       0
                     );
+                    const totalBayarIni = totalBayarUnit + (Number(nonUnitAllocation) || 0);
                     const maksBayar = Math.max(
                       0,
                       (Number(selectedTx.totalTagihan) || 0) - (Number(selectedTx.totalDibayar) || 0)
@@ -2731,6 +3027,34 @@ export const TransactionsView: React.FC = () => {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Biaya Lain (Rp)</label>
+                  <NominalInput
+                    value={extBiayaLain}
+                    onChange={setExtBiayaLain}
+                    placeholder="0"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Catatan Biaya Lain</label>
+                  <input
+                    value={extBiayaLainNote}
+                    onChange={(e) => setExtBiayaLainNote(e.target.value)}
+                    placeholder="MIS. ONGKIR/SERVIS/LAINNYA"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#0A2540] text-white px-3.5 py-2.5 flex items-center justify-between text-xs">
+                <span className="text-sky-200">Total Tagihan Perpanjangan</span>
+                <strong className="font-mono text-sm">
+                  {formatRupiah((Number(extNominal) || 0) + (Number(extBiayaLain) || 0))}
+                </strong>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
                   Metode Pembayaran Perpanjangan
@@ -2772,12 +3096,13 @@ export const TransactionsView: React.FC = () => {
               />
 
               <div>
-                <label className="block text-xs font-semibold mb-1">Catatan</label>
-                <input
+                <label className="block text-xs font-semibold mb-1">Catatan Perpanjangan</label>
+                <textarea
+                  rows={2}
                   value={extNote}
                   onChange={(e) => setExtNote(e.target.value)}
-                  placeholder="Perpanjangan bulan ke-..."
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                  placeholder="CATATAN PERPANJANGAN BULAN KE-..."
+                  className="w-full p-3 rounded-xl border border-slate-300 text-sm"
                 />
               </div>
             </div>

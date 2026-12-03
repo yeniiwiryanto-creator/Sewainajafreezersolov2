@@ -233,6 +233,7 @@ export interface Customer extends BaseEntity {
   fotoPelanggan: string;
   fotoLokasiFreezer: string;
   fotoLokasiDepan: string;
+  customerSignature?: string;
   catatan: string;
 }
 
@@ -244,6 +245,8 @@ export interface ExtensionEntry {
   durasiHariTambahan: number;
   tanggalJatuhTempoBaru: string;
   nominal: number;
+  biayaLain?: number;
+  catatanBiayaLain?: string;
   metodePembayaran?: string;
   buktiFoto?: string;
   catatan: string;
@@ -273,6 +276,8 @@ export interface Transaction extends BaseEntity {
   subtotalSewa: number;
   ongkir: number;
   deposit: number;
+  biayaLain?: number;
+  catatanBiayaLain?: string;
   diskon: number;
   totalTagihan: number;
   totalDibayar: number;
@@ -311,6 +316,7 @@ export interface PaymentProof extends BaseEntity {
   customerId: string;
   tanggalBayar: string;
   nominal: number;
+  nonUnitAlokasi?: number;
   metode: string;
   buktiFoto: string;
   catatan: string;

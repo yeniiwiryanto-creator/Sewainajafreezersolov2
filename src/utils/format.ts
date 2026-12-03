@@ -192,3 +192,8 @@ export async function sendBrowserNotification(title: string, body: string): Prom
     return { ok: false, reason: 'Notifikasi diblokir pada konteks iframe/browser ini.' };
   }
 }
+
+export function toUpperText(value?: string | null): string {
+  return (value || '').trim().toUpperCase();
+}
+

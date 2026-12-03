@@ -2,7 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Award, CalendarClock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatDateId, formatRupiah } from '../utils/format';
-import { getCappedPaymentHistory } from '../utils/financials';
+import {
+  computeMonthlyFinancialBreakdown,
+  getCappedPaymentHistory,
+  getCurrentYearMonthKey,
+} from '../utils/financials';
 import { exportRowsToSpreadsheet } from '../utils/excelBackup';
 
 type ReportSubTab = 'revenue' | 'extensions' | 'hakmilik';
@@ -16,6 +20,12 @@ export const ReportsView: React.FC = () => {
   // Recorded payments strictly up to Lunas per invoice
   const cappedPayments = useMemo(
     () => getCappedPaymentHistory(data.transactions, data.payment_proofs),
+    [data.transactions, data.payment_proofs]
+  );
+
+  const currentMonthKey = getCurrentYearMonthKey();
+  const monthlySummary = useMemo(
+    () => computeMonthlyFinancialBreakdown(data.transactions, data.payment_proofs),
     [data.transactions, data.payment_proofs]
   );
 
@@ -60,6 +70,8 @@ export const ReportsView: React.FC = () => {
       durasiHariTambahan: number;
       tanggalJatuhTempoBaru: string;
       nominal: number;
+      biayaLain?: number;
+      catatanBiayaLain?: string;
       metodePembayaran?: 'Transfer' | 'Cash' | 'QRIS' | string;
       buktiFoto?: string;
       catatan: string;
@@ -172,6 +184,62 @@ export const ReportsView: React.FC = () => {
             </div>
           </div>
 
+          <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-[#172B4D]">Rekap Omzet &amp; Kas Masuk per Bulan</h3>
+                <p className="text-[11px] text-slate-500">
+                  Perhitungan bulanan untuk Total Omzet Tagihan dan Kas Masuk Tercatat (maks. Lunas per invoice)
+                </p>
+              </div>
+            </div>
+            {monthlySummary.length === 0 ? (
+              <p className="p-6 text-center text-xs text-slate-500">Belum ada data transaksi bulanan.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-[#F8FAFC] text-slate-500 border-b border-slate-100">
+                    <tr>
+                      <th className="text-left font-semibold px-4 py-2.5">Bulan</th>
+                      <th className="text-right font-semibold px-3 py-2.5">Transaksi</th>
+                      <th className="text-right font-semibold px-3 py-2.5">Total Omzet Tagihan</th>
+                      <th className="text-right font-semibold px-4 py-2.5">Kas Masuk Tercatat</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {monthlySummary.map((row) => {
+                      const isCurrent = row.monthKey === currentMonthKey;
+                      return (
+                        <tr
+                          key={row.monthKey}
+                          className={isCurrent ? 'bg-sky-50/50' : 'hover:bg-slate-50'}
+                        >
+                          <td className="px-4 py-2.5 font-semibold text-[#172B4D]">
+                            {row.fullLabel}
+                            {isCurrent && (
+                              <span className="ml-2 text-[11px] font-semibold text-[#0284C7]">
+                                (Bulan Berjalan)
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-600">
+                            {row.invoiceCount}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums font-bold text-[#172B4D]">
+                            {formatRupiah(row.omzetTagihan)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-[#0284C7]">
+                            {formatRupiah(row.kasMasuk)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
           <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
             {filteredPayments.length === 0 ? (
               <p className="p-6 text-center text-xs text-slate-500">Belum ada pembayaran pada rentang tanggal ini.</p>
@@ -221,6 +289,11 @@ export const ReportsView: React.FC = () => {
                   <p className="text-slate-500">
                     Diperpanjang {formatDateId(ex.tanggalPerpanjangan)} (+{ex.durasiHariTambahan} hari, jatuh tempo baru{' '}
                     {formatDateId(ex.tanggalJatuhTempoBaru)})
+                    {(Number(ex.biayaLain) || 0) > 0
+                      ? ` · Biaya Lain: ${formatRupiah(Number(ex.biayaLain))}${
+                          ex.catatanBiayaLain ? ` (${ex.catatanBiayaLain})` : ''
+                        }`
+                      : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
@@ -232,7 +305,9 @@ export const ReportsView: React.FC = () => {
                       className="w-11 h-11 rounded-lg object-cover border border-slate-200"
                     />
                   )}
-                  <span className="font-mono font-bold text-[#0284C7] text-sm">{formatRupiah(ex.nominal)}</span>
+                  <span className="font-mono font-bold text-[#0284C7] text-sm">
+                    {formatRupiah((Number(ex.nominal) || 0) + (Number(ex.biayaLain) || 0))}
+                  </span>
                 </div>
               </div>
             ))
