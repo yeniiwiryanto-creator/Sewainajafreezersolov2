@@ -109,13 +109,24 @@ export const DashboardView: React.FC = () => {
       )
       .slice(0, 5);
 
+    const quotations = data.quotations
+      .filter(
+        (qt) =>
+          qt.nomorQuotation.toLowerCase().includes(q) ||
+          (qt.namaPerusahaan || '').toLowerCase().includes(q) ||
+          (qt.namaPic || '').toLowerCase().includes(q) ||
+          (qt.alamatPelanggan || '').toLowerCase().includes(q)
+      )
+      .slice(0, 5);
+
     return {
       customers,
       units,
       transactions,
-      total: customers.length + units.length + transactions.length,
+      quotations,
+      total: customers.length + units.length + transactions.length + quotations.length,
     };
-  }, [globalQuery, data.customers, data.freezer_units, data.transactions]);
+  }, [globalQuery, data.customers, data.freezer_units, data.transactions, data.quotations]);
 
   // Monthly omzet & cash-in (last 6 months ending at current running month)
   const monthlyRevenue = useMemo(() => {
@@ -231,7 +242,7 @@ export const DashboardView: React.FC = () => {
             type="search"
             value={globalQuery}
             onChange={(e) => setGlobalQuery(e.target.value)}
-            placeholder="Cari Nama Pelanggan, NIK, No. Invoice, Kode Unit, atau Lokasi..."
+            placeholder="Cari Nama Pelanggan, NIK, No. Invoice, No. Quotation, Kode Unit, atau Lokasi..."
             className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm text-[#172B4D] placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7] focus:bg-white transition-colors"
           />
         </div>
@@ -311,6 +322,31 @@ export const DashboardView: React.FC = () => {
                             </p>
                             <p className="text-xs text-slate-500 truncate">
                               {t.statusPenyewaan} · {t.statusPembayaran} · {formatRupiah(t.totalTagihan)}
+                            </p>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {searchResults.quotations.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 mb-1.5">Quotation / Penawaran Harga</p>
+                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                      {searchResults.quotations.map((qt) => (
+                        <button
+                          key={qt.id}
+                          type="button"
+                          onClick={() => navigateWithIntent({ tab: 'quotations', entityId: qt.id })}
+                          className="w-full p-3 text-left flex items-center justify-between gap-2 hover:bg-slate-50 min-h-[44px]"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[#172B4D] font-mono truncate">
+                              {qt.nomorQuotation} · {qt.namaPerusahaan || qt.namaPic}
+                            </p>
+                            <p className="text-xs text-slate-500 truncate">
+                              {qt.status} · {formatDateId(qt.tanggalQuotation)} · {formatRupiah(qt.grandTotal)}
                             </p>
                           </div>
                           <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />

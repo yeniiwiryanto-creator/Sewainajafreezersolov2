@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BarChart3,
+  FileSpreadsheet,
   LayoutDashboard,
   MapPin,
   Receipt,
@@ -20,6 +21,7 @@ import { SyncStatusPopover } from './components/SyncStatusPopover';
 import { DashboardView } from './modules/DashboardView';
 import { UnitsView } from './modules/UnitsView';
 import { CustomersView } from './modules/CustomersView';
+import { QuotationsView } from './modules/QuotationsView';
 import { TransactionsView } from './modules/TransactionsView';
 import { ReportsView } from './modules/ReportsView';
 import { SettingsView } from './modules/SettingsView';
@@ -30,6 +32,7 @@ const NAV_TABS: Array<{ id: MainTab; label: string; shortLabel: string; icon: Re
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Beranda', icon: LayoutDashboard },
   { id: 'units', label: 'Data Unit', shortLabel: 'Unit', icon: Snowflake },
   { id: 'customers', label: 'Pelanggan', shortLabel: 'Pelanggan', icon: Users },
+  { id: 'quotations', label: 'Quotation / Penawaran', shortLabel: 'Quotation', icon: FileSpreadsheet },
   { id: 'transactions', label: 'Transaksi Sewa', shortLabel: 'Transaksi', icon: Receipt },
   { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: BarChart3 },
   { id: 'settings', label: 'Pengaturan', shortLabel: 'Setelan', icon: Settings },
@@ -77,6 +80,8 @@ const AppShell: React.FC = () => {
         return <UnitsView />;
       case 'customers':
         return <CustomersView />;
+      case 'quotations':
+        return <QuotationsView />;
       case 'transactions':
         return <TransactionsView />;
       case 'reports':
@@ -238,12 +243,12 @@ const AppShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile Fixed 6-Tab Bottom Navigation Bar */}
+      {/* Mobile Fixed 7-Tab Bottom Navigation Bar */}
       <nav
         aria-label="Navigasi Utama"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe no-print"
       >
-        <div className="grid grid-cols-6 items-center max-w-[540px] mx-auto">
+        <div className="grid grid-cols-7 items-center max-w-[600px] mx-auto">
           {NAV_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -252,12 +257,12 @@ const AppShell: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[54px] py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                className={`min-h-[54px] py-1.5 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
                   active ? 'text-[#0284C7]' : 'text-slate-500'
                 }`}
               >
                 <Icon className="w-5 h-5 shrink-0" />
-                <span className="text-[10px] font-semibold tracking-tight leading-none truncate max-w-full">
+                <span className="text-[9.5px] font-semibold tracking-tight leading-none truncate max-w-full">
                   {tab.shortLabel}
                 </span>
               </button>

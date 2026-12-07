@@ -7,6 +7,7 @@ export type CollectionName =
   | 'unit_payment_allocations'
   | 'transaction_signatures'
   | 'freezer_returns'
+  | 'quotations'
   | 'photo_metadata'
   | 'company_settings'
   | 'migration_state'
@@ -22,6 +23,7 @@ export const ALL_COLLECTIONS: CollectionName[] = [
   'unit_payment_allocations',
   'transaction_signatures',
   'freezer_returns',
+  'quotations',
   'photo_metadata',
   'company_settings',
   'migration_state',
@@ -141,6 +143,23 @@ export const RETURN_CONDITIONS: ReturnCondition[] = [
   'Rusak berat',
   'Perlu pemeriksaan teknisi',
 ];
+
+export type QuotationStatus =
+  | 'DRAFT'
+  | 'TERKIRIM'
+  | 'DISETUJUI'
+  | 'DITOLAK'
+  | 'KADALUWARSA';
+
+export const QUOTATION_STATUSES: QuotationStatus[] = [
+  'DRAFT',
+  'TERKIRIM',
+  'DISETUJUI',
+  'DITOLAK',
+  'KADALUWARSA',
+];
+
+export const QUOTATION_DURATION_OPTIONS = [3, 7, 14, 30, 60, 90] as const;
 
 export interface BaseEntity {
   id: string;
@@ -293,6 +312,8 @@ export interface Transaction extends BaseEntity {
   fotoSerahTerima?: string;
   fotoUnitFreezer?: string;
   fotoDepanLokasi?: string;
+  quotationId?: string;
+  nomorQuotation?: string;
   catatan: string;
 }
 
@@ -360,6 +381,59 @@ export interface FreezerReturn extends BaseEntity {
   customerSignature: string;
   officerSignature: string;
   namaPetugas: string;
+}
+
+export interface QuotationUnitItem {
+  id: string;
+  unitId?: string;
+  kodeUnit?: string;
+  jenisUnit: string;
+  merek: string;
+  tipeModel: string;
+  kapasitasLiter: number;
+  jumlahUnit: number;
+  durasiHari: number;
+  hargaSewaPerUnit: number;
+  diskonItem: number;
+  subtotal: number;
+  manualSubtotalOverride?: boolean;
+  catatanItem?: string;
+}
+
+export interface Quotation extends BaseEntity {
+  nomorQuotation: string;
+  tanggalQuotation: string; // YYYY-MM-DD
+  masaBerlakuHari: number;
+  berlakuHingga: string; // YYYY-MM-DD
+  status: QuotationStatus;
+  customerId: string;
+  namaPerusahaan: string;
+  namaPic: string;
+  noWa: string;
+  alamatPelanggan: string;
+  items: QuotationUnitItem[];
+  subtotalUnit: number;
+  totalDiskonItem: number;
+  biayaPengiriman: number;
+  biayaInstalasi: number;
+  biayaTambahanLain: number;
+  diskonKeseluruhan: number;
+  catatanBiaya: string;
+  totalDiskon: number;
+  totalBiayaTambahan: number;
+  grandTotal: number;
+  manualGrandTotalOverride?: boolean;
+  ketentuanPembayaran: string;
+  ketentuanPengiriman: string;
+  ketentuanPenggunaan: string;
+  ketentuanPerawatan: string;
+  ketentuanMasaBerlaku: string;
+  ketentuanLain: string;
+  convertedTransactionId?: string;
+  convertedInvoiceNumber?: string;
+  convertedAt?: string;
+  namaSales?: string;
+  catatan?: string;
 }
 
 export interface PhotoMetadata extends BaseEntity {
@@ -472,7 +546,7 @@ export interface BackupAuditLog extends BaseEntity {
   status: 'SUCCESS' | 'WARNING' | 'FAILED';
 }
 
-export type DraftType = 'unit' | 'customer' | 'transaction' | 'return' | 'location';
+export type DraftType = 'unit' | 'customer' | 'transaction' | 'return' | 'location' | 'quotation';
 
 export interface FormDraft {
   id: string;
@@ -521,6 +595,7 @@ export type MainTab =
   | 'dashboard'
   | 'units'
   | 'customers'
+  | 'quotations'
   | 'transactions'
   | 'reports'
   | 'settings'
@@ -536,6 +611,7 @@ export interface AppDataState {
   unit_payment_allocations: UnitPaymentAllocation[];
   transaction_signatures: TransactionSignature[];
   freezer_returns: FreezerReturn[];
+  quotations: Quotation[];
   photo_metadata: PhotoMetadata[];
   company_settings: CompanySettings[];
   migration_state: MigrationState[];

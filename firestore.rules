@@ -10,7 +10,7 @@ service cloud.firestore {
     // Tenant-isolated owner access across all user sub-collections
     // (customers, freezer_units, transactions, transaction_unit_items,
     // payment_proofs, unit_payment_allocations, transaction_signatures,
-    // freezer_returns, photo_metadata, company_settings, migration_state,
+    // freezer_returns, quotations, photo_metadata, company_settings, migration_state,
     // backup_metadata, backup_audit_logs)
     match /users/{userId}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;

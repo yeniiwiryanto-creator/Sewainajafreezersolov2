@@ -154,6 +154,7 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
     'statusPembayaran', 'statusPenyewaan', 'namaPetugas', 'metodePembayaran',
     'parentTransactionId', 'isExtension', 'extensionHistory', 'officerAuditLogs',
     'fotoSerahTerima', 'fotoUnitFreezer', 'fotoDepanLokasi',
+    'quotationId', 'nomorQuotation',
     'catatan', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt',
   ],
   transaction_unit_items: [
@@ -183,6 +184,17 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
     'tanggalPengembalian', 'kondisiKembali', 'statusUnitBaru', 'catatanKondisi',
     'fotoSlots', 'customerSignature', 'officerSignature', 'namaPetugas',
     'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt',
+  ],
+  quotations: [
+    'id', 'userId', 'nomorQuotation', 'tanggalQuotation', 'masaBerlakuHari', 'berlakuHingga',
+    'status', 'customerId', 'namaPerusahaan', 'namaPic', 'noWa', 'alamatPelanggan',
+    'items', 'subtotalUnit', 'totalDiskonItem', 'biayaPengiriman', 'biayaInstalasi',
+    'biayaTambahanLain', 'diskonKeseluruhan', 'catatanBiaya', 'totalDiskon',
+    'totalBiayaTambahan', 'grandTotal', 'manualGrandTotalOverride',
+    'ketentuanPembayaran', 'ketentuanPengiriman', 'ketentuanPenggunaan',
+    'ketentuanPerawatan', 'ketentuanMasaBerlaku', 'ketentuanLain',
+    'convertedTransactionId', 'convertedInvoiceNumber', 'convertedAt',
+    'namaSales', 'catatan', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt',
   ],
   photo_metadata: [
     'id', 'userId', 'entityType', 'entityId', 'slotName', 'mimeType',
@@ -310,6 +322,23 @@ const STRING_LIMITS_MAP: Record<string, number> = {
   action: 100,
   detail: 1000,
   checksum: 128,
+  quotationId: 128,
+  nomorQuotation: 64,
+  tanggalQuotation: 32,
+  namaPerusahaan: 200,
+  namaPic: 200,
+  alamatPelanggan: 2000,
+  catatanBiaya: 1000,
+  ketentuanPembayaran: 2000,
+  ketentuanPengiriman: 2000,
+  ketentuanPenggunaan: 2000,
+  ketentuanPerawatan: 2000,
+  ketentuanMasaBerlaku: 2000,
+  ketentuanLain: 2000,
+  convertedTransactionId: 128,
+  convertedInvoiceNumber: 64,
+  convertedAt: 64,
+  namaSales: 150,
 };
 
 const ARRAY_LIMITS_MAP: Record<string, number> = {
@@ -320,10 +349,11 @@ const ARRAY_LIMITS_MAP: Record<string, number> = {
   extensionHistory: 50,
   officerAuditLogs: 50,
   contractClauses: 50,
+  items: 100,
 };
 
 const STRING_ARRAY_KEYS = new Set(['fotoSlots', 'fotoLokasi', 'contractClauses']);
-const MAP_ARRAY_KEYS = new Set(['priceList', 'maintenanceLogs', 'extensionHistory', 'officerAuditLogs']);
+const MAP_ARRAY_KEYS = new Set(['priceList', 'maintenanceLogs', 'extensionHistory', 'officerAuditLogs', 'items']);
 
 const ENUM_VALIDATORS: Record<string, { allowed: Set<string>; fallback: string }> = {
   jenisKelamin: { allowed: new Set(['Laki-laki', 'Perempuan', '']), fallback: '' },
@@ -363,7 +393,7 @@ const NULLABLE_NUMERIC_KEYS = new Set([
   'lokasiPenggunaanLng',
 ]);
 
-const BOOLEAN_KEYS = new Set(['isExtension']);
+const BOOLEAN_KEYS = new Set(['isExtension', 'manualGrandTotalOverride']);
 
 const STRICT_NUMERIC_KEYS = new Set([
   'kapasitasLiter',
@@ -398,6 +428,16 @@ const STRICT_NUMERIC_KEYS = new Set([
   'ownerSigOffsetY',
   'schemaVersion',
   'recordCount',
+  'masaBerlakuHari',
+  'subtotalUnit',
+  'totalDiskonItem',
+  'biayaPengiriman',
+  'biayaInstalasi',
+  'biayaTambahanLain',
+  'diskonKeseluruhan',
+  'totalDiskon',
+  'totalBiayaTambahan',
+  'grandTotal',
 ]);
 
 const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
@@ -477,6 +517,12 @@ function sanitizeForFirestore(
     if (k === 'status' && collectionName === 'backup_audit_logs') {
       const s = typeof v === 'string' ? v : '';
       clean[k] = ['SUCCESS', 'WARNING', 'FAILED'].includes(s) ? s : 'SUCCESS';
+      continue;
+    }
+
+    if (k === 'status' && collectionName === 'quotations') {
+      const s = typeof v === 'string' ? v : '';
+      clean[k] = ['DRAFT', 'TERKIRIM', 'DISETUJUI', 'DITOLAK', 'KADALUWARSA'].includes(s) ? s : 'DRAFT';
       continue;
     }
 
@@ -649,6 +695,16 @@ function sanitizeForFirestore(
     if (!clean.kondisiKembali || typeof clean.kondisiKembali !== 'string' || !ENUM_VALIDATORS.kondisiKembali.allowed.has(clean.kondisiKembali)) {
       clean.kondisiKembali = ENUM_VALIDATORS.kondisiKembali.fallback;
     }
+  } else if (collectionName === 'quotations') {
+    if (!clean.nomorQuotation || typeof clean.nomorQuotation !== 'string' || !clean.nomorQuotation.trim()) {
+      clean.nomorQuotation = `QTN-${safeId.slice(0, 24)}`.slice(0, 64);
+    }
+    if (!clean.status || typeof clean.status !== 'string' || !['DRAFT', 'TERKIRIM', 'DISETUJUI', 'DITOLAK', 'KADALUWARSA'].includes(clean.status)) {
+      clean.status = 'DRAFT';
+    }
+    if (!Array.isArray(clean.items)) {
+      clean.items = [];
+    }
   } else if (collectionName === 'photo_metadata') {
     if (!clean.entityType || typeof clean.entityType !== 'string' || !clean.entityType.trim()) {
       clean.entityType = 'other';
@@ -701,6 +757,7 @@ const IMMUTABLE_ON_UPDATE: Record<CollectionName, Set<string>> = {
   unit_payment_allocations: new Set(['id', 'userId', 'paymentProofId', 'transactionId', 'transactionUnitItemId', 'unitId', 'kodeUnit', 'createdAt', 'clientCreatedAt']),
   transaction_signatures: new Set(['id', 'userId', 'transactionId', 'createdAt', 'clientCreatedAt']),
   freezer_returns: new Set(['id', 'userId', 'nomorDokumen', 'transactionId', 'nomorInvoice', 'customerId', 'customerNama', 'unitId', 'kodeUnit', 'namaUnit', 'createdAt', 'clientCreatedAt']),
+  quotations: new Set(['id', 'userId', 'createdAt', 'clientCreatedAt']),
   photo_metadata: new Set(['id', 'userId', 'entityType', 'entityId', 'createdAt', 'clientCreatedAt']),
   company_settings: new Set(['id', 'userId', 'createdAt', 'clientCreatedAt']),
   migration_state: new Set(['id', 'userId', 'createdAt', 'clientCreatedAt']),
@@ -717,6 +774,7 @@ const REQUIRED_KEYS_MAP: Record<CollectionName, string[]> = {
   unit_payment_allocations: ['id', 'userId', 'paymentProofId', 'transactionId', 'unitId', 'nominalAlokasi'],
   transaction_signatures: ['id', 'userId', 'transactionId'],
   freezer_returns: ['id', 'userId', 'nomorDokumen', 'transactionId', 'unitId', 'kondisiKembali'],
+  quotations: ['id', 'userId', 'nomorQuotation', 'status'],
   photo_metadata: ['id', 'userId', 'entityType', 'entityId', 'slotName'],
   company_settings: ['id', 'userId', 'companyName'],
   migration_state: ['id', 'userId', 'schemaVersion', 'status'],

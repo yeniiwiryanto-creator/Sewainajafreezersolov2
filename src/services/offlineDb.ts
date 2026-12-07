@@ -8,7 +8,7 @@ import {
 } from '../types';
 
 const DB_NAME = 'sewain_aja_freezer_soc_offline_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 

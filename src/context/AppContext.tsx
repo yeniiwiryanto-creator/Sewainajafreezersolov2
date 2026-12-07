@@ -51,6 +51,7 @@ const EMPTY_DATA: AppDataState = {
   unit_payment_allocations: [],
   transaction_signatures: [],
   freezer_returns: [],
+  quotations: [],
   photo_metadata: [],
   company_settings: [],
   migration_state: [],

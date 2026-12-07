@@ -26,7 +26,9 @@ import {
   HAK_MILIK_PERIODS,
   PAYMENT_STATUSES,
   RENTAL_STATUSES,
+  type Customer,
   type PaymentStatus,
+  type Quotation,
   type RentalProgram,
   type RentalStatus,
   type Transaction,
@@ -39,8 +41,10 @@ import {
   buildWhatsAppLink,
   formatDateId,
   formatRupiah,
+  generateCustomerCode,
   generateId,
   generateInvoiceCode,
+  normalizeIndonesianPhone,
   toUpperText,
   todayIsoDate,
 } from '../utils/format';
@@ -94,6 +98,7 @@ export const TransactionsView: React.FC = () => {
     upsertRecord,
     deleteRecord,
     navIntent,
+    navigateWithIntent,
     clearNavIntent,
     notify,
   } = useApp();
@@ -152,6 +157,10 @@ export const TransactionsView: React.FC = () => {
   const [metodePembayaran, setMetodePembayaran] = useState('Transfer Bank');
   const [catatan, setCatatan] = useState('');
   const [selectedUnits, setSelectedUnits] = useState<DraftUnitSelection[]>([]);
+  const [sourceQuotationId, setSourceQuotationId] = useState('');
+  const [sourceQuotationNumber, setSourceQuotationNumber] = useState('');
+  const [conversionNotice, setConversionNotice] = useState('');
+  const [pendingQuotationCustomer, setPendingQuotationCustomer] = useState<Quotation | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Payment Allocation Modal
@@ -258,6 +267,146 @@ export const TransactionsView: React.FC = () => {
     setMetodePembayaran('Transfer Bank');
     setCatatan('');
     setSelectedUnits([]);
+    setSourceQuotationId('');
+    setSourceQuotationNumber('');
+    setConversionNotice('');
+    setPendingQuotationCustomer(null);
+  };
+
+  const prefillFromQuotation = (quotation: Quotation) => {
+    const start = todayIsoDate();
+    const normWa = normalizeIndonesianPhone(quotation.noWa || '');
+    const matchedCustomer =
+      (quotation.customerId
+        ? data.customers.find((c) => c.id === quotation.customerId)
+        : undefined) ||
+      (normWa
+        ? data.customers.find(
+            (c) =>
+              normalizeIndonesianPhone(c.noWa || '') === normWa ||
+              normalizeIndonesianPhone(c.noHp || '') === normWa
+          )
+        : undefined) ||
+      data.customers.find(
+        (c) =>
+          (quotation.namaPic && toUpperText(c.nama) === toUpperText(quotation.namaPic)) ||
+          (quotation.namaPerusahaan &&
+            toUpperText(c.namaUsaha) === toUpperText(quotation.namaPerusahaan))
+      );
+
+    resetForm(matchedCustomer?.id || '');
+    setSourceQuotationId(quotation.id);
+    setSourceQuotationNumber(quotation.nomorQuotation);
+    setPendingQuotationCustomer(matchedCustomer ? null : quotation);
+
+    const primaryDuration =
+      quotation.items.find((it) => Number(it.durasiHari) > 0)?.durasiHari || 30;
+    setTanggalMulai(start);
+    setDurasiHari(primaryDuration);
+    setTanggalAkhir(addDaysIso(start, primaryDuration));
+    setTanggalJatuhTempo(addDaysIso(start, primaryDuration));
+
+    const resolvedAddress =
+      (quotation.alamatPelanggan || '').trim() ||
+      (matchedCustomer?.lokasiPenggunaanDefault || matchedCustomer?.alamatKtp || '').trim();
+    if (resolvedAddress) {
+      setLokasiPenggunaan(resolvedAddress);
+      manualTxLocEditedRef.current = true;
+    }
+
+    // Match available physical units without creating duplicate units
+    const usedUnitIds = new Set<string>();
+    const prefilledUnits: DraftUnitSelection[] = [];
+    let requestedCount = 0;
+
+    const pickNextAvailableUnit = (
+      preferId?: string,
+      jenis?: string,
+      merek?: string,
+      kapasitas?: number
+    ) => {
+      if (preferId && !usedUnitIds.has(preferId)) {
+        const exact = availableUnits.find((u) => u.id === preferId);
+        if (exact) return exact;
+      }
+      const candidates = availableUnits.filter((u) => !usedUnitIds.has(u.id));
+      const sameKindBrandCap = candidates.find(
+        (u) =>
+          (!jenis || toUpperText(u.jenisUnit) === toUpperText(jenis)) &&
+          (!merek || toUpperText(u.merek) === toUpperText(merek)) &&
+          (!kapasitas || Number(u.kapasitasLiter || u.kapasitas || 0) === Number(kapasitas))
+      );
+      if (sameKindBrandCap) return sameKindBrandCap;
+      const sameKind = candidates.find(
+        (u) => !jenis || toUpperText(u.jenisUnit) === toUpperText(jenis)
+      );
+      return sameKind || null;
+    };
+
+    for (const qItem of quotation.items || []) {
+      const qty = Math.max(1, Number(qItem.jumlahUnit) || 1);
+      requestedCount += qty;
+      const itemDur = Math.max(1, Number(qItem.durasiHari) || primaryDuration);
+      const perUnitRate = Math.max(0, Number(qItem.hargaSewaPerUnit) || 0);
+
+      for (let i = 0; i < qty; i += 1) {
+        const match = pickNextAvailableUnit(
+          i === 0 ? qItem.unitId : undefined,
+          qItem.jenisUnit,
+          qItem.merek,
+          qItem.kapasitasLiter
+        );
+        if (match) {
+          usedUnitIds.add(match.id);
+          prefilledUnits.push({
+            id: generateId('item'),
+            unitId: match.id,
+            kodeUnit: match.kodeUnit,
+            namaUnit: match.namaUnit,
+            programSewa: 'Sewa Reguler',
+            periodeHakMilikBulan: 12,
+            pembayaranKe: 1,
+            durasiHari: itemDur,
+            hargaSewa: perUnitRate,
+          });
+        }
+      }
+    }
+
+    setSelectedUnits(prefilledUnits);
+    setOngkir(Number(quotation.biayaPengiriman || 0));
+    const combinedBiayaLain =
+      Number(quotation.biayaInstalasi || 0) + Number(quotation.biayaTambahanLain || 0);
+    setBiayaLain(combinedBiayaLain);
+    const biayaNotes: string[] = [];
+    if (Number(quotation.biayaInstalasi || 0) > 0) {
+      biayaNotes.push(`INSTALASI ${formatRupiah(quotation.biayaInstalasi)}`);
+    }
+    if (Number(quotation.biayaTambahanLain || 0) > 0) {
+      biayaNotes.push(`BIAYA LAIN ${formatRupiah(quotation.biayaTambahanLain)}`);
+    }
+    if (quotation.catatanBiaya) {
+      biayaNotes.push(quotation.catatanBiaya);
+    }
+    setCatatanBiayaLain(biayaNotes.join(' · '));
+    setDiskon(Number(quotation.totalDiskon || 0));
+    setCatatan(`KONVERSI DARI QUOTATION ${quotation.nomorQuotation}`);
+
+    const noticeParts: string[] = [
+      `Data diisi otomatis dari Quotation ${quotation.nomorQuotation}. Anda tetap dapat mengedit seluruh kolom sebelum menyimpan.`,
+    ];
+    if (!matchedCustomer) {
+      noticeParts.push(
+        `Pelanggan "${quotation.namaPerusahaan || quotation.namaPic}" belum terdaftar — pilih pelanggan yang sesuai atau simpan dari data quotation di bawah.`
+      );
+    }
+    if (prefilledUnits.length < requestedCount) {
+      noticeParts.push(
+        `Ditemukan ${prefilledUnits.length} dari ${requestedCount} unit berstatus "Tersedia" yang cocok — silakan pilih unit tambahan secara manual bila diperlukan.`
+      );
+    }
+    setConversionNotice(noticeParts.join(' '));
+    setShowForm(true);
   };
 
   // Handle Navigation Intents (guarded against snapshot re-runs)
@@ -266,7 +415,14 @@ export const TransactionsView: React.FC = () => {
     const intentKey = `${navIntent.tab}:${navIntent.entityId || ''}:${navIntent.action || ''}`;
     if (handledNavIntentRef.current === intentKey) return;
     handledNavIntentRef.current = intentKey;
-    if (navIntent.action?.startsWith('new-for-customer:')) {
+    if (navIntent.action === 'convert-quotation' && navIntent.entityId) {
+      const targetQuotation = data.quotations.find((q) => q.id === navIntent.entityId);
+      if (targetQuotation) {
+        prefillFromQuotation(targetQuotation);
+      } else {
+        notify('Quotation yang akan dikonversi tidak ditemukan.', 'warning');
+      }
+    } else if (navIntent.action?.startsWith('new-for-customer:')) {
       const cId = navIntent.action.replace('new-for-customer:', '');
       resetForm(cId);
       setShowForm(true);
@@ -277,7 +433,7 @@ export const TransactionsView: React.FC = () => {
       }
     }
     clearNavIntent();
-  }, [navIntent, clearNavIntent]);
+  }, [navIntent, clearNavIntent, data.quotations]);
 
   const subtotalSewa = useMemo(
     () => selectedUnits.reduce((sum, u) => sum + Number(u.hargaSewa || 0), 0),
@@ -353,6 +509,10 @@ export const TransactionsView: React.FC = () => {
     setStatusPenyewaan(tx.statusPenyewaan);
     setMetodePembayaran(tx.metodePembayaran || 'Transfer Bank');
     setCatatan(tx.catatan || '');
+    setSourceQuotationId(tx.quotationId || '');
+    setSourceQuotationNumber(tx.nomorQuotation || '');
+    setConversionNotice('');
+    setPendingQuotationCustomer(null);
     setSelectedUnits(
       items.map((i) => ({
         id: i.id,
@@ -447,6 +607,8 @@ export const TransactionsView: React.FC = () => {
         isExtension: existingTx?.isExtension || false,
         extensionHistory: existingTx?.extensionHistory || [],
         officerAuditLogs: officerLogs,
+        quotationId: existingTx?.quotationId || sourceQuotationId || '',
+        nomorQuotation: existingTx?.nomorQuotation || sourceQuotationNumber || '',
         catatan: toUpperText(catatan),
       };
 
@@ -518,10 +680,32 @@ export const TransactionsView: React.FC = () => {
         }
       }
 
+      // Preserve source Quotation archive with bidirectional link to created Transaction
+      if (!existingTx && sourceQuotationId) {
+        const srcQuotation = data.quotations.find((q) => q.id === sourceQuotationId);
+        if (srcQuotation) {
+          await upsertRecord('quotations', {
+            ...srcQuotation,
+            customerId: srcQuotation.customerId || customer.id,
+            convertedTransactionId: txId,
+            convertedInvoiceNumber: txRecord.nomorInvoice,
+            convertedAt: new Date().toISOString(),
+          });
+        }
+      }
+
       setShowForm(false);
+      setSourceQuotationId('');
+      setSourceQuotationNumber('');
+      setConversionNotice('');
+      setPendingQuotationCustomer(null);
       setSelectedTxId(txId);
       notify(
-        existingTx ? 'Transaksi sewa berhasil diperbarui.' : `Transaksi ${txRecord.nomorInvoice} berhasil dibuat.`,
+        existingTx
+          ? 'Transaksi sewa berhasil diperbarui.'
+          : sourceQuotationNumber
+            ? `Quotation ${sourceQuotationNumber} berhasil dikonversi menjadi Transaksi ${txRecord.nomorInvoice}.`
+            : `Transaksi ${txRecord.nomorInvoice} berhasil dibuat.`,
         'success'
       );
     } catch (err) {
@@ -1720,6 +1904,30 @@ export const TransactionsView: React.FC = () => {
                     <span className="font-semibold text-[#EF4444]">- {formatRupiah(selectedTx.diskon)}</span>
                   </div>
                 )}
+                {selectedTx.nomorQuotation && (
+                  <div className="pt-1.5 mt-1 border-t border-slate-200 flex items-center justify-between gap-2 text-slate-700">
+                    <span>
+                      <span className="font-semibold text-[#0A2540]">Sumber Quotation: </span>
+                      <span className="font-mono font-bold text-[#0284C7]">
+                        {selectedTx.nomorQuotation}
+                      </span>
+                    </span>
+                    {selectedTx.quotationId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateWithIntent({
+                            tab: 'quotations',
+                            entityId: selectedTx.quotationId,
+                          })
+                        }
+                        className="text-xs font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                      >
+                        Lihat Arsip Quotation
+                      </button>
+                    )}
+                  </div>
+                )}
                 {selectedTx.catatan && (
                   <div className="pt-1.5 mt-1 border-t border-slate-200 text-slate-700">
                     <span className="font-semibold text-[#0A2540]">Catatan: </span>
@@ -2006,6 +2214,84 @@ export const TransactionsView: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {conversionNotice && (
+                <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3.5 space-y-2 text-xs text-[#0A2540]">
+                  <p className="font-bold text-[#0284C7]">
+                    Konversi dari Quotation {sourceQuotationNumber}
+                  </p>
+                  <p className="text-slate-700 leading-relaxed">{conversionNotice}</p>
+                  {pendingQuotationCustomer && !customerId && user && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const normWa = normalizeIndonesianPhone(pendingQuotationCustomer.noWa || '');
+                          const existing = data.customers.find(
+                            (c) =>
+                              (normWa &&
+                                (normalizeIndonesianPhone(c.noWa || '') === normWa ||
+                                  normalizeIndonesianPhone(c.noHp || '') === normWa)) ||
+                              toUpperText(c.nama) ===
+                                toUpperText(
+                                  pendingQuotationCustomer.namaPic ||
+                                    pendingQuotationCustomer.namaPerusahaan
+                                )
+                          );
+                          if (existing) {
+                            setCustomerId(existing.id);
+                            setPendingQuotationCustomer(null);
+                            notify('Pelanggan sudah ada di database dan langsung dipilih (tanpa duplikasi).', 'info');
+                            return;
+                          }
+                          const newCust: Customer = {
+                            id: generateId('cust'),
+                            userId: user.uid,
+                            kodePelanggan: generateCustomerCode(data.customers.map((c) => c.kodePelanggan)),
+                            nik: '',
+                            nama: toUpperText(
+                              pendingQuotationCustomer.namaPic || pendingQuotationCustomer.namaPerusahaan
+                            ),
+                            noHp: normWa,
+                            noWa: normWa,
+                            tempatLahir: '',
+                            tanggalLahir: '',
+                            jenisKelamin: '',
+                            alamatKtp: toUpperText(pendingQuotationCustomer.alamatPelanggan),
+                            rtRw: '',
+                            kelurahanDesa: '',
+                            kecamatan: '',
+                            kabupatenKota: '',
+                            provinsi: '',
+                            agama: '',
+                            statusPerkawinan: '',
+                            pekerjaan: '',
+                            kewarganegaraan: 'WNI',
+                            berlakuHingga: 'SEUMUR HIDUP',
+                            lokasiPenggunaanDefault: toUpperText(pendingQuotationCustomer.alamatPelanggan),
+                            namaUsaha: toUpperText(pendingQuotationCustomer.namaPerusahaan),
+                            googleMapsUrl: '',
+                            fotoKtpDepan: '',
+                            fotoKtpBelakang: '',
+                            fotoPelanggan: '',
+                            fotoLokasiFreezer: '',
+                            fotoLokasiDepan: '',
+                            catatan: `KONVERSI QUOTATION ${pendingQuotationCustomer.nomorQuotation}`,
+                          };
+                          await upsertRecord('customers', newCust);
+                          setCustomerId(newCust.id);
+                          setPendingQuotationCustomer(null);
+                          notify('Pelanggan baru tersimpan sekali ke database & langsung dipilih.', 'success');
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : 'Gagal membuat data pelanggan.', 'error');
+                        }
+                      }}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#0284C7] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Daftarkan Pelanggan "{pendingQuotationCustomer.namaPerusahaan || pendingQuotationCustomer.namaPic}"
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nomor Invoice</label>

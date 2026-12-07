@@ -144,6 +144,8 @@
         "fotoSerahTerima": { "type": "string", "maxLength": 450000 },
         "fotoUnitFreezer": { "type": "string", "maxLength": 450000 },
         "fotoDepanLokasi": { "type": "string", "maxLength": 450000 },
+        "quotationId": { "type": "string", "maxLength": 128 },
+        "nomorQuotation": { "type": "string", "maxLength": 64 },
         "catatan": { "type": "string", "maxLength": 2000 },
         "clientCreatedAt": { "type": "string", "maxLength": 64 },
         "clientUpdatedAt": { "type": "string", "maxLength": 64 },
@@ -275,6 +277,53 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userId", "nomorDokumen", "transactionId", "unitId", "kondisiKembali", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Dokumen penawaran harga sewa freezer (Quotation) multi-unit dengan perhitungan biaya, syarat ketentuan, dan relasi konversi transaksi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "nomorQuotation": { "type": "string", "maxLength": 64 },
+        "tanggalQuotation": { "type": "string", "maxLength": 32 },
+        "masaBerlakuHari": { "type": "number" },
+        "berlakuHingga": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["DRAFT", "TERKIRIM", "DISETUJUI", "DITOLAK", "KADALUWARSA"] },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "namaPerusahaan": { "type": "string", "maxLength": 200 },
+        "namaPic": { "type": "string", "maxLength": 200 },
+        "noWa": { "type": "string", "maxLength": 64 },
+        "alamatPelanggan": { "type": "string", "maxLength": 2000 },
+        "items": { "type": "array" },
+        "subtotalUnit": { "type": "number" },
+        "totalDiskonItem": { "type": "number" },
+        "biayaPengiriman": { "type": "number" },
+        "biayaInstalasi": { "type": "number" },
+        "biayaTambahanLain": { "type": "number" },
+        "diskonKeseluruhan": { "type": "number" },
+        "catatanBiaya": { "type": "string", "maxLength": 1000 },
+        "totalDiskon": { "type": "number" },
+        "totalBiayaTambahan": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "manualGrandTotalOverride": { "type": "boolean" },
+        "ketentuanPembayaran": { "type": "string", "maxLength": 2000 },
+        "ketentuanPengiriman": { "type": "string", "maxLength": 2000 },
+        "ketentuanPenggunaan": { "type": "string", "maxLength": 2000 },
+        "ketentuanPerawatan": { "type": "string", "maxLength": 2000 },
+        "ketentuanMasaBerlaku": { "type": "string", "maxLength": 2000 },
+        "ketentuanLain": { "type": "string", "maxLength": 2000 },
+        "convertedTransactionId": { "type": "string", "maxLength": 128 },
+        "convertedInvoiceNumber": { "type": "string", "maxLength": 64 },
+        "convertedAt": { "type": "string", "maxLength": 64 },
+        "namaSales": { "type": "string", "maxLength": 150 },
+        "catatan": { "type": "string", "maxLength": 2000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "nomorQuotation", "status", "createdAt", "updatedAt"]
     },
     "PhotoMetadata": {
       "title": "PhotoMetadata",
@@ -421,6 +470,10 @@
     "/users/{userId}/freezer_returns/{docId}": {
       "schema": { "$ref": "#/entities/FreezerReturn" },
       "description": "Koleksi berita acara pengembalian freezer."
+    },
+    "/users/{userId}/quotations/{docId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Koleksi penawaran harga sewa freezer (Quotation) terisolasi per pengguna."
     },
     "/users/{userId}/photo_metadata/{docId}": {
       "schema": { "$ref": "#/entities/PhotoMetadata" },
