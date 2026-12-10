@@ -74,23 +74,23 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
           return (
             <div
               key={slotLabel}
-              className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 flex flex-col gap-2"
+              className="rounded-xl border border-slate-400/20 bg-[#0B1220] p-3 flex flex-col gap-2.5"
             >
-              <span className="text-xs font-semibold text-[#172B4D] truncate">{slotLabel}</span>
+              <span className="text-xs font-semibold text-[#F8FAFC] truncate">{slotLabel}</span>
 
               {imgVal ? (
-                <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-slate-200">
+                <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#060C18] border border-slate-400/15">
                   <img
                     src={imgVal}
                     alt={slotLabel}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute top-1.5 right-1.5 flex gap-1">
+                  <div className="absolute top-2.5 right-2.5 flex gap-1.5">
                     <button
                       type="button"
                       onClick={() => setPreviewUrl(imgVal)}
-                      className="min-h-[36px] min-w-[36px] rounded-lg bg-black/60 text-white flex items-center justify-center hover:bg-black/80"
+                      className="min-h-[38px] min-w-[38px] rounded-xl bg-[#0B1220]/85 backdrop-blur-sm border border-white/15 text-white flex items-center justify-center hover:bg-[#142038] shadow-md transition-colors cursor-pointer"
                       aria-label="Perbesar foto"
                     >
                       <ZoomIn className="w-4 h-4" />
@@ -98,7 +98,7 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRemove(idx)}
-                      className="min-h-[36px] min-w-[36px] rounded-lg bg-red-600/90 text-white flex items-center justify-center hover:bg-red-700"
+                      className="min-h-[38px] min-w-[38px] rounded-xl bg-rose-600/95 border border-rose-400/40 text-white flex items-center justify-center hover:bg-rose-500 shadow-md transition-colors cursor-pointer"
                       aria-label="Hapus foto"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -106,12 +106,12 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="aspect-[4/3] w-full rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-2 text-center gap-2">
+                <div className="aspect-[4/3] w-full rounded-lg border border-dashed border-sky-400/30 bg-[#0D1A35]/70 flex flex-col items-center justify-center p-2 text-center gap-2">
                   {isLoading ? (
-                    <span className="text-xs text-[#0284C7] font-medium">Mengompresi...</span>
+                    <span className="text-xs text-cyan-300 font-medium">Mengompresi...</span>
                   ) : (
                     <div className="flex flex-wrap items-center justify-center gap-2">
-                      <label className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0369A1]">
+                      <label className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-sky-500">
                         <Camera className="w-3.5 h-3.5" />
                         Kamera
                         <input
@@ -126,7 +126,7 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
                           }}
                         />
                       </label>
-                      <label className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[#172B4D] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50">
+                      <label className="min-h-[40px] px-3 py-1.5 rounded-lg border border-sky-400/30 bg-white/[0.06] text-sky-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-white/[0.12]">
                         <Upload className="w-3.5 h-3.5" />
                         Galeri
                         <input

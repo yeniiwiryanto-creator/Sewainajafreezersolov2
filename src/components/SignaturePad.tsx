@@ -175,14 +175,14 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="text-xs font-semibold text-[#172B4D]">{label}</label>
+        <label className="text-xs font-semibold text-sky-100">{label}</label>
         <div className="flex flex-wrap items-center gap-1.5">
           {hasStroke && !processingBg && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#10B981]">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
               <Check className="w-3.5 h-3.5" /> Transparan
             </span>
           )}
-          <label className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-[#0284C7] bg-sky-50 px-2.5 py-1 text-xs font-semibold text-[#0284C7] hover:bg-sky-100 cursor-pointer">
+          <label className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer">
             {processingBg ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
@@ -206,7 +206,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
               type="button"
               disabled={processingBg}
               onClick={() => void handleManualRemoveBg()}
-              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
               title="Hapus background putih tanda tangan agar transparan di PDF"
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -217,7 +217,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
             type="button"
             disabled={processingBg}
             onClick={handleClear}
-            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-white/10 disabled:opacity-50"
           >
             <Eraser className="w-3.5 h-3.5" />
             Hapus
@@ -226,7 +226,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
       </div>
 
       <div
-        className="relative rounded-xl border border-slate-300 overflow-hidden touch-none"
+        className="relative rounded-xl border border-sky-400/35 overflow-hidden touch-none shadow-inner"
         style={CHECKERBOARD_STYLE}
       >
         <canvas
@@ -241,13 +241,13 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
           onPointerCancel={handlePointerUp}
         />
         {processingBg && (
-          <div className="absolute inset-0 bg-white/75 flex items-center justify-center gap-2 text-xs font-semibold text-[#0284C7]">
+          <div className="absolute inset-0 bg-[#0B152C]/80 flex items-center justify-center gap-2 text-xs font-semibold text-cyan-300">
             <Loader2 className="w-4 h-4 animate-spin" />
             Menghapus background tanda tangan...
           </div>
         )}
       </div>
-      <p className="text-[11px] text-slate-500">
+      <p className="text-[11px] text-slate-400">
         {bgStatus
           ? `${bgStatus} · Siap ditempel ke PDF tanpa latar putih.`
           : 'Goreskan tanda tangan atau unggah dari "Galeri HP" — background putih otomatis dihapus (PNG transparan) agar rapi di PDF.'}

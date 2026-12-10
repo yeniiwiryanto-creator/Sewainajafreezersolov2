@@ -378,10 +378,22 @@ const ENUM_VALIDATORS: Record<string, { allowed: Set<string>; fallback: string }
   programSewa: { allowed: new Set(['Sewa Reguler', 'Sewa Hak Milik']), fallback: 'Sewa Reguler' },
   statusHakMilik: { allowed: new Set(['Berjalan', 'Lunas / Hak Milik', 'Selesai', '']), fallback: '' },
   kondisiKembali: {
-    allowed: new Set(['Baik / Normal', 'Baik dengan catatan', 'Rusak ringan', 'Rusak berat', 'Perlu pemeriksaan teknisi']),
-    fallback: 'Baik / Normal',
+    allowed: new Set([
+      'Baik',
+      'Rusak',
+      'Hilang',
+      'Baik / Normal',
+      'Baik dengan catatan',
+      'Rusak ringan',
+      'Rusak berat',
+      'Perlu pemeriksaan teknisi',
+    ]),
+    fallback: 'Baik',
   },
-  statusUnitBaru: { allowed: new Set(['Tersedia', 'Dalam Perbaikan']), fallback: 'Tersedia' },
+  statusUnitBaru: {
+    allowed: new Set(['Tersedia', 'Maintenance', 'Hilang', 'Dalam Perbaikan']),
+    fallback: 'Tersedia',
+  },
   format: { allowed: new Set(['json', 'zip']), fallback: 'json' },
 };
 

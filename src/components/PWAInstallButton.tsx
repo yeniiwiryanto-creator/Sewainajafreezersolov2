@@ -77,35 +77,35 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         <button
           type="button"
           onClick={() => setShowGuide(true)}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#172B4D] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-sky-400/30 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-sky-100 hover:bg-white/[0.12] transition-colors whitespace-nowrap shrink-0"
         >
-          <Smartphone className="w-4 h-4 text-[#0284C7]" />
+          <Smartphone className="w-4 h-4 text-cyan-300" />
           {compact ? 'Pasang iOS' : 'Pasang di Layar Utama iOS'}
         </button>
 
         {showGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl border border-slate-200">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-[#0B152C] text-[#F8FAFC] p-5 shadow-2xl border border-sky-400/25">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-[#172B4D]">Pasang di iPhone / iPad</h3>
+                <h3 className="text-base font-bold text-white">Pasang di iPhone / iPad</h3>
                 <button
                   type="button"
                   onClick={() => setShowGuide(false)}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-white"
                   aria-label="Tutup"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <ol className="mt-3 space-y-2 text-sm text-slate-600 list-decimal list-inside">
-                <li>Ketuk tombol <strong>Bagikan (Share)</strong> di bilah bawah Safari.</li>
-                <li>Gulir ke bawah dan pilih <strong>Tambah ke Layar Utama</strong>.</li>
-                <li>Ketuk <strong>Tambah</strong> untuk menjalankan SEWAin Freezer seperti aplikasi native.</li>
+              <ol className="mt-3 space-y-2 text-sm text-slate-300 list-decimal list-inside">
+                <li>Ketuk tombol <strong className="text-white">Bagikan (Share)</strong> di bilah bawah Safari.</li>
+                <li>Gulir ke bawah dan pilih <strong className="text-white">Tambah ke Layar Utama</strong>.</li>
+                <li>Ketuk <strong className="text-white">Tambah</strong> untuk menjalankan SEWAin Freezer seperti aplikasi native.</li>
               </ol>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                className="mt-4 w-full min-h-[44px] rounded-xl bg-[#0A2540] text-sm font-semibold text-white"
+                className="mt-4 w-full min-h-[44px] rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-semibold text-white"
               >
                 Mengerti
               </button>
@@ -118,8 +118,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
 
   if (!compact) {
     return (
-      <div className="text-xs text-slate-500">
-        Gunakan menu browser <strong>Install App / Tambahkan ke Layar Utama</strong> untuk memasang PWA di perangkat Anda.
+      <div className="text-xs text-slate-400">
+        Gunakan menu browser <strong className="text-slate-200">Install App / Tambahkan ke Layar Utama</strong> untuk memasang PWA di perangkat Anda.
       </div>
     );
   }

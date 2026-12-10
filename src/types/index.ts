@@ -130,6 +130,9 @@ export const RENTAL_STATUSES: RentalStatus[] = [
 ];
 
 export type ReturnCondition =
+  | 'Baik'
+  | 'Rusak'
+  | 'Hilang'
   | 'Baik / Normal'
   | 'Baik dengan catatan'
   | 'Rusak ringan'
@@ -137,6 +140,9 @@ export type ReturnCondition =
   | 'Perlu pemeriksaan teknisi';
 
 export const RETURN_CONDITIONS: ReturnCondition[] = [
+  'Baik',
+  'Rusak',
+  'Hilang',
   'Baik / Normal',
   'Baik dengan catatan',
   'Rusak ringan',
@@ -375,7 +381,7 @@ export interface FreezerReturn extends BaseEntity {
   namaUnit: string;
   tanggalPengembalian: string;
   kondisiKembali: ReturnCondition;
-  statusUnitBaru: 'Tersedia' | 'Dalam Perbaikan';
+  statusUnitBaru: 'Tersedia' | 'Maintenance' | 'Hilang' | 'Dalam Perbaikan';
   catatanKondisi: string;
   fotoSlots: string[]; // up to 4
   customerSignature: string;

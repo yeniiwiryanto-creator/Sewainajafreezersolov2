@@ -95,6 +95,7 @@ interface SettingsMenuItem {
   title: string;
   subtitle: string;
   icon: React.ComponentType<{ className?: string }>;
+  icon3d: string;
   isConfig: boolean;
   isDanger?: boolean;
 }
@@ -105,6 +106,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Profile Perusahaan',
     subtitle: 'Profil perusahaan & tanda tangan permanen owner & petugas',
     icon: Building2,
+    icon3d: '/assets/settings-icons/profile.png',
     isConfig: true,
   },
   {
@@ -112,6 +114,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Tema Aplikasi',
     subtitle: 'Pengaturan tampilan & tema',
     icon: Palette,
+    icon3d: '/assets/settings-icons/theme.png',
     isConfig: true,
   },
   {
@@ -119,6 +122,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Perjanjian Sewa',
     subtitle: 'Poin Surat Perjanjian',
     icon: ScrollText,
+    icon3d: '/assets/settings-icons/contract.png',
     isConfig: true,
   },
   {
@@ -126,6 +130,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Custom Template PDF',
     subtitle: 'Kustomisasi template PDF A4',
     icon: LayoutTemplate,
+    icon3d: '/assets/settings-icons/pdf.png',
     isConfig: true,
   },
   {
@@ -133,6 +138,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Metode Pembayaran',
     subtitle: 'Metode Pembayaran (Bank, QRIS & Tunai)',
     icon: CreditCard,
+    icon3d: '/assets/settings-icons/payment.png',
     isConfig: true,
   },
   {
@@ -140,6 +146,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Notifikasi',
     subtitle: 'Notifikasi pintar',
     icon: Bell,
+    icon3d: '/assets/settings-icons/notifications.png',
     isConfig: true,
   },
   {
@@ -147,6 +154,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Image Quality',
     subtitle: 'Kualitas & kompresi foto',
     icon: ImageIcon,
+    icon3d: '/assets/settings-icons/image_quality.png',
     isConfig: true,
   },
   {
@@ -154,6 +162,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Import Export Data',
     subtitle: 'Smart import/export data Excel & CSV',
     icon: FileSpreadsheet,
+    icon3d: '/assets/settings-icons/import_export.png',
     isConfig: false,
   },
   {
@@ -161,6 +170,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Backup Data',
     subtitle: 'Backup & Restore JSON',
     icon: DatabaseBackup,
+    icon3d: '/assets/settings-icons/backup.png',
     isConfig: false,
   },
   {
@@ -168,6 +178,7 @@ const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     title: 'Reset',
     subtitle: 'Factory reset berkonfirmasi',
     icon: ShieldAlert,
+    icon3d: '/assets/settings-icons/reset.png',
     isConfig: false,
     isDanger: true,
   },
@@ -615,28 +626,28 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const ActiveMenuIcon = currentMenuMeta.icon;
-
   return (
     <div className="space-y-5">
       {/* Top Header + Primary Save Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
         <div>
-          <h2 className="text-lg font-bold text-[#172B4D]">Pengaturan &amp; Sinkronisasi</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-[#F8FAFC] tracking-tight">
+            Pengaturan &amp; Sinkronisasi
+          </h2>
+          <p className="text-xs sm:text-sm text-[#94A3B8] mt-1 leading-relaxed">
             Pilih menu pengaturan di bawah untuk mengelola profil, template PDF A4, metode pembayaran, data, dan sistem.
           </p>
         </div>
         <div className="flex items-center gap-3 self-start sm:self-auto">
           {hasUnsavedChanges && (
-            <span className="text-xs font-semibold text-amber-600 whitespace-nowrap">
+            <span className="text-xs font-semibold text-amber-300 whitespace-nowrap">
               Perubahan belum disimpan
             </span>
           )}
           <button
             type="button"
             onClick={handleSaveAllSettings}
-            className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 hover:from-sky-300 hover:to-blue-500 border border-sky-300/40 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(56,189,248,0.35)] transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Save className="w-4 h-4" />
             Simpan Pengaturan
@@ -644,73 +655,86 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Compact Google Account & Cloud Sync Bar */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Sync Profile Card */}
+      <section className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-slate-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_32px_rgba(0,0,0,0.36)] p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+          <div className="flex items-center gap-3.5 min-w-0">
             {user?.photoURL ? (
               <img
                 src={user.photoURL}
                 alt={user.displayName || 'Akun Google'}
                 referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full border border-slate-200 shrink-0"
+                className="w-12 h-12 rounded-full border-2 border-emerald-400/80 shadow-[0_0_14px_rgba(52,211,153,0.28)] shrink-0 object-cover"
               />
             ) : (
-              <div className="w-10 h-10 rounded-full bg-[#0A2540] text-white font-bold flex items-center justify-center shrink-0">
-                {(user?.email || 'U')[0].toUpperCase()}
+              <div className="w-12 h-12 rounded-full bg-emerald-500/20 border-2 border-emerald-400 text-emerald-300 text-lg font-extrabold flex items-center justify-center shadow-[0_0_16px_rgba(52,211,153,0.28)] shrink-0">
+                {(user?.displayName || user?.email || 'Y')[0].toUpperCase()}
               </div>
             )}
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <Cloud className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
-                <p className="text-sm font-bold text-[#172B4D] truncate">{user?.displayName || 'Pengguna'}</p>
+              <div className="flex items-center gap-1.5">
+                <RefreshCw className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <p className="text-sm sm:text-base font-bold text-[#F8FAFC] truncate">
+                  {user?.displayName || 'Pengguna'}
+                </p>
               </div>
-              <p className="text-xs text-slate-500 truncate">{user?.email}</p>
-              <p className="text-[11px] font-mono tabular-nums text-slate-400">
-                Sync: {syncStatus.toUpperCase()} · Antrean Offline: {pendingSyncCount}
+              <p className="text-xs text-[#94A3B8] truncate">{user?.email}</p>
+              <p className="text-[11px] font-mono tabular-nums text-[#94A3B8] mt-0.5">
+                Sync:{' '}
+                <span
+                  className={
+                    syncStatus === 'synced'
+                      ? 'text-emerald-400 font-semibold'
+                      : syncStatus === 'error'
+                        ? 'text-rose-400 font-semibold'
+                        : 'text-sky-300 font-semibold'
+                  }
+                >
+                  {syncStatus.toUpperCase()}
+                </span>{' '}
+                · Antrean Offline: {pendingSyncCount}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={syncNow}
-              className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50 whitespace-nowrap"
+              className="min-h-[42px] px-4 rounded-xl bg-[#16223A] hover:bg-[#1C2B48] border border-slate-400/20 text-xs font-semibold text-[#F8FAFC] inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5 text-[#0284C7]" />
+              <RefreshCw className="w-3.5 h-3.5 text-sky-300" />
               Sinkronkan Sekarang
             </button>
             <button
               type="button"
               onClick={logout}
-              className="min-h-[40px] px-3.5 rounded-xl border border-red-200 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 hover:bg-red-50 whitespace-nowrap"
+              className="min-h-[42px] px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/40 text-xs font-semibold text-rose-400 inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               Keluar
             </button>
           </div>
         </div>
-        <div className="pt-2 border-t border-slate-100">
+        <div className="pt-2.5 border-t border-slate-400/10">
           <PWAInstallButton />
         </div>
       </section>
 
-      {/* Main Settings Menu (Left Sidebar / Responsive Grid) + Active Panel (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-5 items-start">
+      {/* Main Settings Menu (10 Categories Grid) + Active Panel */}
+      <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-5 items-start">
         {/* Menu Navigation */}
         <nav
           aria-label="Menu Pengaturan"
-          className="rounded-2xl bg-white border border-slate-200 p-2.5 lg:sticky lg:top-4"
+          className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-slate-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_32px_rgba(0,0,0,0.36)] p-3.5 lg:sticky lg:top-4"
         >
-          <div className="px-2 pt-1 pb-2 border-b border-slate-100 mb-2">
-            <p className="text-xs font-bold text-[#0A2540]">Menu Pengaturan</p>
-            <p className="text-[11px] text-slate-500">10 kategori pengaturan sistem</p>
+          <div className="px-1 pt-0.5 pb-3 border-b border-slate-400/10 mb-3">
+            <p className="text-sm font-bold text-[#F8FAFC]">Menu Pengaturan</p>
+            <p className="text-[11px] text-[#94A3B8] mt-0.5">10 kategori pengaturan sistem</p>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
             {SETTINGS_MENU_ITEMS.map((item) => {
-              const Icon = item.icon;
               const isActive = activeMenu === item.id;
               return (
                 <button
@@ -718,40 +742,38 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   onClick={() => handleSelectMenu(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`w-full min-h-[48px] p-2.5 rounded-xl text-left transition-colors flex items-center gap-2.5 border ${
+                  className={`w-full min-h-[62px] p-2.5 rounded-xl text-left transition-all flex items-center gap-2.5 border cursor-pointer ${
                     isActive
                       ? item.isDanger
-                        ? 'bg-[#EF4444] border-[#EF4444] text-white'
-                        : 'bg-[#0A2540] border-[#0A2540] text-white'
+                        ? 'bg-rose-500/15 border-rose-400 text-rose-200 shadow-[0_0_16px_rgba(248,113,113,0.28)]'
+                        : 'bg-sky-500/15 border-sky-400 text-[#F8FAFC] shadow-[0_0_16px_rgba(56,189,248,0.28)]'
                       : item.isDanger
-                        ? 'bg-white border-transparent text-red-600 hover:bg-red-50 hover:border-red-100'
-                        : 'bg-white border-transparent text-[#172B4D] hover:bg-slate-50 hover:border-slate-200'
+                        ? 'bg-[#131F35] border-slate-400/15 text-rose-400 hover:bg-rose-500/10 hover:border-rose-400/35'
+                        : 'bg-[#131F35] border-slate-400/15 text-[#F8FAFC] hover:bg-[#182744] hover:border-sky-400/35'
                   }`}
                 >
-                  <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                      isActive
-                        ? item.isDanger
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[#0284C7] text-white'
-                        : item.isDanger
-                          ? 'bg-red-50 text-red-600'
-                          : 'bg-sky-50 text-[#0284C7]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
+                  <span className="w-10 h-10 rounded-xl bg-[#0D172B]/70 border border-white/[0.06] flex items-center justify-center shrink-0 overflow-hidden p-0.5">
+                    <img
+                      src={item.icon3d}
+                      alt={item.title}
+                      className="w-9 h-9 object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+                    />
                   </span>
                   <div className="min-w-0 flex-1">
                     <p
                       className={`text-xs font-bold leading-tight truncate ${
-                        isActive ? 'text-white' : item.isDanger ? 'text-red-700' : 'text-[#172B4D]'
+                        item.isDanger ? 'text-rose-400' : 'text-[#F8FAFC]'
                       }`}
                     >
                       {item.title}
                     </p>
                     <p
                       className={`text-[10px] leading-snug line-clamp-1 mt-0.5 ${
-                        isActive ? 'text-sky-100' : 'text-slate-500'
+                        isActive
+                          ? item.isDanger
+                            ? 'text-rose-200/80'
+                            : 'text-sky-200/85'
+                          : 'text-[#94A3B8]'
                       }`}
                     >
                       {item.subtitle}
@@ -759,7 +781,7 @@ export const SettingsView: React.FC = () => {
                   </div>
                   <ChevronRight
                     className={`w-4 h-4 shrink-0 hidden lg:block ${
-                      isActive ? 'text-white/90' : 'text-slate-300'
+                      isActive ? 'text-sky-300' : 'text-slate-500'
                     }`}
                   />
                 </button>
@@ -771,31 +793,35 @@ export const SettingsView: React.FC = () => {
         {/* Active Settings Content Panel */}
         <div
           ref={panelRef}
-          className={`rounded-2xl bg-white border ${
-            currentMenuMeta.isDanger ? 'border-red-200' : 'border-slate-200'
-          } p-4 sm:p-6 space-y-5 min-w-0`}
+          className={`rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border ${
+            currentMenuMeta.isDanger ? 'border-rose-400/35' : 'border-slate-400/15'
+          } shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_32px_rgba(0,0,0,0.36)] p-4 sm:p-6 space-y-5 min-w-0`}
         >
           {/* Active Panel Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-            <div className="flex items-start gap-3 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-400/15">
+            <div className="flex items-center gap-3.5 min-w-0">
               <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border p-1 ${
                   currentMenuMeta.isDanger
-                    ? 'bg-red-50 text-[#EF4444]'
-                    : 'bg-sky-50 text-[#0284C7]'
+                    ? 'bg-rose-500/10 border-rose-400/30'
+                    : 'bg-[#131F35] border-slate-400/20'
                 }`}
               >
-                <ActiveMenuIcon className="w-5 h-5" />
+                <img
+                  src={currentMenuMeta.icon3d}
+                  alt={currentMenuMeta.title}
+                  className="w-10 h-10 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
+                />
               </div>
               <div className="min-w-0">
                 <h3
-                  className={`text-base font-bold ${
-                    currentMenuMeta.isDanger ? 'text-[#EF4444]' : 'text-[#172B4D]'
+                  className={`text-base sm:text-lg font-bold ${
+                    currentMenuMeta.isDanger ? 'text-rose-400' : 'text-[#F8FAFC]'
                   }`}
                 >
                   {currentMenuMeta.title}
                 </h3>
-                <p className="text-xs text-slate-500">{currentMenuMeta.subtitle}</p>
+                <p className="text-xs text-[#94A3B8] mt-0.5">{currentMenuMeta.subtitle}</p>
               </div>
             </div>
           </div>
@@ -803,15 +829,15 @@ export const SettingsView: React.FC = () => {
           {/* 1. PROFILE PERUSAHAAN */}
           {activeMenu === 'profile' && (
             <div className="space-y-5">
-              {/* Submenu Tabs */}
-              <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+              {/* Submenu Switcher Pill */}
+              <div className="flex flex-col sm:inline-flex sm:flex-row gap-1.5 rounded-xl bg-[#0B1220] border border-slate-400/15 p-1.5">
                 <button
                   type="button"
                   onClick={() => setProfileSubTab('company')}
-                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold text-left sm:text-center border transition-all cursor-pointer ${
                     profileSubTab === 'company'
-                      ? 'bg-white text-[#0A2540] shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
+                      ? 'bg-sky-500/15 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                      : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                   }`}
                 >
                   Identitas Perusahaan &amp; Logo
@@ -819,10 +845,10 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setProfileSubTab('signatures')}
-                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold text-left sm:text-center border transition-all cursor-pointer ${
                     profileSubTab === 'signatures'
-                      ? 'bg-white text-[#0A2540] shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
+                      ? 'bg-sky-500/15 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                      : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                   }`}
                 >
                   Tanda Tangan Permanen Owner &amp; Petugas
@@ -831,46 +857,46 @@ export const SettingsView: React.FC = () => {
 
               {profileSubTab === 'company' ? (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold mb-1">Nama Perusahaan</label>
+                      <label className="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Nama Perusahaan</label>
                       <input
                         value={form.companyName}
                         onChange={(e) => setForm((prev) => ({ ...prev, companyName: e.target.value }))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1220] border border-slate-400/20 text-[#F8FAFC] text-sm focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold mb-1">Tagline</label>
+                      <label className="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Tagline</label>
                       <input
                         value={form.companyTagline}
                         onChange={(e) => setForm((prev) => ({ ...prev, companyTagline: e.target.value }))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1220] border border-slate-400/20 text-[#F8FAFC] text-sm focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold mb-1">Telepon / WhatsApp Kantor</label>
+                      <label className="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Telepon / WhatsApp Kantor</label>
                       <input
                         value={form.companyPhone}
                         onChange={(e) => setForm((prev) => ({ ...prev, companyPhone: e.target.value }))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1220] border border-slate-400/20 text-[#F8FAFC] text-sm font-mono tabular-nums focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold mb-1">Email Kantor</label>
+                      <label className="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Email Kantor</label>
                       <input
                         type="email"
                         value={form.companyEmail}
                         onChange={(e) => setForm((prev) => ({ ...prev, companyEmail: e.target.value }))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1220] border border-slate-400/20 text-[#F8FAFC] text-sm focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold mb-1">Alamat Kantor / Gudang</label>
+                      <label className="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Alamat Kantor / Gudang</label>
                       <input
                         value={form.companyAddress}
                         onChange={(e) => setForm((prev) => ({ ...prev, companyAddress: e.target.value }))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1220] border border-slate-400/20 text-[#F8FAFC] text-sm focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all"
                       />
                     </div>
                   </div>
@@ -892,7 +918,7 @@ export const SettingsView: React.FC = () => {
                       <input
                         value={form.ownerName}
                         onChange={(e) => setForm((prev) => ({ ...prev, ownerName: e.target.value }))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-sm"
                       />
                     </div>
                     <div>
@@ -900,7 +926,7 @@ export const SettingsView: React.FC = () => {
                       <input
                         value={form.ownerTitle}
                         onChange={(e) => setForm((prev) => ({ ...prev, ownerTitle: e.target.value }))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-sm"
                       />
                     </div>
                     <div className="sm:col-span-2">
@@ -911,13 +937,13 @@ export const SettingsView: React.FC = () => {
                         value={form.officerName || ''}
                         onChange={(e) => setForm((prev) => ({ ...prev, officerName: e.target.value }))}
                         placeholder="Contoh: Andi Pratama (jika kosong menggunakan nama akun Google)"
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-sm"
                       />
                     </div>
                   </div>
 
                   {/* Tanda Tangan Permanen Owner */}
-                  <div className="pt-3 border-t border-slate-100 space-y-4">
+                  <div className="pt-3 border-t border-white/10 space-y-4">
                     <SignaturePad
                       label="Tanda Tangan Permanen Owner (Otomatis Disematkan ke Invoice & Perjanjian PDF)"
                       value={form.ownerSignature}
@@ -982,7 +1008,7 @@ export const SettingsView: React.FC = () => {
                   </div>
 
                   {/* Tanda Tangan Permanen Petugas */}
-                  <div className="pt-3 border-t border-slate-100">
+                  <div className="pt-3 border-t border-white/10">
                     <SignaturePad
                       label="Tanda Tangan Permanen Petugas (Otomatis Disematkan ke Transaksi, Invoice & Perjanjian PDF)"
                       value={form.officerSignature || ''}
@@ -999,7 +1025,7 @@ export const SettingsView: React.FC = () => {
           {activeMenu === 'theme' && (
             <div className="space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-[#0A2540] mb-2">
+                <label className="block text-xs font-semibold text-white mb-2">
                   Preset Palet Warna Aplikasi
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1020,8 +1046,8 @@ export const SettingsView: React.FC = () => {
                       }
                       className={`min-h-[46px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors ${
                         form.themePreset === preset.id
-                          ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          ? 'border-cyan-400/45 bg-sky-500/15 text-white'
+                          : 'border-slate-400/16 text-slate-300 hover:bg-[#0B1220]'
                       }`}
                     >
                       <span
@@ -1034,7 +1060,7 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="pt-4 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Tipografi Utama</label>
                   <select
@@ -1045,7 +1071,7 @@ export const SettingsView: React.FC = () => {
                         fontFamily: e.target.value as CompanySettings['fontFamily'],
                       }))
                     }
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-sm bg-[#0B1730]"
                   >
                     <option value="Plus Jakarta Sans">Plus Jakarta Sans (Default)</option>
                     <option value="System Sans">System Sans</option>
@@ -1056,14 +1082,14 @@ export const SettingsView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
-                      value={form.customBgColor || '#F8FAFC'}
+                      value={form.customBgColor || '#060B18'}
                       onChange={(e) => setForm((prev) => ({ ...prev, customBgColor: e.target.value }))}
-                      className="h-11 w-14 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer"
+                      className="h-11 w-14 rounded-lg border border-slate-400/20 p-1 bg-[#0B1730] cursor-pointer"
                     />
                     <input
                       value={form.customBgColor}
                       onChange={(e) => setForm((prev) => ({ ...prev, customBgColor: e.target.value }))}
-                      className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                      className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs font-mono"
                     />
                   </div>
                 </div>
@@ -1075,10 +1101,10 @@ export const SettingsView: React.FC = () => {
           {activeMenu === 'contract' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <label className="block text-xs font-semibold text-[#0A2540]">
+                <label className="block text-xs font-semibold text-white">
                   Daftar Pasal / Poin Surat Perjanjian Sewa Freezer
                 </label>
-                <span className="text-xs font-mono tabular-nums text-slate-500">
+                <span className="text-xs font-mono tabular-nums text-slate-400">
                   {(form.contractClauses || []).length} pasal aktif
                 </span>
               </div>
@@ -1101,7 +1127,7 @@ export const SettingsView: React.FC = () => {
                           ),
                         }));
                       }}
-                      className="flex-1 p-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed"
+                      className="flex-1 p-2.5 rounded-xl border border-slate-400/20 text-xs leading-relaxed"
                     />
                     <button
                       type="button"
@@ -1112,7 +1138,7 @@ export const SettingsView: React.FC = () => {
                         }))
                       }
                       aria-label={`Hapus pasal ${idx + 1}`}
-                      className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 text-red-500 flex items-center justify-center hover:bg-red-50"
+                      className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-400/16 text-rose-300 flex items-center justify-center hover:bg-rose-500/20"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -1120,12 +1146,12 @@ export const SettingsView: React.FC = () => {
                 ))}
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
+              <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row gap-2">
                 <input
                   value={newClause}
                   onChange={(e) => setNewClause(e.target.value)}
                   placeholder="Tambah poin perjanjian baru..."
-                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs"
                 />
                 <button
                   type="button"
@@ -1138,7 +1164,7 @@ export const SettingsView: React.FC = () => {
                     }));
                     setNewClause('');
                   }}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0284C7] whitespace-nowrap"
+                  className="min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0284C7] whitespace-nowrap"
                 >
                   <Plus className="w-4 h-4" /> Tambah Pasal
                 </button>
@@ -1151,7 +1177,7 @@ export const SettingsView: React.FC = () => {
             <div className="space-y-5">
               {/* Submenu Tabs inside Custom Template PDF */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                <div className="inline-flex flex-wrap gap-1.5 rounded-xl bg-[#0B1220] border border-slate-400/15 p-1.5">
                   {[
                     { id: 'header' as const, label: 'Header & Footer' },
                     { id: 'typography' as const, label: 'Font & Warna' },
@@ -1162,10 +1188,10 @@ export const SettingsView: React.FC = () => {
                       key={tab.id}
                       type="button"
                       onClick={() => setPdfSubTab(tab.id)}
-                      className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                      className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
                         pdfSubTab === tab.id
-                          ? 'bg-white text-[#0A2540] shadow-xs'
-                          : 'text-slate-600 hover:text-[#172B4D]'
+                          ? 'bg-sky-500/15 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                          : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                       }`}
                     >
                       {tab.label}
@@ -1176,7 +1202,7 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleResetPdfTemplate}
-                  className="min-h-[38px] px-3 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50"
+                  className="min-h-[38px] px-3 rounded-xl border border-slate-400/20 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 hover:bg-[#0B1220]"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Reset Default
@@ -1187,10 +1213,10 @@ export const SettingsView: React.FC = () => {
               {pdfSubTab === 'header' && (
                 <div className="space-y-4">
                   <div>
-                    <h4 className="text-xs font-bold text-[#0A2540]">
+                    <h4 className="text-xs font-bold text-white">
                       Identitas Header, Footer &amp; Opsi Elemen PDF
                     </h4>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-400">
                       Berlaku untuk dokumen Invoice Sewa dan Surat Perjanjian Sewa Freezer (A4).
                     </p>
                   </div>
@@ -1202,7 +1228,7 @@ export const SettingsView: React.FC = () => {
                         value={form.pdfTemplate.headerTitle}
                         onChange={(e) => updatePdfTemplate({ headerTitle: e.target.value })}
                         placeholder="SEWAin Aja Freezer SOC"
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs"
                       />
                     </div>
                     <div>
@@ -1211,7 +1237,7 @@ export const SettingsView: React.FC = () => {
                         value={form.pdfTemplate.contractTitle || 'SURAT PERJANJIAN SEWA FREEZER'}
                         onChange={(e) => updatePdfTemplate({ contractTitle: e.target.value })}
                         placeholder="SURAT PERJANJIAN SEWA FREEZER"
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs"
                       />
                     </div>
                     <div className="sm:col-span-2">
@@ -1222,7 +1248,7 @@ export const SettingsView: React.FC = () => {
                         value={form.pdfTemplate.footerNote}
                         onChange={(e) => updatePdfTemplate({ footerNote: e.target.value })}
                         placeholder="Terima kasih telah mempercayakan kebutuhan freezer Anda..."
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs"
                       />
                     </div>
                   </div>
@@ -1248,8 +1274,8 @@ export const SettingsView: React.FC = () => {
                     </label>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-100">
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#172B4D] cursor-pointer select-none">
+                  <div className="pt-2 border-t border-white/10">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-100 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={autoOpenPdf}
@@ -1266,8 +1292,8 @@ export const SettingsView: React.FC = () => {
               {pdfSubTab === 'typography' && (
                 <div className="space-y-5">
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                      <Type className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Type className="w-3.5 h-3.5 text-cyan-300" />
                       Pengaturan Font &amp; Ukuran Teks PDF
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1299,22 +1325,22 @@ export const SettingsView: React.FC = () => {
                             onClick={() => updatePdfTemplate({ fontFamily: f.id })}
                             className={`min-h-[58px] p-3 rounded-xl border text-left transition-colors ${
                               active
-                                ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                ? 'border-cyan-400/45 bg-sky-500/15 text-white'
+                                : 'border-slate-400/20 bg-[#0B1220] text-slate-200 text-slate-300 hover:bg-[#0B1220]'
                             }`}
                           >
                             <p className={`text-sm font-bold ${f.sampleClass}`}>{f.name}</p>
-                            <p className="text-[11px] text-slate-500">{f.desc}</p>
+                            <p className="text-[11px] text-slate-400">{f.desc}</p>
                           </button>
                         );
                       })}
                     </div>
 
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="rounded-xl bg-[#0B1220] border border-slate-400/16 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
                       <div className="flex-1">
                         <div className="flex items-center justify-between text-xs mb-1">
-                          <span className="font-semibold text-[#172B4D]">Ukuran Font Dasar Dokumen</span>
-                          <span className="font-mono tabular-nums font-bold text-[#0284C7]">
+                          <span className="font-semibold text-slate-100">Ukuran Font Dasar Dokumen</span>
+                          <span className="font-mono tabular-nums font-bold text-cyan-300">
                             {form.pdfTemplate.fontSizePt} pt
                           </span>
                         </div>
@@ -1338,13 +1364,13 @@ export const SettingsView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-100 space-y-3">
+                  <div className="pt-4 border-t border-white/10 space-y-3">
                     <div>
-                      <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                        <Palette className="w-3.5 h-3.5 text-[#0284C7]" />
+                      <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Palette className="w-3.5 h-3.5 text-cyan-300" />
                         Warna Teks, Header &amp; Aksen Dokumen
                       </h4>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-400">
                         Pilih palet profesional siap pakai atau sesuaikan warna teks isi, footer, header banner, dan garis aksen.
                       </p>
                     </div>
@@ -1402,8 +1428,8 @@ export const SettingsView: React.FC = () => {
                             }
                             className={`min-h-[44px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center gap-2 ${
                               isSelected
-                                ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                ? 'border-cyan-400/45 bg-sky-500/15 text-white'
+                                : 'border-slate-400/20 bg-[#0B1220] text-slate-200 text-slate-300 hover:bg-[#0B1220]'
                             }`}
                           >
                             <span className="flex items-center -space-x-1 shrink-0">
@@ -1433,7 +1459,7 @@ export const SettingsView: React.FC = () => {
                         const currentVal = form.pdfTemplate[item.key] || item.fallback;
                         return (
                           <div key={item.key}>
-                            <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                            <label className="block text-[11px] font-semibold mb-1 text-slate-200">
                               {item.label}
                             </label>
                             <div className="flex items-center gap-2">
@@ -1441,12 +1467,12 @@ export const SettingsView: React.FC = () => {
                                 type="color"
                                 value={currentVal}
                                 onChange={(e) => updatePdfTemplate({ [item.key]: e.target.value })}
-                                className="h-11 w-12 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer shrink-0"
+                                className="h-11 w-12 rounded-lg border border-slate-400/20 p-1 bg-[#0B1730] cursor-pointer shrink-0"
                               />
                               <input
                                 value={currentVal}
                                 onChange={(e) => updatePdfTemplate({ [item.key]: e.target.value })}
-                                className="flex-1 min-w-0 min-h-[44px] px-2.5 rounded-xl border border-slate-300 text-xs font-mono uppercase"
+                                className="flex-1 min-w-0 min-h-[44px] px-2.5 rounded-xl border border-slate-400/20 text-xs font-mono uppercase"
                               />
                             </div>
                           </div>
@@ -1463,11 +1489,11 @@ export const SettingsView: React.FC = () => {
                   {/* Margin A4 */}
                   <div className="space-y-3">
                     <div>
-                      <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                        <Maximize2 className="w-3.5 h-3.5 text-[#0284C7]" />
+                      <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Maximize2 className="w-3.5 h-3.5 text-cyan-300" />
                         Opsi Margin Halaman A4 (milimeter)
                       </h4>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-400">
                         Atur ruang tepi kertas A4 menggunakan preset cepat atau kustomisasi terpisah untuk sisi atas, bawah, kiri, dan kanan (8–35 mm).
                       </p>
                     </div>
@@ -1493,8 +1519,8 @@ export const SettingsView: React.FC = () => {
                             }}
                             className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold ${
                               active
-                                ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                ? 'border-cyan-400/45 bg-sky-500/15 text-white'
+                                : 'border-slate-400/20 bg-[#0B1220] text-slate-200 text-slate-300 hover:bg-[#0B1220]'
                             }`}
                           >
                             {p.label}
@@ -1513,7 +1539,7 @@ export const SettingsView: React.FC = () => {
                         const val = form.pdfTemplate[m.key] ?? form.pdfTemplate.marginMm ?? 14;
                         return (
                           <div key={m.key}>
-                            <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                            <label className="block text-[11px] font-semibold mb-1 text-slate-200">
                               {m.label}
                             </label>
                             <NominalInput
@@ -1531,7 +1557,7 @@ export const SettingsView: React.FC = () => {
                                 });
                               }}
                               placeholder="14"
-                              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono tabular-nums"
+                              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs font-mono tabular-nums"
                             />
                           </div>
                         );
@@ -1540,24 +1566,24 @@ export const SettingsView: React.FC = () => {
                   </div>
 
                   {/* Background Header PDF */}
-                  <div className="pt-4 border-t border-slate-100 space-y-4">
+                  <div className="pt-4 border-t border-white/10 space-y-4">
                     <div>
-                      <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                        <ImageIcon className="w-3.5 h-3.5 text-[#0284C7]" />
+                      <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-cyan-300" />
                         Kustomisasi Background Header &amp; Halaman PDF (Upload Galeri + Remove Background)
                       </h4>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-400">
                         Unggah background khusus untuk Header PDF maupun Background/Watermark halaman A4 dari galeri dengan fitur hapus background otomatis.
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                    <div className="rounded-xl border border-slate-400/16 bg-[#0B1220]/80 p-3.5 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-bold text-[#0A2540]">
+                          <p className="text-xs font-bold text-white">
                             Background Header PDF (Upload Galeri)
                           </p>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-slate-400">
                             Tampil di belakang kop/banner Header Invoice, Surat Perjanjian, Bukti Pengembalian &amp; Lampiran Foto.
                           </p>
                         </div>
@@ -1588,7 +1614,7 @@ export const SettingsView: React.FC = () => {
                                 updatePdfTemplate({ headerBackgroundImage: '' });
                                 setHeaderBgRawSource('');
                               }}
-                              className="min-h-[38px] px-2.5 rounded-xl border border-red-200 bg-white text-red-600 text-xs font-semibold inline-flex items-center gap-1 hover:bg-red-50"
+                              className="min-h-[38px] px-2.5 rounded-xl border border-rose-400/35 bg-[#0B1730] text-rose-300 text-xs font-semibold inline-flex items-center gap-1 hover:bg-rose-500/20"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               Hapus
@@ -1598,7 +1624,7 @@ export const SettingsView: React.FC = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 text-[11px]">
-                        <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                        <label className="inline-flex items-center gap-2 font-semibold text-slate-200 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={headerBgAutoRemove}
@@ -1613,7 +1639,7 @@ export const SettingsView: React.FC = () => {
                               type="button"
                               disabled={processingHeaderBg}
                               onClick={() => void handleRemoveHeaderBgNow()}
-                              className="min-h-[34px] px-2.5 rounded-lg border border-sky-300 bg-sky-50 text-[#0369A1] font-semibold inline-flex items-center gap-1 hover:bg-sky-100 disabled:opacity-50"
+                              className="min-h-[34px] px-2.5 rounded-lg border border-sky-400/35 bg-sky-500/15 text-cyan-200 font-semibold inline-flex items-center gap-1 hover:bg-sky-500/25 disabled:opacity-50"
                             >
                               <Sparkles className="w-3.5 h-3.5" />
                               Hapus BG Sekarang
@@ -1623,7 +1649,7 @@ export const SettingsView: React.FC = () => {
                                 type="button"
                                 disabled={processingHeaderBg}
                                 onClick={() => void handleRestoreHeaderBgRaw()}
-                                className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold inline-flex items-center gap-1 hover:bg-slate-100 disabled:opacity-50"
+                                className="min-h-[34px] px-2.5 rounded-lg border border-slate-400/20 bg-[#0B1220] text-white placeholder:text-slate-400 text-slate-200 font-semibold inline-flex items-center gap-1 hover:bg-white/10 disabled:opacity-50"
                               >
                                 <RotateCcw className="w-3 h-3" />
                                 Gambar Asli
@@ -1636,7 +1662,7 @@ export const SettingsView: React.FC = () => {
                       {form.pdfTemplate.headerBackgroundImage && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                           <div
-                            className="h-24 rounded-xl border border-slate-300 overflow-hidden flex items-center justify-center relative"
+                            className="h-24 rounded-xl border border-slate-400/20 overflow-hidden flex items-center justify-center relative"
                             style={CHECKERBOARD_BG_STYLE}
                           >
                             <img
@@ -1651,7 +1677,7 @@ export const SettingsView: React.FC = () => {
                           </div>
                           <div className="space-y-2">
                             <div>
-                              <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                              <label className="block text-[11px] font-semibold mb-1 text-slate-200">
                                 Opasitas Background Header ({Math.round((form.pdfTemplate.headerBackgroundOpacity ?? 0.4) * 100)}%)
                               </label>
                               <input
@@ -1680,8 +1706,8 @@ export const SettingsView: React.FC = () => {
                                   }}
                                   className={`min-h-[32px] px-2 rounded-lg border text-[10px] font-semibold ${
                                     headerBgRemoveMode === m.id
-                                      ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                                      : 'border-slate-200 bg-white text-slate-600'
+                                      ? 'border-cyan-400/45 bg-sky-500/15 text-white'
+                                      : 'border-slate-400/20 bg-[#0B1220] text-slate-200 text-slate-300'
                                   }`}
                                 >
                                   {m.label}
@@ -1689,7 +1715,7 @@ export const SettingsView: React.FC = () => {
                               ))}
                             </div>
                             <div>
-                              <label className="block text-[10px] font-semibold text-slate-600">
+                              <label className="block text-[10px] font-semibold text-slate-300">
                                 Sensitivitas Remove BG ({headerBgTolerance})
                               </label>
                               <input
@@ -1716,12 +1742,12 @@ export const SettingsView: React.FC = () => {
                             type="color"
                             value={form.pdfTemplate.backgroundColor || '#FFFFFF'}
                             onChange={(e) => updatePdfTemplate({ backgroundColor: e.target.value })}
-                            className="h-11 w-14 rounded-lg border border-slate-300 p-1 bg-white cursor-pointer"
+                            className="h-11 w-14 rounded-lg border border-slate-400/20 p-1 bg-[#0B1730] cursor-pointer"
                           />
                           <input
                             value={form.pdfTemplate.backgroundColor || '#FFFFFF'}
                             onChange={(e) => updatePdfTemplate({ backgroundColor: e.target.value })}
-                            className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono uppercase"
+                            className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs font-mono uppercase"
                           />
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -1737,12 +1763,12 @@ export const SettingsView: React.FC = () => {
                               onClick={() => updatePdfTemplate({ backgroundColor: sw.hex })}
                               className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 ${
                                 (form.pdfTemplate.backgroundColor || '#FFFFFF').toUpperCase() === sw.hex
-                                  ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                                  : 'border-slate-200 bg-white text-slate-600'
+                                  ? 'border-cyan-400/45 bg-sky-500/15 text-white'
+                                  : 'border-slate-400/20 bg-[#0B1220] text-slate-200 text-slate-300'
                               }`}
                             >
                               <span
-                                className="w-3 h-3 rounded-full border border-slate-300"
+                                className="w-3 h-3 rounded-full border border-slate-400/20"
                                 style={{ backgroundColor: sw.hex }}
                               />
                               {sw.label}
@@ -1750,31 +1776,31 @@ export const SettingsView: React.FC = () => {
                           ))}
                         </div>
 
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 mt-2">
-                          <p className="text-[11px] font-bold text-[#0A2540]">
+                        <div className="rounded-xl border border-slate-400/16 bg-[#0B1220] p-3 space-y-1.5 mt-2">
+                          <p className="text-[11px] font-bold text-white">
                             Watermark Status Pembayaran Invoice (Otomatis · Setengah Halaman A4)
                           </p>
                           <div className="grid grid-cols-3 gap-1.5 text-[10px] font-bold text-center">
-                            <span className="py-1 px-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700">
+                            <span className="py-1 px-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 text-emerald-300">
                               HIJAU = LUNAS
                             </span>
-                            <span className="py-1 px-1.5 rounded-lg border border-yellow-400 bg-yellow-50 text-yellow-700">
+                            <span className="py-1 px-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-300">
                               KUNING = SEBAGIAN
                             </span>
-                            <span className="py-1 px-1.5 rounded-lg border border-red-300 bg-red-50 text-red-700">
+                            <span className="py-1 px-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 text-rose-300">
                               MERAH = BELUM BAYAR
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                      <div className="space-y-2.5 rounded-xl border border-slate-400/16 bg-[#0B1220]/80 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label className="text-xs font-bold text-[#0A2540]">
+                          <label className="text-xs font-bold text-white">
                             Background / Watermark Halaman PDF
                           </label>
                           <div className="flex items-center gap-1.5">
-                            <label className="min-h-[36px] px-3 rounded-xl bg-[#0A2540] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#172B4D]">
+                            <label className="min-h-[36px] px-3 rounded-xl bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#132952]">
                               {processingPageBg ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                               ) : (
@@ -1800,7 +1826,7 @@ export const SettingsView: React.FC = () => {
                                   updatePdfTemplate({ backgroundImage: '' });
                                   setPageBgRawSource('');
                                 }}
-                                className="min-h-[36px] px-2 rounded-xl border border-red-200 bg-white text-red-600 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-red-50"
+                                className="min-h-[36px] px-2 rounded-xl border border-rose-400/35 bg-[#0B1730] text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-rose-500/20"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1808,7 +1834,7 @@ export const SettingsView: React.FC = () => {
                           </div>
                         </div>
 
-                        <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                        <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-200 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={pageBgAutoRemove}
@@ -1821,7 +1847,7 @@ export const SettingsView: React.FC = () => {
                         {form.pdfTemplate.backgroundImage ? (
                           <div className="space-y-2.5">
                             <div
-                              className="h-28 rounded-xl border border-slate-300 overflow-hidden flex items-center justify-center relative"
+                              className="h-28 rounded-xl border border-slate-400/20 overflow-hidden flex items-center justify-center relative"
                               style={CHECKERBOARD_BG_STYLE}
                             >
                               <img
@@ -1834,10 +1860,10 @@ export const SettingsView: React.FC = () => {
                               </span>
                             </div>
 
-                            <div className="rounded-lg bg-white border border-slate-200 p-2.5 space-y-2">
+                            <div className="rounded-lg bg-[#0B1220] border border-slate-400/16 p-2.5 space-y-2">
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                <span className="text-[11px] font-bold text-[#0A2540] flex items-center gap-1">
-                                  <Sparkles className="w-3.5 h-3.5 text-[#0284C7]" />
+                                <span className="text-[11px] font-bold text-white flex items-center gap-1">
+                                  <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
                                   Remove Background
                                 </span>
                                 <div className="flex items-center gap-1.5">
@@ -1859,7 +1885,7 @@ export const SettingsView: React.FC = () => {
                                       type="button"
                                       disabled={processingPageBg}
                                       onClick={() => void handleRestorePageBgRaw()}
-                                      className="min-h-[32px] px-2 rounded-lg border border-slate-300 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-slate-50 disabled:opacity-50"
+                                      className="min-h-[32px] px-2 rounded-lg border border-slate-400/20 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0B1220] disabled:opacity-50"
                                     >
                                       <RotateCcw className="w-3 h-3" />
                                       Asli
@@ -1882,8 +1908,8 @@ export const SettingsView: React.FC = () => {
                                     }}
                                     className={`min-h-[34px] px-2 rounded-lg border text-[10px] font-semibold ${
                                       pageBgRemoveMode === m.id
-                                        ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                                        : 'border-slate-200 bg-white text-slate-600'
+                                        ? 'border-cyan-400/45 bg-sky-500/15 text-white'
+                                        : 'border-slate-400/20 bg-[#0B1220] text-slate-200 text-slate-300'
                                     }`}
                                   >
                                     {m.label}
@@ -1891,9 +1917,9 @@ export const SettingsView: React.FC = () => {
                                 ))}
                               </div>
                               <div>
-                                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+                                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-300">
                                   <span>Sensitivitas Hapus Background</span>
-                                  <span className="font-mono text-[#0284C7]">{pageBgTolerance}</span>
+                                  <span className="font-mono text-cyan-300">{pageBgTolerance}</span>
                                 </div>
                                 <input
                                   type="range"
@@ -1908,7 +1934,7 @@ export const SettingsView: React.FC = () => {
                             </div>
 
                             <div>
-                              <label className="block text-[11px] font-semibold mb-1.5 text-slate-700">
+                              <label className="block text-[11px] font-semibold mb-1.5 text-slate-200">
                                 Mode Gambar Background
                               </label>
                               <div className="grid grid-cols-2 gap-2">
@@ -1924,8 +1950,8 @@ export const SettingsView: React.FC = () => {
                                       onClick={() => updatePdfTemplate({ backgroundFit: modeOpt.id })}
                                       className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-semibold ${
                                         active
-                                          ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                                          : 'border-slate-200 bg-white text-slate-600'
+                                          ? 'border-cyan-400/45 bg-sky-500/15 text-white'
+                                          : 'border-slate-400/20 bg-[#0B1220] text-slate-200 text-slate-300'
                                       }`}
                                     >
                                       {modeOpt.label}
@@ -1935,7 +1961,7 @@ export const SettingsView: React.FC = () => {
                               </div>
                             </div>
                             <div>
-                              <label className="block text-[11px] font-semibold mb-1 text-slate-700">
+                              <label className="block text-[11px] font-semibold mb-1 text-slate-200">
                                 Transparansi / Opasitas ({Math.round((form.pdfTemplate.backgroundOpacity ?? 0.15) * 100)}%)
                               </label>
                               <input
@@ -1952,7 +1978,7 @@ export const SettingsView: React.FC = () => {
                             </div>
                           </div>
                         ) : (
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-slate-400">
                             Belum ada gambar background halaman. Unggah logo/ornamen dari galeri — latar belakang akan otomatis dihapus jika opsi di atas aktif.
                           </p>
                         )}
@@ -1964,22 +1990,22 @@ export const SettingsView: React.FC = () => {
 
               {/* Submenu D: Live Interactive A4 Preview & Sample PDF Download */}
               {pdfSubTab === 'preview' && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4 space-y-3">
+                <div className="rounded-xl border border-slate-400/16 bg-[#0B1220] p-3.5 sm:p-4 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <p className="text-xs font-bold text-[#0A2540]">Live Preview Template PDF (A4)</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs font-bold text-white">Live Preview Template PDF (A4)</p>
+                      <p className="text-[11px] text-slate-400">
                         Pratinjau langsung margin, font, warna teks, header, dan background sebelum mencetak.
                       </p>
                     </div>
-                    <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1 self-start sm:self-auto">
+                    <div className="inline-flex rounded-xl border border-slate-400/20 bg-[#0B1220] text-white placeholder:text-slate-400 p-1 self-start sm:self-auto">
                       <button
                         type="button"
                         onClick={() => setPreviewDocType('invoice')}
                         className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
                           previewDocType === 'invoice'
-                            ? 'bg-[#0A2540] text-white'
-                            : 'text-slate-600 hover:bg-slate-50'
+                            ? 'bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white'
+                            : 'text-slate-300 hover:bg-[#0B1220]'
                         }`}
                       >
                         Invoice Sewa
@@ -1989,8 +2015,8 @@ export const SettingsView: React.FC = () => {
                         onClick={() => setPreviewDocType('contract')}
                         className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
                           previewDocType === 'contract'
-                            ? 'bg-[#0A2540] text-white'
-                            : 'text-slate-600 hover:bg-slate-50'
+                            ? 'bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white'
+                            : 'text-slate-300 hover:bg-[#0B1220]'
                         }`}
                       >
                         Surat Perjanjian
@@ -1999,8 +2025,8 @@ export const SettingsView: React.FC = () => {
                   </div>
 
                   {previewDocType === 'invoice' && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2">
-                      <span className="text-[11px] font-semibold text-slate-600">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0B1220] border border-slate-400/16 px-3 py-2">
+                      <span className="text-[11px] font-semibold text-slate-300">
                         Uji Watermark Status Bayar (Setengah Halaman):
                       </span>
                       <div className="flex flex-wrap gap-1.5">
@@ -2010,19 +2036,19 @@ export const SettingsView: React.FC = () => {
                               id: 'Lunas',
                               label: 'LUNAS (Hijau)',
                               activeCls: 'border-emerald-600 bg-emerald-600 text-white',
-                              idleCls: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                              idleCls: 'border-emerald-400/30 bg-emerald-500/15 text-emerald-300',
                             },
                             {
                               id: 'Dibayar Sebagian',
                               label: 'DIBAYAR SEBAGIAN (Kuning)',
                               activeCls: 'border-yellow-500 bg-yellow-500 text-white',
-                              idleCls: 'border-yellow-300 bg-yellow-50 text-yellow-700',
+                              idleCls: 'border-amber-400/35 bg-amber-500/15 text-amber-300',
                             },
                             {
                               id: 'Belum Bayar',
                               label: 'BELUM BAYAR (Merah)',
                               activeCls: 'border-red-600 bg-red-600 text-white',
-                              idleCls: 'border-red-200 bg-red-50 text-red-700',
+                              idleCls: 'border-rose-400/35 bg-rose-500/15 text-rose-300',
                             },
                           ] as const
                         ).map((st) => (
@@ -2310,13 +2336,13 @@ export const SettingsView: React.FC = () => {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div className="space-y-1">
-                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                      <p className="text-[11px] text-slate-400 font-mono tabular-nums">
                         Margin aktif: Atas {form.pdfTemplate.marginTopMm ?? form.pdfTemplate.marginMm}mm · Bawah{' '}
                         {form.pdfTemplate.marginBottomMm ?? form.pdfTemplate.marginMm}mm · Kiri{' '}
                         {form.pdfTemplate.marginLeftMm ?? form.pdfTemplate.marginMm}mm · Kanan{' '}
                         {form.pdfTemplate.marginRightMm ?? form.pdfTemplate.marginMm}mm
                       </p>
-                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#172B4D] cursor-pointer select-none">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-100 cursor-pointer select-none">
                         <input
                           type="checkbox"
                           checked={autoOpenPdf}
@@ -2374,7 +2400,7 @@ export const SettingsView: React.FC = () => {
                             }, 40);
                           });
                         }}
-                        className="min-h-[40px] px-3 rounded-xl border border-[#0284C7] bg-white text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
+                        className="min-h-[40px] px-3 rounded-xl border border-cyan-400/45 bg-cyan-500/15 text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-500/20 disabled:opacity-60"
                       >
                         {downloadingSample === 'invoice' ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2402,7 +2428,7 @@ export const SettingsView: React.FC = () => {
                             }, 40);
                           });
                         }}
-                        className="min-h-[40px] px-3 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0284C7] disabled:opacity-60"
+                        className="min-h-[40px] px-3 rounded-xl bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0284C7] disabled:opacity-60"
                       >
                         {downloadingSample === 'contract' ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2424,14 +2450,14 @@ export const SettingsView: React.FC = () => {
           {activeMenu === 'payment' && (
             <div className="space-y-5">
               {/* Submenu Tabs */}
-              <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+              <div className="inline-flex flex-wrap gap-1.5 rounded-xl bg-[#0B1220] border border-slate-400/15 p-1.5">
                 <button
                   type="button"
                   onClick={() => setPaymentSubTab('bank')}
-                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
                     paymentSubTab === 'bank'
-                      ? 'bg-white text-[#0A2540] shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
+                      ? 'bg-sky-500/15 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                      : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                   }`}
                 >
                   Rekening Bank ({(form.paymentMethods.banks || []).length})
@@ -2439,10 +2465,10 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setPaymentSubTab('qris_cash')}
-                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
                     paymentSubTab === 'qris_cash'
-                      ? 'bg-white text-[#0A2540] shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
+                      ? 'bg-sky-500/15 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                      : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                   }`}
                 >
                   QRIS &amp; Tunai
@@ -2452,7 +2478,7 @@ export const SettingsView: React.FC = () => {
               {paymentSubTab === 'bank' ? (
                 <div className="space-y-3">
                   {(form.paymentMethods.banks || []).length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 p-4 text-xs text-slate-500">
+                    <div className="rounded-xl border border-dashed border-slate-400/20 p-4 text-xs text-slate-400">
                       Belum ada rekening bank terdaftar. Tambahkan rekening bank di bawah agar tampil di Invoice PDF.
                     </div>
                   ) : (
@@ -2460,13 +2486,13 @@ export const SettingsView: React.FC = () => {
                       {(form.paymentMethods.banks || []).map((b, i) => (
                         <div
                           key={i}
-                          className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs"
+                          className="p-3 rounded-xl border border-slate-400/16 flex items-center justify-between text-xs"
                         >
                           <div>
-                            <p className="font-bold text-[#172B4D]">
+                            <p className="font-bold text-slate-100">
                               {b.bankName} — <span className="font-mono">{b.accountNumber}</span>
                             </p>
-                            <p className="text-slate-500">a.n {b.accountHolder}</p>
+                            <p className="text-slate-400">a.n {b.accountHolder}</p>
                           </div>
                           <button
                             type="button"
@@ -2479,7 +2505,7 @@ export const SettingsView: React.FC = () => {
                                 },
                               }))
                             }
-                            className="min-h-[36px] px-2.5 rounded-lg text-red-600 font-semibold hover:bg-red-50"
+                            className="min-h-[36px] px-2.5 rounded-lg text-rose-300 font-semibold hover:bg-rose-500/20"
                           >
                             Hapus
                           </button>
@@ -2488,24 +2514,24 @@ export const SettingsView: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <input
                       value={newBank.bankName}
                       onChange={(e) => setNewBank((prev) => ({ ...prev, bankName: e.target.value }))}
                       placeholder="Nama Bank (BCA/BRI)"
-                      className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                      className="min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs"
                     />
                     <input
                       value={newBank.accountNumber}
                       onChange={(e) => setNewBank((prev) => ({ ...prev, accountNumber: e.target.value }))}
                       placeholder="No. Rekening"
-                      className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                      className="min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs font-mono"
                     />
                     <input
                       value={newBank.accountHolder}
                       onChange={(e) => setNewBank((prev) => ({ ...prev, accountHolder: e.target.value }))}
                       placeholder="Atas Nama"
-                      className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs"
+                      className="min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs"
                     />
                     <button
                       type="button"
@@ -2521,7 +2547,7 @@ export const SettingsView: React.FC = () => {
                         }));
                         setNewBank({ bankName: '', accountNumber: '', accountHolder: '' });
                       }}
-                      className="min-h-[44px] px-3 rounded-xl bg-[#0A2540] text-white text-xs font-semibold hover:bg-[#0284C7]"
+                      className="min-h-[44px] px-3 rounded-xl bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white text-xs font-semibold hover:bg-[#0284C7]"
                     >
                       + Tambah Rekening
                     </button>
@@ -2582,7 +2608,7 @@ export const SettingsView: React.FC = () => {
           {/* 6. NOTIFIKASI */}
           {activeMenu === 'notifications' && (
             <div className="space-y-4">
-              <label className="flex items-center gap-2.5 text-xs font-semibold text-[#172B4D] min-h-[36px] cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-100 min-h-[36px] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={form.notifications.enabled}
@@ -2616,11 +2642,11 @@ export const SettingsView: React.FC = () => {
                     }))
                   }
                   placeholder="3"
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono tabular-nums"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs font-mono tabular-nums"
                 />
               </div>
 
-              <div className="pt-2 border-t border-slate-100">
+              <div className="pt-2 border-t border-white/10">
                 <button
                   type="button"
                   onClick={async () => {
@@ -2633,7 +2659,7 @@ export const SettingsView: React.FC = () => {
                       res.ok ? 'success' : 'warning'
                     );
                   }}
-                  className="min-h-[42px] px-4 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold hover:bg-sky-50"
+                  className="min-h-[42px] px-4 rounded-xl border border-cyan-400/45 text-cyan-300 text-xs font-semibold hover:bg-sky-500/20"
                 >
                   Tes Izin &amp; Notifikasi Browser
                 </button>
@@ -2646,8 +2672,8 @@ export const SettingsView: React.FC = () => {
             <div className="space-y-5">
               <div>
                 <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[#172B4D]">Dimensi Maksimal Foto</span>
-                  <span className="font-mono tabular-nums font-bold text-[#0284C7]">
+                  <span className="font-semibold text-slate-100">Dimensi Maksimal Foto</span>
+                  <span className="font-mono tabular-nums font-bold text-cyan-300">
                     {form.photoCompression.maxDimensionPx} px
                   </span>
                 </div>
@@ -2676,10 +2702,10 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-100">
+              <div className="pt-4 border-t border-white/10">
                 <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[#172B4D]">Kualitas Kompresi JPEG</span>
-                  <span className="font-mono tabular-nums font-bold text-[#0284C7]">
+                  <span className="font-semibold text-slate-100">Kualitas Kompresi JPEG</span>
+                  <span className="font-mono tabular-nums font-bold text-cyan-300">
                     {Math.round(form.photoCompression.quality * 100)}%
                   </span>
                 </div>
@@ -2714,14 +2740,14 @@ export const SettingsView: React.FC = () => {
           {activeMenu === 'import_export' && (
             <div className="space-y-5">
               {/* Submenu Tabs */}
-              <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+              <div className="inline-flex flex-wrap gap-1.5 rounded-xl bg-[#0B1220] border border-slate-400/15 p-1.5">
                 <button
                   type="button"
                   onClick={() => setImportExportSubTab('export')}
-                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
                     importExportSubTab === 'export'
-                      ? 'bg-white text-[#0A2540] shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
+                      ? 'bg-sky-500/15 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                      : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                   }`}
                 >
                   Export Data Excel (XLSX)
@@ -2729,10 +2755,10 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setImportExportSubTab('import')}
-                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
                     importExportSubTab === 'import'
-                      ? 'bg-white text-[#0A2540] shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
+                      ? 'bg-sky-500/15 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                      : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                   }`}
                 >
                   Smart Import Excel / CSV
@@ -2741,7 +2767,7 @@ export const SettingsView: React.FC = () => {
 
               {importExportSubTab === 'export' ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-slate-300">
                     Ekspor daftar unit freezer atau data pelanggan ke format Excel (.xlsx) untuk pelaporan dan pengeditan massal.
                   </p>
                   <div className="flex flex-wrap gap-2.5">
@@ -2765,9 +2791,9 @@ export const SettingsView: React.FC = () => {
                           'xlsx'
                         )
                       }
-                      className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-2 hover:bg-slate-50 tabular-nums"
+                      className="min-h-[42px] px-4 rounded-xl border border-slate-400/20 text-xs font-semibold text-slate-100 inline-flex items-center gap-2 hover:bg-[#0B1220] tabular-nums"
                     >
-                      <Download className="w-4 h-4 text-[#10B981]" />
+                      <Download className="w-4 h-4 text-emerald-300" />
                       Export Unit XLSX ({data.freezer_units.length})
                     </button>
                     <button
@@ -2787,16 +2813,16 @@ export const SettingsView: React.FC = () => {
                           'xlsx'
                         )
                       }
-                      className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-2 hover:bg-slate-50 tabular-nums"
+                      className="min-h-[42px] px-4 rounded-xl border border-slate-400/20 text-xs font-semibold text-slate-100 inline-flex items-center gap-2 hover:bg-[#0B1220] tabular-nums"
                     >
-                      <Download className="w-4 h-4 text-[#0284C7]" />
+                      <Download className="w-4 h-4 text-cyan-300" />
                       Export Pelanggan XLSX ({data.customers.length})
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-slate-300">
                     Unggah file .xlsx, .xls, atau .csv — sistem otomatis mendeteksi data duplikat berdasarkan Kode Unit atau NIK sebelum menyimpan.
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -2806,7 +2832,7 @@ export const SettingsView: React.FC = () => {
                         setImportTarget(e.target.value as 'units' | 'customers');
                         setImportPreview(null);
                       }}
-                      className="min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs bg-white"
+                      className="min-h-[44px] px-3 rounded-xl border border-slate-400/20 text-xs bg-[#0B1730]"
                     >
                       <option value="units">Import Data Unit (Cek duplikat Kode Unit)</option>
                       <option value="customers">Import Pelanggan (Cek duplikat NIK)</option>
@@ -2824,8 +2850,8 @@ export const SettingsView: React.FC = () => {
                   </div>
 
                   {importPreview && (
-                    <div className="rounded-xl bg-sky-50 border border-sky-200 p-4 text-xs space-y-2.5">
-                      <p className="font-bold text-[#0A2540] tabular-nums">
+                    <div className="rounded-xl bg-sky-500/15 border border-sky-400/30 p-4 text-xs space-y-2.5">
+                      <p className="font-bold text-white tabular-nums">
                         Hasil Deteksi: {importPreview.newCount} data baru · {importPreview.dupCount} duplikat ditemukan
                       </p>
                       {importPreview.dupCount > 0 && (
@@ -2850,7 +2876,7 @@ export const SettingsView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setImportPreview(null)}
-                          className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white font-semibold hover:bg-slate-50"
+                          className="min-h-[40px] px-3.5 rounded-xl border border-slate-400/20 bg-[#0B1220] text-white placeholder:text-slate-400 font-semibold hover:bg-[#0B1220]"
                         >
                           Batal
                         </button>
@@ -2866,14 +2892,14 @@ export const SettingsView: React.FC = () => {
           {activeMenu === 'backup' && (
             <div className="space-y-5">
               {/* Submenu Tabs */}
-              <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+              <div className="inline-flex flex-wrap gap-1.5 rounded-xl bg-[#0B1220] border border-slate-400/15 p-1.5">
                 <button
                   type="button"
                   onClick={() => setBackupSubTab('archive')}
-                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
                     backupSubTab === 'archive'
-                      ? 'bg-white text-[#0A2540] shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
+                      ? 'bg-sky-500/15 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                      : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                   }`}
                 >
                   Backup &amp; Restore JSON/ZIP
@@ -2883,8 +2909,8 @@ export const SettingsView: React.FC = () => {
                   onClick={() => setBackupSubTab('audit')}
                   className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors tabular-nums ${
                     backupSubTab === 'audit'
-                      ? 'bg-white text-[#0A2540] shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
+                      ? 'bg-[#0B1730] text-white shadow-xs'
+                      : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   Audit Log ({data.backup_audit_logs.length})
@@ -2893,14 +2919,14 @@ export const SettingsView: React.FC = () => {
 
               {backupSubTab === 'archive' ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-slate-300">
                     Buat cadangan penuh seluruh data aplikasi dalam format JSON atau arsip ZIP lengkap dengan verifikasi checksum SHA-256.
                   </p>
                   <div className="flex flex-wrap gap-2.5">
                     <button
                       type="button"
                       onClick={() => handleCreateBackup('json')}
-                      className="min-h-[42px] px-4 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0284C7]"
+                      className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0284C7]"
                     >
                       <Download className="w-4 h-4" />
                       Unduh Backup JSON
@@ -2913,7 +2939,7 @@ export const SettingsView: React.FC = () => {
                       <Download className="w-4 h-4" />
                       Unduh Backup ZIP + SHA-256
                     </button>
-                    <label className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-[#172B4D] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50">
+                    <label className="min-h-[42px] px-4 rounded-xl border border-slate-400/20 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#0B1220]">
                       <Upload className="w-4 h-4" />
                       Restore JSON / ZIP
                       <input
@@ -2928,11 +2954,11 @@ export const SettingsView: React.FC = () => {
               ) : (
                 <div className="space-y-2">
                   {data.backup_audit_logs.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 p-4 text-xs text-slate-500">
+                    <div className="rounded-xl border border-dashed border-slate-400/20 p-4 text-xs text-slate-400">
                       Belum ada riwayat aktivitas backup atau restore.
                     </div>
                   ) : (
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 text-xs">
+                    <div className="max-h-72 overflow-y-auto divide-y divide-white/10 rounded-xl border border-slate-400/16 text-xs">
                       {data.backup_audit_logs
                         .slice()
                         .sort((a, b) => (b.clientCreatedAt || '').localeCompare(a.clientCreatedAt || ''))
@@ -2940,8 +2966,8 @@ export const SettingsView: React.FC = () => {
                         .map((log) => (
                           <div key={log.id} className="p-3 flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-semibold text-[#172B4D]">
-                                {log.action} · <span className="text-slate-500 font-normal">{log.detail}</span>
+                              <p className="font-semibold text-slate-100">
+                                {log.action} · <span className="text-slate-400 font-normal">{log.detail}</span>
                               </p>
                               {log.checksum && (
                                 <p className="font-mono text-[10px] text-slate-400 truncate">
@@ -2949,7 +2975,7 @@ export const SettingsView: React.FC = () => {
                                 </p>
                               )}
                             </div>
-                            <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
+                            <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
                               {formatDateId(log.clientCreatedAt)}
                             </span>
                           </div>
@@ -2964,8 +2990,8 @@ export const SettingsView: React.FC = () => {
           {/* 10. RESET */}
           {activeMenu === 'reset' && (
             <div className="space-y-4">
-              <p className="text-xs text-slate-600">
-                Tindakan ini menghapus data lokal IndexedDB dan Firestore sesuai ruang lingkup yang dipilih. Lakukan backup terlebih dahulu. Untuk semua opsi reset di atas, masukkan angka <span className="font-mono font-bold text-[#EF4444]">12345</span> untuk konfirmasi.
+              <p className="text-xs text-slate-300">
+                Tindakan ini menghapus data lokal IndexedDB dan Firestore sesuai ruang lingkup yang dipilih. Lakukan backup terlebih dahulu. Untuk semua opsi reset di atas, masukkan angka <span className="font-mono font-bold text-rose-300">12345</span> untuk konfirmasi.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
@@ -2983,15 +3009,15 @@ export const SettingsView: React.FC = () => {
                     onClick={() => setResetScope(opt.id as FactoryResetScope)}
                     className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold disabled:opacity-60 transition-colors ${
                       resetScope === opt.id
-                        ? 'border-[#EF4444] bg-red-50 text-[#EF4444]'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                        ? 'border-[#EF4444] bg-rose-500/15 text-rose-300'
+                        : 'border-slate-400/16 text-slate-300 hover:bg-[#0B1220]'
                     }`}
                   >
                     {opt.label}
                   </button>
                 ))}
               </div>
-              <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-white/10">
                 <input
                   type="text"
                   inputMode="numeric"
@@ -3000,7 +3026,7 @@ export const SettingsView: React.FC = () => {
                   disabled={resetting}
                   placeholder={`Ketik angka "${FACTORY_RESET_CONFIRM_CODE}"`}
                   aria-label="Kode konfirmasi reset"
-                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-red-300 text-xs font-mono tabular-nums disabled:opacity-60"
+                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-rose-400/40 text-xs font-mono tabular-nums disabled:opacity-60"
                 />
                 <button
                   type="button"
@@ -3017,17 +3043,17 @@ export const SettingsView: React.FC = () => {
 
           {/* Footer Save Bar on Config Sections */}
           {currentMenuMeta.isConfig && (
-            <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
-                Perubahan di semua menu pengaturan tersimpan sementara hingga Anda menekan Simpan Pengaturan.
+            <div className="pt-4 border-t border-slate-400/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-[11px] text-[#94A3B8] flex items-center gap-2 leading-relaxed">
+                <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
+                Perubahan di semua menu pengaturan disimpan sementara hingga Anda menekan Simpan Pengaturan.
               </p>
               <button
                 type="button"
                 onClick={handleSaveAllSettings}
-                className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0369A1] whitespace-nowrap self-end sm:self-auto"
+                className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 hover:from-sky-300 hover:to-blue-500 border border-sky-300/40 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(56,189,248,0.32)] transition-all whitespace-nowrap self-end sm:self-auto cursor-pointer"
               >
-                <Save className="w-3.5 h-3.5" />
+                <Save className="w-4 h-4" />
                 Simpan Pengaturan
               </button>
             </div>

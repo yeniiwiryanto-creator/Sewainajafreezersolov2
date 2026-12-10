@@ -208,33 +208,33 @@ export function getQuotationStatusMeta(status: QuotationStatus): {
     case 'DISETUJUI':
       return {
         label: 'DISETUJUI',
-        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        dotColor: '#10B981',
+        badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/35',
+        dotColor: '#34D399',
       };
     case 'TERKIRIM':
       return {
         label: 'TERKIRIM',
-        badgeClass: 'bg-sky-50 text-[#0284C7] border-sky-200',
-        dotColor: '#0284C7',
+        badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-400/35',
+        dotColor: '#38BDF8',
       };
     case 'DITOLAK':
       return {
         label: 'DITOLAK',
-        badgeClass: 'bg-red-50 text-red-700 border-red-200',
-        dotColor: '#EF4444',
+        badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-400/35',
+        dotColor: '#FB7185',
       };
     case 'KADALUWARSA':
       return {
         label: 'KADALUWARSA',
-        badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
-        dotColor: '#F59E0B',
+        badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-400/35',
+        dotColor: '#FBBF24',
       };
     case 'DRAFT':
     default:
       return {
         label: 'DRAFT',
-        badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
-        dotColor: '#64748B',
+        badgeClass: 'bg-slate-500/15 text-slate-300 border-slate-400/30',
+        dotColor: '#94A3B8',
       };
   }
 }

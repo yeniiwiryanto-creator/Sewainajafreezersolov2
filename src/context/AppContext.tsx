@@ -95,10 +95,10 @@ const THEME_PALETTES: Record<
   CompanySettings['themePreset'],
   { primary: string; navy: string; accent: string; bg: string }
 > = {
-  'blue-ocean': { primary: '#0284C7', navy: '#0A2540', accent: '#38BDF8', bg: '#F8FAFC' },
-  'emerald-mint': { primary: '#059669', navy: '#064E3B', accent: '#34D399', bg: '#F8FAFC' },
-  'slate-graphite': { primary: '#334155', navy: '#0F172A', accent: '#64748B', bg: '#F8FAFC' },
-  'royal-indigo': { primary: '#4F46E5', navy: '#1E1B4B', accent: '#818CF8', bg: '#F8FAFC' },
+  'blue-ocean': { primary: '#0284C7', navy: '#0A2540', accent: '#38BDF8', bg: '#060B18' },
+  'emerald-mint': { primary: '#059669', navy: '#064E3B', accent: '#34D399', bg: '#051218' },
+  'slate-graphite': { primary: '#334155', navy: '#0F172A', accent: '#64748B', bg: '#070B14' },
+  'royal-indigo': { primary: '#4F46E5', navy: '#1E1B4B', accent: '#818CF8', bg: '#09091E' },
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -313,11 +313,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const palette = THEME_PALETTES[settings.themePreset] || THEME_PALETTES['blue-ocean'];
     const root = document.documentElement;
+    const rawCustomBg = (settings.customBgColor || '').trim().toLowerCase();
+    const effectiveBg =
+      !rawCustomBg || rawCustomBg === '#f8fafc' || rawCustomBg === '#ffffff' || rawCustomBg === '#fff'
+        ? palette.bg
+        : settings.customBgColor;
     root.style.setProperty('--brand-primary', palette.primary);
     root.style.setProperty('--brand-navy', palette.navy);
     root.style.setProperty('--brand-accent', palette.accent);
-    root.style.setProperty('--brand-bg', settings.customBgColor || palette.bg);
-    document.body.style.backgroundColor = settings.customBgColor || palette.bg;
+    root.style.setProperty('--brand-bg', effectiveBg);
+    document.body.style.backgroundColor = effectiveBg;
     document.body.style.fontFamily =
       settings.fontFamily === 'System Sans'
         ? 'system-ui, -apple-system, sans-serif'

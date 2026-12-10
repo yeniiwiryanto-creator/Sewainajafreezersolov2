@@ -645,10 +645,10 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
                   }
                 }}
                 placeholder={searchPlaceholder}
-                className="w-full min-h-[42px] pl-9 pr-9 rounded-lg border border-slate-300 bg-white text-sm text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+                className="w-full min-h-[42px] pl-9 pr-9 rounded-lg border border-sky-400/25 bg-[#091329] text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 focus:border-cyan-400"
               />
               {searching ? (
-                <Loader2 className="w-4 h-4 text-[#0284C7] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                <Loader2 className="w-4 h-4 text-cyan-300 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
               ) : searchValue ? (
                 <button
                   type="button"
@@ -657,7 +657,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
                     setSuggestions([]);
                     onAddressInputChange?.('');
                   }}
-                  className="p-1 text-slate-400 hover:text-slate-600 absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                  className="p-1 text-slate-400 hover:text-white absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
                   aria-label="Hapus pencarian alamat"
                 >
                   <X className="w-4 h-4" />
@@ -668,28 +668,28 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
               type="button"
               onClick={() => void handleManualGeocodeSearch()}
               disabled={searching || searchValue.trim().length < 3}
-              className="min-h-[42px] px-3 rounded-lg bg-[#0A2540] text-white text-xs font-semibold hover:bg-[#13385f] disabled:opacity-50 shrink-0 cursor-pointer"
+              className="min-h-[42px] px-3 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-500 disabled:opacity-50 shrink-0 cursor-pointer"
             >
               Cari
             </button>
           </div>
 
           {dropdownOpen && suggestions.length > 0 && (
-            <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-[1100] max-h-60 overflow-y-auto divide-y divide-slate-100">
+            <div className="absolute left-0 right-0 mt-1 bg-[#0B152C] border border-sky-400/30 rounded-xl shadow-2xl z-[1100] max-h-60 overflow-y-auto divide-y divide-white/10">
               {suggestions.map((item) => (
                 <button
                   key={item.placeId}
                   type="button"
                   onClick={() => handleSelectSuggestion(item)}
-                  className="w-full text-left px-3 py-2.5 hover:bg-sky-50 flex items-start gap-2.5 transition-colors cursor-pointer"
+                  className="w-full text-left px-3 py-2.5 hover:bg-sky-500/15 flex items-start gap-2.5 transition-colors cursor-pointer"
                 >
-                  <MapPin className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                  <MapPin className="w-4 h-4 text-cyan-300 shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#172B4D] truncate">
+                    <div className="text-xs font-semibold text-white truncate">
                       {item.mainText}
                     </div>
                     {item.secondaryText && (
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-slate-400 truncate">
                         {item.secondaryText}
                       </div>
                     )}
@@ -703,7 +703,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
 
       {/* Map Canvas Container */}
       <div
-        className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-300 bg-slate-100 shadow-inner`}
+        className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-sky-400/30 bg-[#091226] shadow-inner`}
       >
         <div ref={mapContainerRef} className="w-full h-full z-0" />
 
@@ -712,10 +712,10 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
           <button
             type="button"
             onClick={() => setMapType((prev) => (prev === 'roadmap' ? 'hybrid' : 'roadmap'))}
-            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-sm text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0B152C]/92 backdrop-blur border border-sky-400/30 shadow-sm text-[11px] font-semibold text-sky-100 hover:bg-[#13254A] inline-flex items-center gap-1.5 cursor-pointer"
             title="Ganti tampilan peta"
           >
-            <Layers className="w-3.5 h-3.5 text-[#0284C7]" />
+            <Layers className="w-3.5 h-3.5 text-cyan-300" />
             {mapType === 'roadmap' ? 'Satelit' : 'Peta OSM'}
           </button>
         </div>
@@ -726,7 +726,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
             type="button"
             onClick={handleLocateMyGps}
             disabled={locatingGps}
-            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0A2540]/95 text-white shadow-sm text-[11px] font-semibold hover:bg-[#13385f] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-sky-600/95 text-white shadow-sm text-[11px] font-semibold hover:bg-sky-500 inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
           >
             {locatingGps ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -740,10 +740,10 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
             <button
               type="button"
               onClick={handleFocusPin}
-              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-sm text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0B152C]/92 backdrop-blur border border-sky-400/30 shadow-sm text-[11px] font-semibold text-sky-100 hover:bg-[#13254A] inline-flex items-center gap-1 cursor-pointer"
               title="Pusatkan peta ke pin"
             >
-              <Navigation className="w-3.5 h-3.5 text-[#0284C7]" />
+              <Navigation className="w-3.5 h-3.5 text-cyan-300" />
               Fokus Pin
             </button>
           )}
@@ -755,7 +755,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
             href={mapsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="absolute bottom-7 right-2.5 z-[400] min-h-[34px] px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-sm text-[11px] font-semibold text-[#0284C7] hover:bg-sky-50 inline-flex items-center gap-1"
+            className="absolute bottom-7 right-2.5 z-[400] min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0B152C]/92 backdrop-blur border border-sky-400/30 shadow-sm text-[11px] font-semibold text-cyan-300 hover:bg-[#13254A] inline-flex items-center gap-1"
           >
             Buka Peta
             <ExternalLink className="w-3 h-3" />
@@ -765,12 +765,12 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
 
       {/* Pending address suggestion confirmation banner */}
       {pendingAddressSuggestion && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="rounded-xl border border-amber-400/35 bg-amber-500/15 p-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="font-semibold text-amber-900">
+            <p className="font-semibold text-amber-200">
               Saran alamat dari peta ditemukan (input manual Anda tetap aman):
             </p>
-            <p className="text-[11px] text-amber-800 break-words mt-0.5">
+            <p className="text-[11px] text-amber-100/90 break-words mt-0.5">
               {pendingAddressSuggestion.address}
             </p>
           </div>
@@ -778,7 +778,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
             <button
               type="button"
               onClick={handleApplyPendingAddress}
-              className="min-h-[34px] px-2.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0369A1] cursor-pointer"
+              className="min-h-[34px] px-2.5 rounded-lg bg-sky-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-sky-500 cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" />
               Gunakan Alamat Ini
@@ -786,7 +786,7 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
             <button
               type="button"
               onClick={() => setPendingAddressSuggestion(null)}
-              className="min-h-[34px] px-2.5 rounded-lg border border-amber-300 bg-white text-amber-900 text-[11px] font-semibold hover:bg-amber-100 cursor-pointer"
+              className="min-h-[34px] px-2.5 rounded-lg border border-amber-400/35 bg-white/[0.06] text-amber-200 text-[11px] font-semibold hover:bg-white/10 cursor-pointer"
             >
               Abaikan
             </button>
@@ -795,12 +795,12 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
       )}
 
       {/* Footer helper & live coordinates */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
         <div className="flex items-center gap-1.5 min-w-0">
           {resolvingAddress ? (
-            <Loader2 className="w-3.5 h-3.5 text-[#0284C7] animate-spin shrink-0" />
+            <Loader2 className="w-3.5 h-3.5 text-cyan-300 animate-spin shrink-0" />
           ) : (
-            <Move className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+            <Move className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
           )}
           <span className="truncate">
             {statusMessage ||
@@ -809,11 +809,11 @@ export const GoogleMapPicker: React.FC<GoogleMapPickerProps> = ({
           </span>
         </div>
         {isValidCoord(displayedLat, displayedLng) ? (
-          <span className="font-mono tabular-nums text-[#0A2540] font-semibold">
+          <span className="font-mono tabular-nums text-cyan-200 font-semibold">
             {(displayedLat as number).toFixed(6)}, {(displayedLng as number).toFixed(6)}
           </span>
         ) : (
-          <span className="font-mono text-amber-700 font-semibold">
+          <span className="font-mono text-amber-300 font-semibold">
             Belum dipilih (geser pin kuning)
           </span>
         )}
@@ -993,7 +993,7 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
   return (
     <div className="space-y-2.5">
       <div
-        className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-300 bg-slate-100`}
+        className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-sky-400/30 bg-[#091226]`}
       >
         <div ref={containerRef} className="w-full h-full z-0" />
 
@@ -1002,23 +1002,23 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
           <button
             type="button"
             onClick={() => setMapType((prev) => (prev === 'roadmap' ? 'hybrid' : 'roadmap'))}
-            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-sm text-[11px] font-semibold text-[#172B4D] hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0B152C]/92 backdrop-blur border border-sky-400/30 shadow-sm text-[11px] font-semibold text-sky-100 hover:bg-[#13254A] inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Layers className="w-3.5 h-3.5 text-[#0284C7]" />
+            <Layers className="w-3.5 h-3.5 text-cyan-300" />
             {mapType === 'roadmap' ? 'Satelit' : 'Peta OSM'}
           </button>
         </div>
 
         {/* Selected Point Info Card Overlay */}
         {selectedPoint && (
-          <div className="absolute bottom-7 left-2.5 right-2.5 sm:right-auto sm:max-w-[300px] z-[500] bg-white/98 backdrop-blur rounded-xl border border-slate-200 shadow-lg p-3 space-y-1.5">
+          <div className="absolute bottom-7 left-2.5 right-2.5 sm:right-auto sm:max-w-[300px] z-[500] bg-[#0B152C]/96 backdrop-blur rounded-xl border border-sky-400/30 shadow-2xl p-3 space-y-1.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#0A2540] truncate">
+                <div className="text-xs font-bold text-white truncate">
                   {selectedPoint.title}
                 </div>
                 {selectedPoint.subtitle && (
-                  <div className="text-[11px] text-slate-500 truncate">
+                  <div className="text-[11px] text-slate-400 truncate">
                     {selectedPoint.subtitle}
                   </div>
                 )}
@@ -1026,18 +1026,18 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
               <button
                 type="button"
                 onClick={() => setSelectedId(null)}
-                className="p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
                 aria-label="Tutup info pin"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
             {selectedPoint.address && (
-              <div className="text-[11px] text-slate-700 leading-snug line-clamp-2">
+              <div className="text-[11px] text-slate-300 leading-snug line-clamp-2">
                 {selectedPoint.address}
               </div>
             )}
-            <div className="text-[10px] font-mono tabular-nums text-slate-500">
+            <div className="text-[10px] font-mono tabular-nums text-cyan-200">
               {selectedPoint.lat.toFixed(6)}, {selectedPoint.lng.toFixed(6)}
             </div>
             <div className="pt-1 flex flex-wrap items-center gap-2">
@@ -1045,7 +1045,7 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
                 <button
                   type="button"
                   onClick={() => onSelectPoint(selectedPoint.id)}
-                  className="px-2.5 py-1 rounded-md bg-[#0284C7] text-white text-[11px] font-semibold hover:bg-[#0369A1] cursor-pointer"
+                  className="px-2.5 py-1 rounded-md bg-sky-600 text-white text-[11px] font-semibold hover:bg-sky-500 cursor-pointer"
                 >
                   {actionLabel}
                 </button>
@@ -1054,7 +1054,7 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
                 href={buildGoogleMapsUrl(selectedPoint.lat, selectedPoint.lng)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300 hover:underline"
               >
                 Buka OSM
                 <ExternalLink className="w-3 h-3" />
@@ -1065,11 +1065,11 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
       </div>
 
       {points.length === 0 ? (
-        <p className="text-xs text-slate-500">{emptyText}</p>
+        <p className="text-xs text-slate-400">{emptyText}</p>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
           <span>
-            Menampilkan <strong className="text-[#172B4D]">{points.length}</strong> titik lokasi pada OpenStreetMap.
+            Menampilkan <strong className="text-white">{points.length}</strong> titik lokasi pada OpenStreetMap.
             {onMarkerDragEnd ? ' Geser pin untuk memperbarui koordinat.' : ''}
           </span>
         </div>

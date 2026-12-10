@@ -815,17 +815,17 @@ export const QuotationsView: React.FC = () => {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0A2540] tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
             Quotation / Penawaran Harga
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
             Buat penawaran harga sewa freezer profesional, kirim PDF via WhatsApp, dan konversi ke transaksi sewa.
           </p>
         </div>
         <button
           type="button"
           onClick={openCreateForm}
-          className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          className="min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 hover:from-sky-300 hover:to-blue-500 border border-sky-300/35 text-white shadow-[0_0_16px_rgba(56,189,248,0.28)] text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           Buat Quotation
@@ -834,30 +834,30 @@ export const QuotationsView: React.FC = () => {
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
-          <p className="text-xs font-medium text-slate-500">Total Quotation</p>
-          <p className="text-xl sm:text-2xl font-extrabold text-[#0A2540] mt-1 tabular-nums">
+        <div className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-3.5">
+          <p className="text-xs font-medium text-slate-400">Total Quotation</p>
+          <p className="text-xl sm:text-2xl font-extrabold text-white mt-1 tabular-nums">
             {kpiStats.total}
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">Semua arsip penawaran</p>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
-          <p className="text-xs font-medium text-slate-500">Draft / Terkirim</p>
-          <p className="text-xl sm:text-2xl font-extrabold text-[#0284C7] mt-1 tabular-nums">
+        <div className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-3.5">
+          <p className="text-xs font-medium text-slate-400">Draft / Terkirim</p>
+          <p className="text-xl sm:text-2xl font-extrabold text-cyan-300 mt-1 tabular-nums">
             {kpiStats.menunggu}
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">Menunggu konfirmasi</p>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
-          <p className="text-xs font-medium text-slate-500">Disetujui</p>
-          <p className="text-xl sm:text-2xl font-extrabold text-[#10B981] mt-1 tabular-nums">
+        <div className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-3.5">
+          <p className="text-xs font-medium text-slate-400">Disetujui</p>
+          <p className="text-xl sm:text-2xl font-extrabold text-emerald-300 mt-1 tabular-nums">
             {kpiStats.disetujui}
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">Siap / sudah dikonversi</p>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
-          <p className="text-xs font-medium text-slate-500">Nilai Penawaran Aktif</p>
-          <p className="text-base sm:text-lg font-extrabold text-[#0A2540] mt-1.5 tabular-nums truncate">
+        <div className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-3.5">
+          <p className="text-xs font-medium text-slate-400">Nilai Penawaran Aktif</p>
+          <p className="text-base sm:text-lg font-extrabold text-white mt-1.5 tabular-nums truncate">
             {formatRupiah(kpiStats.nilaiAktif)}
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">Di luar ditolak / kadaluwarsa</p>
@@ -865,7 +865,7 @@ export const QuotationsView: React.FC = () => {
       </div>
 
       {/* Search & Filter Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 space-y-3">
+      <div className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -874,7 +874,7 @@ export const QuotationsView: React.FC = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nomor quotation, nama pelanggan, atau perusahaan..."
-              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm text-[#172B4D] placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7] focus:bg-white transition-colors"
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-400 focus:bg-[#0B1836] transition-colors"
             />
           </div>
           <button
@@ -882,8 +882,8 @@ export const QuotationsView: React.FC = () => {
             onClick={() => setShowDateFilters((v) => !v)}
             className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 ${
               showDateFilters || dateFrom || dateTo
-                ? 'border-[#0284C7] bg-sky-50 text-[#0284C7]'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-cyan-400/45 bg-sky-500/15 text-cyan-300'
+                : 'border-sky-400/25 bg-[#0B1220] text-slate-200 text-slate-200 hover:bg-white/10'
             }`}
           >
             <Filter className="w-4 h-4" />
@@ -909,8 +909,8 @@ export const QuotationsView: React.FC = () => {
                 onClick={() => setStatusFilter(st)}
                 className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-[#0A2540] text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                    ? 'bg-gradient-to-r from-[#0C2650] to-[#0A1E42] border border-sky-400/25 text-white'
+                    : 'bg-white/10 text-slate-300 hover:bg-white/15'
                 }`}
               >
                 {st === 'ALL' ? 'Semua' : st} ({count})
@@ -921,27 +921,27 @@ export const QuotationsView: React.FC = () => {
 
         {/* Collapsible Date Filter Row */}
         {showDateFilters && (
-          <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+          <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                 Dari Tanggal
               </label>
               <input
                 type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs text-[#172B4D]"
+                className="w-full min-h-[40px] px-3 rounded-xl border border-sky-400/20 text-xs text-slate-100"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                 Sampai Tanggal
               </label>
               <input
                 type="date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs text-[#172B4D]"
+                className="w-full min-h-[40px] px-3 rounded-xl border border-sky-400/20 text-xs text-slate-100"
               />
             </div>
             <div>
@@ -951,7 +951,7 @@ export const QuotationsView: React.FC = () => {
                   setDateFrom('');
                   setDateTo('');
                 }}
-                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                className="w-full min-h-[40px] px-3 rounded-xl border border-sky-400/20 text-xs font-semibold text-slate-300 hover:bg-white/10 cursor-pointer"
               >
                 Reset Filter Tanggal
               </button>
@@ -962,17 +962,17 @@ export const QuotationsView: React.FC = () => {
 
       {/* Quotation List */}
       {filteredQuotations.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-sky-50 text-[#0284C7] flex items-center justify-center mx-auto">
+        <div className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-8 sm:p-10 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-sky-500/15 text-cyan-300 flex items-center justify-center mx-auto">
             <FileSpreadsheet className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <p className="text-base font-bold text-[#0A2540]">
+            <p className="text-base font-bold text-white">
               {data.quotations.length === 0
                 ? 'Belum Ada Quotation Penawaran'
                 : 'Tidak Ada Quotation Sesuai Filter'}
             </p>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
+            <p className="text-xs text-slate-400 max-w-md mx-auto">
               {data.quotations.length === 0
                 ? 'Buat penawaran harga pertama untuk pelanggan Anda dengan perhitungan otomatis dan export PDF siap kirim via WhatsApp.'
                 : 'Coba ubah kata kunci pencarian, status, atau rentang tanggal.'}
@@ -982,7 +982,7 @@ export const QuotationsView: React.FC = () => {
             <button
               type="button"
               onClick={openCreateForm}
-              className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+              className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 hover:from-sky-300 hover:to-blue-500 border border-sky-300/35 text-white shadow-[0_0_16px_rgba(56,189,248,0.28)] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Buat Quotation Pertama
@@ -1001,31 +1001,31 @@ export const QuotationsView: React.FC = () => {
             return (
               <article
                 key={q.id}
-                className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5 hover:border-sky-200 transition-colors"
+                className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-4 space-y-3.5 hover:border-cyan-400/40 transition-colors"
               >
                 {/* Header Row: Number, Customer, Status & Total */}
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-mono font-bold text-[#0284C7]">
+                      <span className="font-mono font-bold text-cyan-300">
                         {q.nomorQuotation}
                       </span>
                       <span className="text-slate-300" aria-hidden="true">·</span>
-                      <span className="text-slate-500 inline-flex items-center gap-1">
+                      <span className="text-slate-400 inline-flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5 text-slate-400" />
                         {formatDateId(q.tanggalQuotation)}
                       </span>
                       <span className="text-slate-300" aria-hidden="true">·</span>
-                      <span className={pastValid ? 'text-amber-700 font-semibold' : 'text-slate-500'}>
+                      <span className={pastValid ? 'text-amber-300 font-semibold' : 'text-slate-400'}>
                         Berlaku s/d {formatDateId(q.berlakuHingga)}
                       </span>
                     </div>
 
-                    <h2 className="text-base font-bold text-[#0A2540] truncate">
+                    <h2 className="text-base font-bold text-white truncate">
                       {q.namaPerusahaan || q.namaPic || 'Pelanggan Tanpa Nama'}
                     </h2>
 
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
                       {q.namaPic && q.namaPerusahaan && (
                         <span>PIC: {q.namaPic}</span>
                       )}
@@ -1042,7 +1042,7 @@ export const QuotationsView: React.FC = () => {
                     </div>
 
                     {pastValid && q.status !== 'KADALUWARSA' && (
-                      <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 pt-0.5">
+                      <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 pt-0.5">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                         Masa berlaku penawaran telah lewat — pertimbangkan perbarui tanggal atau ubah status ke KADALUWARSA.
                       </div>
@@ -1050,7 +1050,7 @@ export const QuotationsView: React.FC = () => {
 
                     {q.convertedTransactionId && (
                       <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Sudah dikonversi ke Transaksi {q.convertedInvoiceNumber || ''}
                         </span>
@@ -1062,7 +1062,7 @@ export const QuotationsView: React.FC = () => {
                               entityId: q.convertedTransactionId,
                             })
                           }
-                          className="text-[#0284C7] hover:underline font-semibold cursor-pointer"
+                          className="text-cyan-300 hover:underline font-semibold cursor-pointer"
                         >
                           Buka Transaksi
                         </button>
@@ -1071,10 +1071,10 @@ export const QuotationsView: React.FC = () => {
                   </div>
 
                   {/* Right Side: Total & Status Selector */}
-                  <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 border-t sm:border-t-0 border-slate-100 pt-2.5 sm:pt-0">
+                  <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 border-t sm:border-t-0 border-white/10 pt-2.5 sm:pt-0">
                     <div className="text-left sm:text-right">
-                      <p className="text-[11px] text-slate-500">Total Penawaran</p>
-                      <p className="text-lg font-extrabold text-[#0A2540] tabular-nums">
+                      <p className="text-[11px] text-slate-400">Total Penawaran</p>
+                      <p className="text-lg font-extrabold text-white tabular-nums">
                         {formatRupiah(q.grandTotal)}
                       </p>
                     </div>
@@ -1084,10 +1084,10 @@ export const QuotationsView: React.FC = () => {
                         value={q.status}
                         disabled={statusBusyId === q.id}
                         onChange={(e) => void handleChangeStatus(q, e.target.value as QuotationStatus)}
-                        className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0284C7]/30 ${statusMeta.badgeClass}`}
+                        className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-cyan-400/30 ${statusMeta.badgeClass}`}
                       >
                         {QUOTATION_STATUSES.map((st) => (
-                          <option key={st} value={st} className="bg-white text-[#172B4D]">
+                          <option key={st} value={st} className="bg-[#131F35] text-slate-100">
                             {st}
                           </option>
                         ))}
@@ -1097,27 +1097,27 @@ export const QuotationsView: React.FC = () => {
                 </div>
 
                 {/* Action Buttons Row */}
-                <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setDetailQuotationId(q.id)}
-                    className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-slate-200 hover:bg-white/10 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Eye className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <Eye className="w-3.5 h-3.5 text-cyan-300" />
                     Detail
                   </button>
                   <button
                     type="button"
                     onClick={() => openEditForm(q)}
-                    className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-slate-200 hover:bg-white/10 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Edit3 className="w-3.5 h-3.5 text-slate-600" />
+                    <Edit3 className="w-3.5 h-3.5 text-slate-300" />
                     Edit
                   </button>
                   <button
                     type="button"
                     onClick={() => handlePreviewPdf(q)}
-                    className="min-h-[38px] px-3 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-[#0284C7] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl border border-sky-400/30 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-semibold text-cyan-300 inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     Lihat PDF
@@ -1126,12 +1126,12 @@ export const QuotationsView: React.FC = () => {
                     type="button"
                     disabled={isPdfBusy}
                     onClick={() => void handleDownloadPdf(q)}
-                    className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-slate-200 hover:bg-white/10 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                   >
                     {isPdfBusy ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0284C7]" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
                     ) : (
-                      <Download className="w-3.5 h-3.5 text-[#0284C7]" />
+                      <Download className="w-3.5 h-3.5 text-cyan-300" />
                     )}
                     Unduh PDF
                   </button>
@@ -1139,7 +1139,7 @@ export const QuotationsView: React.FC = () => {
                     type="button"
                     disabled={isWaBusy}
                     onClick={() => void handleShareWhatsApp(q)}
-                    className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl border border-emerald-400/30 bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                   >
                     {isWaBusy ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1151,15 +1151,15 @@ export const QuotationsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void handleDuplicate(q)}
-                    className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-slate-200 hover:bg-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Copy className="w-3.5 h-3.5 text-slate-500" />
+                    <Copy className="w-3.5 h-3.5 text-slate-400" />
                     Duplikat
                   </button>
                   <button
                     type="button"
                     onClick={() => setDeletingQuotation(q)}
-                    className="min-h-[38px] px-3 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl border border-rose-400/35 bg-[#131F35] hover:bg-rose-500/20 text-xs font-semibold text-rose-300 inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Hapus
@@ -1189,14 +1189,14 @@ export const QuotationsView: React.FC = () => {
       {/* =================================================================== */}
       {showForm && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={editingId ? 'Edit Quotation' : 'Buat Quotation Baru'}
         >
-          <div className="w-full max-w-3xl max-h-[94vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+          <div className="w-full max-w-3xl max-h-[94vh] bg-[#131F35] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="px-4 sm:px-6 py-3.5 bg-[#0A2540] text-white flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 sm:px-6 py-3.5 bg-gradient-to-r from-[#0C2650] to-[#0A1E42] border border-sky-400/25 text-white flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <h2 className="text-base font-bold truncate">
                   {editingId ? `Edit Quotation · ${nomorQuotation}` : 'Buat Quotation Penawaran Baru'}
@@ -1217,7 +1217,7 @@ export const QuotationsView: React.FC = () => {
             </div>
 
             {/* Section Step Tabs (compact mobile ergonomics) */}
-            <div className="px-4 sm:px-6 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
+            <div className="px-4 sm:px-6 py-2 bg-[#0B1220] border-b border-sky-400/20 flex items-center gap-1.5 overflow-x-auto shrink-0">
               {(
                 [
                   { id: 'info', label: '1. Info & Pelanggan' },
@@ -1232,7 +1232,7 @@ export const QuotationsView: React.FC = () => {
                   className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                     formTab === t.id
                       ? 'bg-[#0284C7] text-white shadow-xs'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      : 'bg-[#131F35] text-slate-300 border border-sky-400/20 hover:bg-white/10'
                   }`}
                 >
                   {t.label}
@@ -1250,29 +1250,29 @@ export const QuotationsView: React.FC = () => {
                   <>
                     {/* A. Informasi Quotation */}
                     <section className="space-y-3">
-                      <h3 className="text-sm font-bold text-[#0A2540] border-b border-slate-100 pb-2">
+                      <h3 className="text-sm font-bold text-white border-b border-white/10 pb-2">
                         A. Informasi Quotation
                       </h3>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Nomor Quotation
                           </label>
                           <input
                             value={nomorQuotation}
                             onChange={(e) => setNomorQuotation(e.target.value)}
                             required
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono uppercase focus:outline-none focus:border-[#0284C7]"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono uppercase focus:outline-none focus:border-sky-400"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Status Quotation
                           </label>
                           <select
                             value={status}
                             onChange={(e) => setStatus(e.target.value as QuotationStatus)}
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-semibold bg-white focus:outline-none focus:border-[#0284C7]"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-semibold bg-[#131F35] focus:outline-none focus:border-sky-400"
                           >
                             {QUOTATION_STATUSES.map((st) => (
                               <option key={st} value={st}>
@@ -1282,7 +1282,7 @@ export const QuotationsView: React.FC = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Tanggal Quotation
                           </label>
                           <input
@@ -1296,12 +1296,12 @@ export const QuotationsView: React.FC = () => {
                               }
                             }}
                             required
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0284C7]"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm focus:outline-none focus:border-sky-400"
                           />
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            <label className="block text-xs font-semibold text-slate-200 mb-1">
                               Masa Berlaku (Hari)
                             </label>
                             <NominalInput
@@ -1315,11 +1315,11 @@ export const QuotationsView: React.FC = () => {
                                   setBerlakuHingga(addDaysIso(tanggalQuotation, days));
                                 }
                               }}
-                              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:border-[#0284C7]"
+                              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono focus:outline-none focus:border-sky-400"
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            <label className="block text-xs font-semibold text-slate-200 mb-1">
                               Berlaku Hingga
                             </label>
                             <input
@@ -1329,7 +1329,7 @@ export const QuotationsView: React.FC = () => {
                                 setManualExpiryEdited(true);
                                 setBerlakuHingga(e.target.value);
                               }}
-                              className="w-full min-h-[44px] px-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#0284C7]"
+                              className="w-full min-h-[44px] px-2.5 rounded-xl border border-sky-400/25 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                             />
                           </div>
                         </div>
@@ -1338,14 +1338,14 @@ export const QuotationsView: React.FC = () => {
 
                     {/* B. Informasi Pelanggan */}
                     <section className="space-y-3 pt-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                        <h3 className="text-sm font-bold text-[#0A2540]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                        <h3 className="text-sm font-bold text-white">
                           B. Informasi Pelanggan
                         </h3>
                         <button
                           type="button"
                           onClick={() => setShowQuickCustomer((v) => !v)}
-                          className="min-h-[34px] px-3 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[34px] px-3 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <UserPlus className="w-3.5 h-3.5" />
                           {showQuickCustomer ? 'Tutup Form Pelanggan Baru' : 'Tambah Pelanggan Baru'}
@@ -1354,53 +1354,53 @@ export const QuotationsView: React.FC = () => {
 
                       {/* Inline Quick Add Customer */}
                       {showQuickCustomer && (
-                        <div className="rounded-2xl bg-sky-50/70 border border-sky-200 p-3.5 space-y-3">
-                          <p className="text-xs font-bold text-[#0A2540]">
+                        <div className="rounded-2xl bg-sky-500/12 border border-sky-400/30 p-3.5 space-y-3">
+                          <p className="text-xs font-bold text-white">
                             Simpan Pelanggan Baru ke Database Pelanggan
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              <label className="block text-[11px] font-semibold text-slate-200 mb-1">
                                 Nama Perusahaan / Usaha
                               </label>
                               <input
                                 value={quickCustUsaha}
                                 onChange={(e) => setQuickCustUsaha(e.target.value)}
                                 placeholder="CONTOH: PT FROZEN MAKMUR / TOKO BERKAH"
-                                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs uppercase"
+                                className="w-full min-h-[40px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs uppercase"
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              <label className="block text-[11px] font-semibold text-slate-200 mb-1">
                                 Nama PIC / Pelanggan *
                               </label>
                               <input
                                 value={quickCustNama}
                                 onChange={(e) => setQuickCustNama(e.target.value)}
                                 placeholder="NAMA LENGKAP PIC"
-                                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs uppercase"
+                                className="w-full min-h-[40px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs uppercase"
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              <label className="block text-[11px] font-semibold text-slate-200 mb-1">
                                 Nomor WhatsApp
                               </label>
                               <input
                                 value={quickCustWa}
                                 onChange={(e) => setQuickCustWa(e.target.value)}
                                 placeholder="0812xxxxxxxx"
-                                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-mono"
+                                className="w-full min-h-[40px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              <label className="block text-[11px] font-semibold text-slate-200 mb-1">
                                 Alamat
                               </label>
                               <input
                                 value={quickCustAlamat}
                                 onChange={(e) => setQuickCustAlamat(e.target.value)}
                                 placeholder="ALAMAT USAHA / LOKASI"
-                                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs uppercase"
+                                className="w-full min-h-[40px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs uppercase"
                               />
                             </div>
                           </div>
@@ -1408,7 +1408,7 @@ export const QuotationsView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setShowQuickCustomer(false)}
-                              className="min-h-[38px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-600 cursor-pointer"
+                              className="min-h-[38px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-semibold text-slate-300 cursor-pointer"
                             >
                               Batal
                             </button>
@@ -1432,7 +1432,7 @@ export const QuotationsView: React.FC = () => {
                       {/* Existing Customer Picker */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="sm:col-span-2 space-y-1.5">
-                          <label className="block text-xs font-semibold text-slate-700">
+                          <label className="block text-xs font-semibold text-slate-200">
                             Pilih Pelanggan dari Database ({data.customers.length} tersedia)
                           </label>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1441,12 +1441,12 @@ export const QuotationsView: React.FC = () => {
                               value={customerSearch}
                               onChange={(e) => setCustomerSearch(e.target.value)}
                               placeholder="Cari nama/usaha pelanggan..."
-                              className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs uppercase focus:outline-none focus:border-[#0284C7]"
+                              className="min-h-[44px] px-3 rounded-xl border border-sky-400/20 bg-[#0B1220] text-xs uppercase focus:outline-none focus:border-sky-400"
                             />
                             <select
                               value={customerId}
                               onChange={(e) => handleSelectExistingCustomer(e.target.value)}
-                              className="sm:col-span-2 min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:border-[#0284C7]"
+                              className="sm:col-span-2 min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm focus:outline-none focus:border-sky-400"
                             >
                               <option value="">-- Input Manual atau Pilih Pelanggan --</option>
                               {matchingCustomers.map((c) => (
@@ -1461,47 +1461,47 @@ export const QuotationsView: React.FC = () => {
                         </div>
 
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Nama Perusahaan / Usaha
                           </label>
                           <input
                             value={namaPerusahaan}
                             onChange={(e) => setNamaPerusahaan(e.target.value)}
                             placeholder="CONTOH: CV BERKAH FROZEN FOOD"
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm uppercase focus:outline-none focus:border-[#0284C7]"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm uppercase focus:outline-none focus:border-sky-400"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Nama PIC *
                           </label>
                           <input
                             value={namaPic}
                             onChange={(e) => setNamaPic(e.target.value)}
                             placeholder="NAMA PENANGGUNG JAWAB"
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm uppercase focus:outline-none focus:border-[#0284C7]"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm uppercase focus:outline-none focus:border-sky-400"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Nomor WhatsApp
                           </label>
                           <input
                             value={noWa}
                             onChange={(e) => setNoWa(e.target.value)}
                             placeholder="0812-xxxx-xxxx"
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:border-[#0284C7]"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono focus:outline-none focus:border-sky-400"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Alamat Pelanggan / Lokasi
                           </label>
                           <input
                             value={alamatPelanggan}
                             onChange={(e) => setAlamatPelanggan(e.target.value)}
                             placeholder="ALAMAT LENGKAP"
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm uppercase focus:outline-none focus:border-[#0284C7]"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm uppercase focus:outline-none focus:border-sky-400"
                           />
                         </div>
                       </div>
@@ -1516,14 +1516,14 @@ export const QuotationsView: React.FC = () => {
                   <>
                     {/* C. Detail Penawaran Unit */}
                     <section className="space-y-3">
-                      <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                        <h3 className="text-sm font-bold text-[#0A2540]">
+                      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                        <h3 className="text-sm font-bold text-white">
                           C. Detail Penawaran Unit Freezer
                         </h3>
                         <button
                           type="button"
                           onClick={handleAddItemRow}
-                          className="min-h-[36px] px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0284C7] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[36px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-cyan-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           Tambah Unit
@@ -1534,10 +1534,10 @@ export const QuotationsView: React.FC = () => {
                         {items.map((item, idx) => (
                           <div
                             key={item.id}
-                            className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3"
+                            className="rounded-2xl border border-sky-400/20 bg-[#0B1220] p-3.5 space-y-3"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-[#0A2540]">
+                              <span className="text-xs font-bold text-white">
                                 Item #{idx + 1}
                                 {item.kodeUnit ? ` · ${item.kodeUnit}` : ''}
                               </span>
@@ -1545,7 +1545,7 @@ export const QuotationsView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveItemRow(item.id)}
-                                  className="text-xs font-semibold text-red-600 hover:text-red-700 inline-flex items-center gap-1 cursor-pointer"
+                                  className="text-xs font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                   Hapus
@@ -1555,13 +1555,13 @@ export const QuotationsView: React.FC = () => {
 
                             {/* Master Unit Selector */}
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                 Pilih dari Master Unit Freezer (Opsional — otomatis isi spesifikasi & tarif)
                               </label>
                               <select
                                 value={item.unitId || ''}
                                 onChange={(e) => handleSelectMasterUnitForItem(item.id, e.target.value)}
-                                className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:border-[#0284C7]"
+                                className="w-full min-h-[42px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                               >
                                 <option value="">-- Pilih Master Unit atau Isi Manual di Bawah --</option>
                                 {sortedMasterUnits.map((u) => (
@@ -1576,7 +1576,7 @@ export const QuotationsView: React.FC = () => {
                             {/* Spec Grid */}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Jenis Freezer
                                 </label>
                                 <select
@@ -1596,7 +1596,7 @@ export const QuotationsView: React.FC = () => {
                                       jenisUnit: e.target.value,
                                     }))
                                   }
-                                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-slate-300 bg-white text-xs"
+                                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs"
                                 >
                                   {UNIT_KINDS.map((kind) => (
                                     <option key={kind} value={kind}>
@@ -1606,7 +1606,7 @@ export const QuotationsView: React.FC = () => {
                                 </select>
                               </div>
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Merek
                                 </label>
                                 <input
@@ -1618,11 +1618,11 @@ export const QuotationsView: React.FC = () => {
                                     }))
                                   }
                                   placeholder="GEA / MIDEA"
-                                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-slate-300 bg-white text-xs uppercase"
+                                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs uppercase"
                                 />
                               </div>
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Tipe / Model
                                 </label>
                                 <input
@@ -1634,11 +1634,11 @@ export const QuotationsView: React.FC = () => {
                                     }))
                                   }
                                   placeholder="AB-318-R"
-                                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-slate-300 bg-white text-xs uppercase"
+                                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs uppercase"
                                 />
                               </div>
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Kapasitas (Liter)
                                 </label>
                                 <NominalInput
@@ -1650,14 +1650,14 @@ export const QuotationsView: React.FC = () => {
                                       kapasitasLiter: val,
                                     }))
                                   }
-                                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-mono"
+                                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                                 />
                               </div>
                             </div>
 
                             {/* Duration Preset Buttons */}
                             <div className="space-y-1.5">
-                              <label className="block text-[11px] font-semibold text-slate-600">
+                              <label className="block text-[11px] font-semibold text-slate-300">
                                 Pilihan Periode Durasi Sewa (Hari)
                               </label>
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -1671,7 +1671,7 @@ export const QuotationsView: React.FC = () => {
                                       className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                                         selected
                                           ? 'bg-[#0284C7] text-white'
-                                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-sky-50'
+                                          : 'bg-[#131F35] border border-sky-400/20 text-slate-200 hover:bg-sky-500/20'
                                       }`}
                                     >
                                       {days} Hari
@@ -1687,7 +1687,7 @@ export const QuotationsView: React.FC = () => {
                                     onChange={(val) =>
                                       handleDurationChangeForItem(item.id, val || 0)
                                     }
-                                    className="w-full min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                                    className="w-full min-h-[34px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                                   />
                                 </div>
                               </div>
@@ -1696,7 +1696,7 @@ export const QuotationsView: React.FC = () => {
                             {/* Qty, Unit Price, Discount, Subtotal */}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Jumlah Unit
                                 </label>
                                 <NominalInput
@@ -1710,11 +1710,11 @@ export const QuotationsView: React.FC = () => {
                                       manualSubtotalOverride: false,
                                     }))
                                   }
-                                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-mono"
+                                  className="w-full min-h-[42px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm font-mono"
                                 />
                               </div>
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Harga Sewa / Unit (Rp)
                                 </label>
                                 <NominalInput
@@ -1727,11 +1727,11 @@ export const QuotationsView: React.FC = () => {
                                       manualSubtotalOverride: false,
                                     }))
                                   }
-                                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-mono"
+                                  className="w-full min-h-[42px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm font-mono"
                                 />
                               </div>
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Diskon Item (Rp)
                                 </label>
                                 <NominalInput
@@ -1744,12 +1744,12 @@ export const QuotationsView: React.FC = () => {
                                       manualSubtotalOverride: false,
                                     }))
                                   }
-                                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-mono"
+                                  className="w-full min-h-[42px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm font-mono"
                                 />
                               </div>
                               <div>
                                 <div className="flex items-center justify-between mb-1">
-                                  <label className="text-[11px] font-semibold text-slate-600">
+                                  <label className="text-[11px] font-semibold text-slate-300">
                                     Subtotal (Rp)
                                   </label>
                                   {item.manualSubtotalOverride && (
@@ -1761,7 +1761,7 @@ export const QuotationsView: React.FC = () => {
                                           manualSubtotalOverride: false,
                                         }))
                                       }
-                                      className="text-[10px] font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                                      className="text-[10px] font-semibold text-cyan-300 hover:underline cursor-pointer"
                                     >
                                       Auto
                                     </button>
@@ -1777,7 +1777,7 @@ export const QuotationsView: React.FC = () => {
                                       manualSubtotalOverride: true,
                                     }))
                                   }
-                                  className="w-full min-h-[42px] px-3 rounded-xl border border-sky-300 bg-sky-50/60 text-sm font-mono font-bold text-[#0A2540]"
+                                  className="w-full min-h-[42px] px-3 rounded-xl border border-sky-400/35 bg-sky-500/12 text-sm font-mono font-bold text-white"
                                 />
                               </div>
                             </div>
@@ -1788,69 +1788,69 @@ export const QuotationsView: React.FC = () => {
 
                     {/* D. Biaya Tambahan */}
                     <section className="space-y-3 pt-2">
-                      <h3 className="text-sm font-bold text-[#0A2540] border-b border-slate-100 pb-2">
+                      <h3 className="text-sm font-bold text-white border-b border-white/10 pb-2">
                         D. Biaya Tambahan & Diskon Keseluruhan
                       </h3>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Biaya Pengiriman (Rp)
                           </label>
                           <NominalInput
                             value={biayaPengiriman}
                             placeholder="0"
                             onChange={setBiayaPengiriman}
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Biaya Instalasi (Rp)
                           </label>
                           <NominalInput
                             value={biayaInstalasi}
                             placeholder="0"
                             onChange={setBiayaInstalasi}
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Biaya Tambahan Lain (Rp)
                           </label>
                           <NominalInput
                             value={biayaTambahanLain}
                             placeholder="0"
                             onChange={setBiayaTambahanLain}
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Diskon Keseluruhan (Rp)
                           </label>
                           <NominalInput
                             value={diskonKeseluruhan}
                             placeholder="0"
                             onChange={setDiskonKeseluruhan}
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                           />
                         </div>
                         <div className="col-span-2 sm:col-span-4">
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className="block text-xs font-semibold text-slate-200 mb-1">
                             Catatan Biaya
                           </label>
                           <input
                             value={catatanBiaya}
                             onChange={(e) => setCatatanBiaya(e.target.value)}
                             placeholder="CONTOH: ONGKIR PP AREA SOLO RAYA, INSTALASI LANTAI 1"
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm uppercase"
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm uppercase"
                           />
                         </div>
                       </div>
 
                       {/* Live Calculation Box */}
-                      <div className="rounded-2xl bg-[#0A2540] text-white p-4 space-y-2 text-xs">
+                      <div className="rounded-2xl bg-gradient-to-r from-[#0C2650] to-[#0A1E42] border border-sky-400/25 text-white p-4 space-y-2 text-xs">
                         <div className="flex justify-between text-sky-100">
                           <span>Subtotal Unit ({formTotals.totalUnitCount} unit)</span>
                           <span className="font-mono font-semibold tabular-nums">
@@ -1884,7 +1884,7 @@ export const QuotationsView: React.FC = () => {
                                 <NominalInput
                                   value={manualGrandTotalValue}
                                   onChange={setManualGrandTotalValue}
-                                  className="w-40 min-h-[38px] px-3 rounded-xl bg-white text-[#0A2540] text-sm font-mono font-bold text-right"
+                                  className="w-40 min-h-[38px] px-3 rounded-xl bg-[#131F35] text-white text-sm font-mono font-bold text-right"
                                 />
                                 <button
                                   type="button"
@@ -1923,19 +1923,19 @@ export const QuotationsView: React.FC = () => {
                 {/* --------------------------------------------------------- */}
                 {formTab === 'terms' && (
                   <section className="space-y-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
                       <div>
-                        <h3 className="text-sm font-bold text-[#0A2540]">
+                        <h3 className="text-sm font-bold text-white">
                           Syarat dan Ketentuan Penawaran
                         </h3>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-400">
                           Seluruh klausul akan tercetak rapi pada dokumen PDF Quotation.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={resetTermsToDefault}
-                        className="min-h-[34px] px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[34px] px-3 rounded-lg border border-sky-400/20 hover:bg-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         Template Default
@@ -1944,69 +1944,69 @@ export const QuotationsView: React.FC = () => {
 
                     <div className="space-y-3">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-200 mb-1">
                           1. Ketentuan Pembayaran
                         </label>
                         <textarea
                           rows={2}
                           value={ketentuanPembayaran}
                           onChange={(e) => setKetentuanPembayaran(e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#0284C7]"
+                          className="w-full p-3 rounded-xl border border-sky-400/25 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-200 mb-1">
                           2. Ketentuan Pengiriman
                         </label>
                         <textarea
                           rows={2}
                           value={ketentuanPengiriman}
                           onChange={(e) => setKetentuanPengiriman(e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#0284C7]"
+                          className="w-full p-3 rounded-xl border border-sky-400/25 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-200 mb-1">
                           3. Ketentuan Penggunaan Unit
                         </label>
                         <textarea
                           rows={2}
                           value={ketentuanPenggunaan}
                           onChange={(e) => setKetentuanPenggunaan(e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#0284C7]"
+                          className="w-full p-3 rounded-xl border border-sky-400/25 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-200 mb-1">
                           4. Ketentuan Perawatan Freezer
                         </label>
                         <textarea
                           rows={2}
                           value={ketentuanPerawatan}
                           onChange={(e) => setKetentuanPerawatan(e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#0284C7]"
+                          className="w-full p-3 rounded-xl border border-sky-400/25 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-200 mb-1">
                           5. Masa Berlaku Penawaran
                         </label>
                         <textarea
                           rows={2}
                           value={ketentuanMasaBerlaku}
                           onChange={(e) => setKetentuanMasaBerlaku(e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#0284C7]"
+                          className="w-full p-3 rounded-xl border border-sky-400/25 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-200 mb-1">
                           6. Ketentuan Lain Sesuai Kesepakatan
                         </label>
                         <textarea
                           rows={2}
                           value={ketentuanLain}
                           onChange={(e) => setKetentuanLain(e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#0284C7]"
+                          className="w-full p-3 rounded-xl border border-sky-400/25 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                         />
                       </div>
                     </div>
@@ -2015,13 +2015,13 @@ export const QuotationsView: React.FC = () => {
               </div>
 
               {/* Sticky Modal Footer */}
-              <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="px-4 sm:px-6 py-3.5 border-t border-sky-400/20 bg-[#0B1220] flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2">
                   {formTab !== 'info' && (
                     <button
                       type="button"
                       onClick={() => setFormTab(formTab === 'terms' ? 'items' : 'info')}
-                      className="min-h-[42px] px-3.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                      className="min-h-[42px] px-3.5 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-semibold text-slate-200 cursor-pointer"
                     >
                       Sebelumnya
                     </button>
@@ -2030,7 +2030,7 @@ export const QuotationsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setFormTab(formTab === 'info' ? 'items' : 'terms')}
-                      className="min-h-[42px] px-3.5 rounded-xl border border-[#0284C7] bg-sky-50 text-xs font-bold text-[#0284C7] cursor-pointer"
+                      className="min-h-[42px] px-3.5 rounded-xl border border-cyan-400/45 bg-sky-500/15 text-xs font-bold text-cyan-300 cursor-pointer"
                     >
                       Lanjut
                     </button>
@@ -2042,14 +2042,14 @@ export const QuotationsView: React.FC = () => {
                     type="button"
                     disabled={saving}
                     onClick={() => setShowForm(false)}
-                    className="min-h-[42px] px-4 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+                    className="min-h-[42px] px-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs sm:text-sm font-semibold text-slate-200 cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="min-h-[42px] px-5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                    className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 hover:from-sky-300 hover:to-blue-500 border border-sky-300/35 text-white shadow-[0_0_16px_rgba(56,189,248,0.28)] text-xs sm:text-sm font-bold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
                   >
                     {saving ? (
                       <>
@@ -2075,17 +2075,17 @@ export const QuotationsView: React.FC = () => {
       {/* =================================================================== */}
       {detailQuotation && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setDetailQuotationId(null)}
           role="dialog"
           aria-modal="true"
           aria-label={`Detail ${detailQuotation.nomorQuotation}`}
         >
           <div
-            className="w-full max-w-2xl max-h-[92vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-2xl max-h-[92vh] bg-[#131F35] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 bg-[#0A2540] text-white flex items-center justify-between gap-3 shrink-0">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#0C2650] to-[#0A1E42] border border-sky-400/25 text-white flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <p className="text-[11px] text-sky-300 font-semibold">DETAIL PENAWARAN HARGA</p>
                 <h3 className="text-base font-bold font-mono truncate">
@@ -2105,40 +2105,40 @@ export const QuotationsView: React.FC = () => {
             <div className="p-5 overflow-y-auto space-y-5 flex-1">
               {/* Top Meta & Status */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1 text-xs">
-                  <p className="text-[11px] font-bold text-[#0284C7] inline-flex items-center gap-1">
+                <div className="rounded-xl bg-[#0B1220] border border-sky-400/20 p-3.5 space-y-1 text-xs">
+                  <p className="text-[11px] font-bold text-cyan-300 inline-flex items-center gap-1">
                     <Building2 className="w-3.5 h-3.5" />
                     INFORMASI PELANGGAN
                   </p>
-                  <p className="text-sm font-bold text-[#0A2540]">
+                  <p className="text-sm font-bold text-white">
                     {detailQuotation.namaPerusahaan || detailQuotation.namaPic}
                   </p>
                   {detailQuotation.namaPic && (
-                    <p className="text-slate-600">PIC: {detailQuotation.namaPic}</p>
+                    <p className="text-slate-300">PIC: {detailQuotation.namaPic}</p>
                   )}
                   {detailQuotation.noWa && (
-                    <p className="font-mono text-slate-600">WA: {detailQuotation.noWa}</p>
+                    <p className="font-mono text-slate-300">WA: {detailQuotation.noWa}</p>
                   )}
                   {detailQuotation.alamatPelanggan && (
-                    <p className="text-slate-500">{detailQuotation.alamatPelanggan}</p>
+                    <p className="text-slate-400">{detailQuotation.alamatPelanggan}</p>
                   )}
                 </div>
 
-                <div className="rounded-xl bg-sky-50/70 border border-sky-200 p-3.5 space-y-2 text-xs">
+                <div className="rounded-xl bg-sky-500/12 border border-sky-400/30 p-3.5 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Tanggal</span>
-                    <span className="font-semibold text-[#0A2540]">
+                    <span className="text-slate-400">Tanggal</span>
+                    <span className="font-semibold text-white">
                       {formatDateId(detailQuotation.tanggalQuotation)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Berlaku Hingga</span>
-                    <span className="font-semibold text-[#0A2540]">
+                    <span className="text-slate-400">Berlaku Hingga</span>
+                    <span className="font-semibold text-white">
                       {formatDateId(detailQuotation.berlakuHingga)} ({detailQuotation.masaBerlakuHari} hr)
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-slate-500">Status</span>
+                    <span className="text-slate-400">Status</span>
                     <select
                       value={detailQuotation.status}
                       disabled={statusBusyId === detailQuotation.id}
@@ -2150,7 +2150,7 @@ export const QuotationsView: React.FC = () => {
                       }`}
                     >
                       {QUOTATION_STATUSES.map((st) => (
-                        <option key={st} value={st} className="bg-white text-[#172B4D]">
+                        <option key={st} value={st} className="bg-[#131F35] text-slate-100">
                           {st}
                         </option>
                       ))}
@@ -2161,8 +2161,8 @@ export const QuotationsView: React.FC = () => {
 
               {/* Linked Transaction Banner if converted */}
               {detailQuotation.convertedTransactionId && (
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="text-emerald-800">
+                <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/30 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="text-emerald-200">
                     <p className="font-bold">Terhubung dengan Transaksi Sewa</p>
                     <p className="text-[11px]">
                       Invoice: {detailQuotation.convertedInvoiceNumber || detailQuotation.convertedTransactionId}
@@ -2186,21 +2186,21 @@ export const QuotationsView: React.FC = () => {
 
               {/* Unit Table */}
               <div className="space-y-2">
-                <p className="text-xs font-bold text-[#0A2540]">Rincian Unit Freezer</p>
-                <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
+                <p className="text-xs font-bold text-white">Rincian Unit Freezer</p>
+                <div className="border border-sky-400/20 rounded-xl overflow-hidden divide-y divide-white/10">
                   {(detailQuotation.items || []).map((item, idx) => (
                     <div key={item.id || idx} className="p-3 flex items-start justify-between gap-3 text-xs">
                       <div className="min-w-0">
-                        <p className="font-bold text-[#0A2540]">
+                        <p className="font-bold text-white">
                           {idx + 1}. {[item.jenisUnit, item.merek, item.tipeModel].filter(Boolean).join(' ')}
                         </p>
-                        <p className="text-slate-500 mt-0.5">
+                        <p className="text-slate-400 mt-0.5">
                           {item.kapasitasLiter > 0 ? `${item.kapasitasLiter}L · ` : ''}
                           {item.jumlahUnit} unit × {item.durasiHari} hari · {formatRupiah(item.hargaSewaPerUnit)}/unit
                           {item.diskonItem > 0 ? ` · Diskon -${formatRupiah(item.diskonItem)}` : ''}
                         </p>
                       </div>
-                      <p className="font-mono font-bold text-[#0A2540] shrink-0 tabular-nums">
+                      <p className="font-mono font-bold text-white shrink-0 tabular-nums">
                         {formatRupiah(item.subtotal)}
                       </p>
                     </div>
@@ -2209,15 +2209,15 @@ export const QuotationsView: React.FC = () => {
               </div>
 
               {/* Financial Breakdown */}
-              <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
-                <div className="flex justify-between text-slate-600">
+              <div className="rounded-xl border border-sky-400/20 p-4 space-y-2 text-xs">
+                <div className="flex justify-between text-slate-300">
                   <span>Subtotal Unit</span>
                   <span className="font-mono font-semibold tabular-nums">
                     {formatRupiah(detailQuotation.subtotalUnit)}
                   </span>
                 </div>
                 {detailQuotation.biayaPengiriman > 0 && (
-                  <div className="flex justify-between text-slate-600">
+                  <div className="flex justify-between text-slate-300">
                     <span>Biaya Pengiriman</span>
                     <span className="font-mono tabular-nums">
                       {formatRupiah(detailQuotation.biayaPengiriman)}
@@ -2225,7 +2225,7 @@ export const QuotationsView: React.FC = () => {
                   </div>
                 )}
                 {detailQuotation.biayaInstalasi > 0 && (
-                  <div className="flex justify-between text-slate-600">
+                  <div className="flex justify-between text-slate-300">
                     <span>Biaya Instalasi</span>
                     <span className="font-mono tabular-nums">
                       {formatRupiah(detailQuotation.biayaInstalasi)}
@@ -2233,7 +2233,7 @@ export const QuotationsView: React.FC = () => {
                   </div>
                 )}
                 {detailQuotation.biayaTambahanLain > 0 && (
-                  <div className="flex justify-between text-slate-600">
+                  <div className="flex justify-between text-slate-300">
                     <span>Biaya Tambahan Lainnya</span>
                     <span className="font-mono tabular-nums">
                       {formatRupiah(detailQuotation.biayaTambahanLain)}
@@ -2241,7 +2241,7 @@ export const QuotationsView: React.FC = () => {
                   </div>
                 )}
                 {detailQuotation.totalDiskon > 0 && (
-                  <div className="flex justify-between text-red-600">
+                  <div className="flex justify-between text-rose-300">
                     <span>Total Diskon</span>
                     <span className="font-mono tabular-nums">
                       -{formatRupiah(detailQuotation.totalDiskon)}
@@ -2249,13 +2249,13 @@ export const QuotationsView: React.FC = () => {
                   </div>
                 )}
                 {detailQuotation.catatanBiaya && (
-                  <p className="text-[11px] text-slate-500 pt-1">
+                  <p className="text-[11px] text-slate-400 pt-1">
                     Catatan Biaya: {detailQuotation.catatanBiaya}
                   </p>
                 )}
-                <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-sm font-extrabold text-[#0A2540]">
+                <div className="pt-2 border-t border-sky-400/20 flex justify-between items-center text-sm font-extrabold text-white">
                   <span>GRAND TOTAL</span>
-                  <span className="font-mono text-base tabular-nums text-[#0284C7]">
+                  <span className="font-mono text-base tabular-nums text-cyan-300">
                     {formatRupiah(detailQuotation.grandTotal)}
                   </span>
                 </div>
@@ -2263,41 +2263,41 @@ export const QuotationsView: React.FC = () => {
 
               {/* Syarat & Ketentuan */}
               <div className="space-y-2 text-xs">
-                <p className="font-bold text-[#0A2540]">Syarat dan Ketentuan</p>
-                <ol className="list-decimal pl-4 space-y-1.5 text-slate-600 leading-relaxed">
+                <p className="font-bold text-white">Syarat dan Ketentuan</p>
+                <ol className="list-decimal pl-4 space-y-1.5 text-slate-300 leading-relaxed">
                   {detailQuotation.ketentuanPembayaran && (
                     <li>
-                      <span className="font-semibold text-slate-800">Pembayaran: </span>
+                      <span className="font-semibold text-slate-100">Pembayaran: </span>
                       {detailQuotation.ketentuanPembayaran}
                     </li>
                   )}
                   {detailQuotation.ketentuanPengiriman && (
                     <li>
-                      <span className="font-semibold text-slate-800">Pengiriman: </span>
+                      <span className="font-semibold text-slate-100">Pengiriman: </span>
                       {detailQuotation.ketentuanPengiriman}
                     </li>
                   )}
                   {detailQuotation.ketentuanPenggunaan && (
                     <li>
-                      <span className="font-semibold text-slate-800">Penggunaan Unit: </span>
+                      <span className="font-semibold text-slate-100">Penggunaan Unit: </span>
                       {detailQuotation.ketentuanPenggunaan}
                     </li>
                   )}
                   {detailQuotation.ketentuanPerawatan && (
                     <li>
-                      <span className="font-semibold text-slate-800">Perawatan Freezer: </span>
+                      <span className="font-semibold text-slate-100">Perawatan Freezer: </span>
                       {detailQuotation.ketentuanPerawatan}
                     </li>
                   )}
                   {detailQuotation.ketentuanMasaBerlaku && (
                     <li>
-                      <span className="font-semibold text-slate-800">Masa Berlaku: </span>
+                      <span className="font-semibold text-slate-100">Masa Berlaku: </span>
                       {detailQuotation.ketentuanMasaBerlaku}
                     </li>
                   )}
                   {detailQuotation.ketentuanLain && (
                     <li>
-                      <span className="font-semibold text-slate-800">Ketentuan Lain: </span>
+                      <span className="font-semibold text-slate-100">Ketentuan Lain: </span>
                       {detailQuotation.ketentuanLain}
                     </li>
                   )}
@@ -2306,11 +2306,11 @@ export const QuotationsView: React.FC = () => {
             </div>
 
             {/* Detail Footer CTA Bar */}
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2 shrink-0">
+            <div className="px-5 py-3.5 border-t border-sky-400/20 bg-[#0B1220] flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => openEditForm(detailQuotation)}
-                className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] px-3.5 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 Edit
@@ -2318,7 +2318,7 @@ export const QuotationsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handlePreviewPdf(detailQuotation)}
-                className="min-h-[40px] px-3.5 rounded-xl border border-sky-200 bg-sky-50 text-xs font-semibold text-[#0284C7] inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] px-3.5 rounded-xl border border-sky-400/30 bg-sky-500/15 text-xs font-semibold text-cyan-300 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5" />
                 PDF

@@ -10,14 +10,16 @@ import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewMod
 import { usePdfAutoOpenPreference } from '../utils/pdfAutoOpen';
 import { prepareTransparentReturnSignatures } from '../utils/signatureBgRemove';
 
+import { mapReturnConditionToUnitStatus } from '../utils/unitReturn';
+
 export const ReturnsView: React.FC = () => {
   const { user, data, settings, upsertRecord, notify } = useApp();
 
   const [transactionId, setTransactionId] = useState('');
   const [unitId, setUnitId] = useState('');
   const [tanggalPengembalian, setTanggalPengembalian] = useState(todayIsoDate());
-  const [kondisiKembali, setKondisiKembali] = useState<ReturnCondition>('Baik / Normal');
-  const [statusUnitBaru, setStatusUnitBaru] = useState<'Tersedia' | 'Dalam Perbaikan'>('Tersedia');
+  const [kondisiKembali, setKondisiKembali] = useState<ReturnCondition>('Baik');
+  const [statusUnitBaru, setStatusUnitBaru] = useState<'Tersedia' | 'Maintenance' | 'Hilang' | 'Dalam Perbaikan'>('Tersedia');
   const [catatanKondisi, setCatatanKondisi] = useState('');
   const [namaPetugas, setNamaPetugas] = useState(
     settings.officerName?.trim() || user?.displayName || ''
@@ -45,11 +47,7 @@ export const ReturnsView: React.FC = () => {
 
   const handleConditionChange = (cond: ReturnCondition) => {
     setKondisiKembali(cond);
-    if (cond === 'Rusak ringan' || cond === 'Rusak berat' || cond === 'Perlu pemeriksaan teknisi') {
-      setStatusUnitBaru('Dalam Perbaikan');
-    } else {
-      setStatusUnitBaru('Tersedia');
-    }
+    setStatusUnitBaru(mapReturnConditionToUnitStatus(cond));
   };
 
   const handleSubmitReturn = async (e: React.FormEvent) => {
@@ -88,14 +86,22 @@ export const ReturnsView: React.FC = () => {
 
       await upsertRecord('freezer_returns', retRecord);
 
-      // Update unit status automatically -> 'Tersedia' or 'Dalam Perbaikan'
+      // Update unit status automatically -> 'Tersedia', 'Maintenance', 'Hilang', or 'Dalam Perbaikan'
       const unitDoc = data.freezer_units.find((u) => u.id === item.unitId);
       if (unitDoc) {
+        const nextLokasi =
+          statusUnitBaru === 'Tersedia'
+            ? 'GUDANG SOLO'
+            : statusUnitBaru === 'Hilang'
+              ? unitDoc.lokasiUnit || 'HILANG - PERLU TINDAK LANJUT'
+              : 'WORKSHOP MAINTENANCE';
         await upsertRecord('freezer_units', {
           ...unitDoc,
           statusUnit: statusUnitBaru,
-          kondisiUnit: kondisiKembali,
-          lokasiUnit: statusUnitBaru === 'Tersedia' ? 'Gudang Solo' : 'Workshop Perbaikan',
+          kondisiUnit: toUpperText(catatanKondisi ? `${kondisiKembali} - ${catatanKondisi}` : kondisiKembali),
+          lokasiUnit: nextLokasi,
+          kodePelanggan: statusUnitBaru === 'Hilang' ? unitDoc.kodePelanggan || '' : '',
+          namaPelanggan: statusUnitBaru === 'Hilang' ? unitDoc.namaPelanggan || toUpperText(tx.customerNama) : '',
         });
       }
 
@@ -136,22 +142,22 @@ export const ReturnsView: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-[#172B4D] flex items-center gap-2">
-          <RotateCcw className="w-5 h-5 text-[#0284C7]" />
+        <h2 className="text-lg font-bold text-white flex items-center gap-2 tracking-tight">
+          <RotateCcw className="w-5 h-5 text-cyan-300" />
           Serah Terima Pengembalian Freezer
         </h2>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-400">
           Otomatis menerbitkan nomor RET/SAF/YYYY/XXXX, memperbarui status unit &amp; transaksi, serta PDF Bukti Pengembalian.
         </p>
       </div>
 
       <form
         onSubmit={handleSubmitReturn}
-        className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-5"
+        className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.35)] p-4 sm:p-5 space-y-5"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+            <label className="block text-xs font-semibold text-sky-100 mb-1">
               Transaksi Aktif *
             </label>
             <select
@@ -173,7 +179,7 @@ export const ReturnsView: React.FC = () => {
                   }
                 }
               }}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
             >
               <option value="">-- Pilih Transaksi Aktif ({activeTransactions.length}) --</option>
               {activeTransactions.map((t) => (
@@ -185,12 +191,12 @@ export const ReturnsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Unit Dikembalikan *</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Unit Dikembalikan *</label>
             <select
               required
               value={unitId}
               onChange={(e) => setUnitId(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
             >
               <option value="">-- Pilih Unit dalam Transaksi --</option>
               {unitsInSelectedTx.map((u) => (
@@ -202,38 +208,38 @@ export const ReturnsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Tanggal Pengembalian</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Tanggal Pengembalian</label>
             <input
               type="date"
               value={tanggalPengembalian}
               onChange={(e) => setTanggalPengembalian(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nama Petugas Penerima</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Nama Petugas Penerima</label>
             <input
               value={namaPetugas}
               onChange={(e) => setNamaPetugas(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
             />
           </div>
         </div>
 
         {/* Condition Checklist */}
         <div className="space-y-2">
-          <label className="block text-xs font-bold text-[#0A2540]">Checklist Kondisi Unit Saat Kembali</label>
+          <label className="block text-xs font-bold text-cyan-300">Checklist Kondisi Unit Saat Kembali</label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {RETURN_CONDITIONS.map((cond) => (
               <button
                 key={cond}
                 type="button"
                 onClick={() => handleConditionChange(cond)}
-                className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold text-left transition-colors ${
+                className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold text-left transition-all cursor-pointer ${
                   kondisiKembali === cond
-                    ? 'border-[#0284C7] bg-sky-50 text-[#0A2540]'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    ? 'border-cyan-400/60 bg-cyan-500/20 text-white shadow-[0_0_14px_rgba(34,211,238,0.2)]'
+                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white'
                 }`}
               >
                 {cond}
@@ -244,31 +250,37 @@ export const ReturnsView: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+            <label className="block text-xs font-semibold text-sky-100 mb-1">
               Status Unit Otomatis Setelah Kembali
             </label>
             <select
               value={statusUnitBaru}
-              onChange={(e) => setStatusUnitBaru(e.target.value as 'Tersedia' | 'Dalam Perbaikan')}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+              onChange={(e) =>
+                setStatusUnitBaru(
+                  e.target.value as 'Tersedia' | 'Maintenance' | 'Hilang' | 'Dalam Perbaikan'
+                )
+              }
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
             >
               <option value="Tersedia">Tersedia (Siap Disewakan Kembali)</option>
+              <option value="Maintenance">Maintenance (Tidak Bisa Disewakan Selama Perbaikan)</option>
+              <option value="Hilang">Hilang (Perlu Tindak Lanjut)</option>
               <option value="Dalam Perbaikan">Dalam Perbaikan (Perlu Servis/Teknisi)</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Catatan Pemeriksaan</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Catatan Pemeriksaan</label>
             <input
               value={catatanKondisi}
               onChange={(e) => setCatatanKondisi(e.target.value)}
               placeholder="Kelengkapan keranjang, kunci, karet pintu, kompresor..."
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-sm focus:outline-none focus:border-sky-400"
             />
           </div>
         </div>
 
         <div className="space-y-2">
-          <h4 className="text-xs font-bold text-[#0A2540]">4 Slot Foto Dokumentasi Pengembalian</h4>
+          <h4 className="text-xs font-bold text-cyan-300">4 Slot Foto Dokumentasi Pengembalian</h4>
           <PhotoUploader
             labels={['Body Depan', 'Bagian Dalam', 'Kelengkapan / Kabel', 'Detail Kerusakan / Kondisi']}
             values={fotoSlots}
@@ -287,7 +299,7 @@ export const ReturnsView: React.FC = () => {
           <button
             type="submit"
             disabled={saving}
-            className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0369A1] disabled:opacity-60"
+            className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-sm font-semibold inline-flex items-center gap-2 hover:from-sky-400 hover:to-cyan-400 shadow-[0_0_16px_rgba(56,189,248,0.3)] disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
             {saving ? 'Memproses...' : 'Simpan Berita Acara Pengembalian'}
@@ -297,24 +309,25 @@ export const ReturnsView: React.FC = () => {
 
       {/* Return History List */}
       <div className="space-y-3">
-        <h3 className="text-sm font-bold text-[#172B4D]">
+        <h3 className="text-sm font-bold text-white">
           Riwayat Pengembalian Freezer ({data.freezer_returns.length})
         </h3>
         {data.freezer_returns.length === 0 ? (
-          <p className="text-xs text-slate-500">Belum ada berita acara pengembalian.</p>
+          <p className="text-xs text-slate-400">Belum ada berita acara pengembalian.</p>
         ) : (
-          <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+          <div className="divide-y divide-white/10 rounded-2xl border border-sky-400/20 bg-[#111B2E]/90 backdrop-blur-md">
             {data.freezer_returns.map((r) => (
               <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs space-y-0.5">
-                  <p className="font-mono font-bold text-[#0A2540]">
+                  <p className="font-mono font-bold text-cyan-300">
                     {r.nomorDokumen} · {formatDateId(r.tanggalPengembalian)}
                   </p>
-                  <p className="text-sm font-bold text-[#172B4D]">
+                  <p className="text-sm font-bold text-white">
                     {r.kodeUnit} ({r.namaUnit}) — {r.customerNama}
                   </p>
-                  <p className="text-slate-600">
-                    Kondisi: <strong>{r.kondisiKembali}</strong> → Status Unit: <strong>{r.statusUnitBaru}</strong>
+                  <p className="text-slate-300">
+                    Kondisi: <strong className="text-white">{r.kondisiKembali}</strong> → Status Unit:{' '}
+                    <strong className="text-cyan-300">{r.statusUnitBaru}</strong>
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -354,7 +367,7 @@ export const ReturnsView: React.FC = () => {
                         }, 40);
                       });
                     }}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1] whitespace-nowrap disabled:opacity-60"
+                    className="min-h-[40px] px-3.5 rounded-xl bg-sky-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-500 whitespace-nowrap disabled:opacity-60"
                   >
                     {downloadingReturnId === r.id ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -392,7 +405,7 @@ export const ReturnsView: React.FC = () => {
                           }, 40);
                         });
                       }}
-                      className="min-h-[40px] px-3.5 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 whitespace-nowrap disabled:opacity-60"
+                      className="min-h-[40px] px-3.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 text-cyan-200 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-cyan-500/25 whitespace-nowrap disabled:opacity-60"
                     >
                       <Download className="w-4 h-4" />
                       Unduh

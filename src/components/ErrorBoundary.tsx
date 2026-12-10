@@ -36,20 +36,20 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       }
 
       return (
-        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 shadow-sm">
-            <div className="flex items-center gap-3 text-[#EF4444]">
+        <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#102247_0%,#081226_48%,#050914_100%)] text-[#F8FAFC] flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0E1A35]/90 backdrop-blur-md border border-sky-400/25 p-6 shadow-[0_18px_45px_rgba(0,0,0,0.45)]">
+            <div className="flex items-center gap-3 text-rose-400">
               <AlertTriangle className="w-6 h-6 shrink-0" />
-              <h2 className="text-lg font-bold text-[#172B4D]">Terjadi Gangguan Aplikasi</h2>
+              <h2 className="text-lg font-bold text-white">Terjadi Gangguan Aplikasi</h2>
             </div>
-            <p className="mt-3 text-sm text-slate-600 break-words">{displayDetail}</p>
+            <p className="mt-3 text-sm text-slate-300 break-words">{displayDetail}</p>
             <button
               type="button"
               onClick={() => {
                 this.setState({ hasError: false, message: '' });
                 window.location.reload();
               }}
-              className="mt-5 w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0369A1] transition-colors"
+              className="mt-5 w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white hover:from-sky-400 hover:to-cyan-400 shadow-[0_0_16px_rgba(56,189,248,0.3)] transition-all"
             >
               <RotateCcw className="w-4 h-4" />
               Muat Ulang Aplikasi

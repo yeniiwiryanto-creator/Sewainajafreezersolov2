@@ -201,26 +201,26 @@ export const LocationsView: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-[#172B4D] flex items-center gap-2">
-          <MapPin className="w-5 h-5 text-[#0284C7]" />
+        <h2 className="text-lg font-bold text-white flex items-center gap-2 tracking-tight">
+          <MapPin className="w-5 h-5 text-cyan-300" />
           Lokasi Penggunaan Freezer
         </h2>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-400">
           Catat koordinat GPS pemasangan, alamat usaha terpisah dari KTP, dan 2 slot dokumentasi lokasi.
         </p>
       </div>
 
       <form
         onSubmit={handleSaveLocation}
-        className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4"
+        className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.35)] p-4 sm:p-5 space-y-4"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Pilih Unit Freezer</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Pilih Unit Freezer</label>
             <select
               value={selectedUnitId}
               onChange={(e) => handleSelectUnit(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
             >
               <option value="">-- Pilih Unit Freezer --</option>
               {data.freezer_units.map((u) => (
@@ -231,11 +231,11 @@ export const LocationsView: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Pilih Pelanggan</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Pilih Pelanggan</label>
             <select
               value={selectedCustomerId}
               onChange={(e) => handleSelectCustomer(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
             >
               <option value="">-- Pilih Pelanggan --</option>
               {data.customers.map((c) => (
@@ -248,12 +248,12 @@ export const LocationsView: React.FC = () => {
         </div>
 
         {pendingPrefill && (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="rounded-xl border border-amber-400/35 bg-amber-500/15 p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-bold text-amber-900">
+              <p className="font-bold text-amber-200">
                 Data lokasi tersimpan ditemukan untuk {pendingPrefill.sourceLabel}
               </p>
-              <p className="text-[11px] text-amber-800 truncate mt-0.5">
+              <p className="text-[11px] text-amber-100/90 truncate mt-0.5">
                 {pendingPrefill.namaUsaha ? `${pendingPrefill.namaUsaha} · ` : ''}
                 {pendingPrefill.alamatLokasi || 'Koordinat GPS tersedia'}
               </p>
@@ -262,7 +262,7 @@ export const LocationsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => applyPrefill(pendingPrefill)}
-                className="min-h-[36px] px-3 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#0369A1]"
+                className="min-h-[36px] px-3 rounded-lg bg-sky-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-sky-500"
               >
                 <Check className="w-3.5 h-3.5" />
                 Terapkan Data
@@ -270,7 +270,7 @@ export const LocationsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPendingPrefill(null)}
-                className="min-h-[36px] px-3 rounded-lg border border-amber-300 bg-white text-amber-900 text-[11px] font-semibold hover:bg-amber-100"
+                className="min-h-[36px] px-3 rounded-lg border border-amber-400/35 bg-white/[0.06] text-amber-200 text-[11px] font-semibold hover:bg-white/10"
               >
                 Pertahankan Input Manual
               </button>
@@ -280,7 +280,7 @@ export const LocationsView: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+            <label className="block text-xs font-semibold text-sky-100 mb-1">
               Nama Usaha / Outlet Pemasangan
             </label>
             <input
@@ -290,14 +290,14 @@ export const LocationsView: React.FC = () => {
                 setNamaUsaha(e.target.value);
               }}
               placeholder="Mis. Kedai Es Krim Manahan"
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-sm focus:outline-none focus:border-sky-400"
             />
           </div>
           <div className="flex items-end gap-2">
             <button
               type="button"
               onClick={handleCaptureGps}
-              className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0284C7]"
+              className="flex-1 min-h-[44px] px-4 rounded-xl bg-sky-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-sky-500"
             >
               <Crosshair className="w-4 h-4" />
               Ambil GPS Perangkat
@@ -307,7 +307,7 @@ export const LocationsView: React.FC = () => {
                 href={gmapsLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[44px] px-3.5 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 whitespace-nowrap"
+                className="min-h-[44px] px-3.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 text-cyan-200 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-cyan-500/25 whitespace-nowrap"
               >
                 OpenStreetMap
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -317,7 +317,7 @@ export const LocationsView: React.FC = () => {
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+          <label className="block text-xs font-semibold text-sky-100 mb-1">
             Alamat Lokasi Penggunaan / Pemasangan (Terpisah dari Alamat KTP)
           </label>
           <textarea
@@ -328,13 +328,13 @@ export const LocationsView: React.FC = () => {
               setAlamatLokasi(e.target.value);
             }}
             placeholder="Jl. Slamet Riyadi No. ..., Surakarta"
-            className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+            className="w-full p-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-sm focus:outline-none focus:border-sky-400"
           />
         </div>
 
         <div className="grid grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Latitude</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Latitude</label>
             <input
               type="text"
               inputMode="decimal"
@@ -344,11 +344,11 @@ export const LocationsView: React.FC = () => {
                 setGpsLat(parseSignedDecimalInput(e.target.value).display);
               }}
               placeholder="-7.566600"
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-xs font-mono"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Longitude</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Longitude</label>
             <input
               type="text"
               inputMode="decimal"
@@ -358,25 +358,25 @@ export const LocationsView: React.FC = () => {
                 setGpsLng(parseSignedDecimalInput(e.target.value).display);
               }}
               placeholder="110.816700"
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-xs font-mono"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D] mb-1">Akurasi (m)</label>
+            <label className="block text-xs font-semibold text-sky-100 mb-1">Akurasi (m)</label>
             <input
               readOnly
               value={gpsAccuracy !== null ? `±${gpsAccuracy} m` : '-'}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-white/10 bg-[#0B1220] text-xs font-mono text-slate-300"
             />
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5">
+        <div className="rounded-xl border border-sky-400/20 bg-[#0B1220]/90 p-3.5 space-y-2.5">
           <div>
-            <p className="text-xs font-bold text-[#0A2540]">
+            <p className="text-xs font-bold text-cyan-300">
               Peta Interaktif Lokasi Penggunaan Freezer (Geser Marker)
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-400">
               Cari alamat di kolom peta, klik titik lokasi, atau tahan &amp; geser pin marker untuk menyelaraskan koordinat.
             </p>
           </div>
@@ -405,7 +405,7 @@ export const LocationsView: React.FC = () => {
         </div>
 
         <div className="pt-2">
-          <h4 className="text-xs font-bold text-[#0A2540] mb-2">
+          <h4 className="text-xs font-bold text-cyan-300 mb-2">
             Dokumentasi Lokasi (2 Slot Foto)
           </h4>
           <PhotoUploader
@@ -421,7 +421,7 @@ export const LocationsView: React.FC = () => {
           <button
             type="submit"
             disabled={saving}
-            className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0369A1] disabled:opacity-60"
+            className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-sm font-semibold inline-flex items-center gap-2 hover:from-sky-400 hover:to-cyan-400 shadow-[0_0_16px_rgba(56,189,248,0.3)] disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
             {saving ? 'Menyimpan...' : 'Simpan Lokasi & GPS'}
@@ -430,8 +430,8 @@ export const LocationsView: React.FC = () => {
       </form>
 
       {/* Map of all saved unit locations */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3">
-        <h3 className="text-sm font-bold text-[#172B4D]">
+      <div className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.35)] p-4 sm:p-5 space-y-3">
+        <h3 className="text-sm font-bold text-white">
           Sebaran Titik GPS Unit Terdaftar ({allPoints.length})
         </h3>
         <UnitMap points={allPoints} height={280} />

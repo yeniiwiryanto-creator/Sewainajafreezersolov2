@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarPlus,
+  CheckCircle2,
   Crosshair,
   Download,
   Edit3,
@@ -12,11 +14,13 @@ import {
   PenTool,
   Plus,
   Printer,
+  RotateCcw,
   Save,
   Search,
   Share2,
   Trash2,
   Wallet,
+  Wrench,
   X,
   History,
 } from 'lucide-react';
@@ -27,6 +31,7 @@ import {
   PAYMENT_STATUSES,
   RENTAL_STATUSES,
   type Customer,
+  type FreezerReturn,
   type PaymentStatus,
   type Quotation,
   type RentalProgram,
@@ -44,6 +49,7 @@ import {
   generateCustomerCode,
   generateId,
   generateInvoiceCode,
+  generateReturnCode,
   normalizeIndonesianPhone,
   toUpperText,
   todayIsoDate,
@@ -58,6 +64,8 @@ import {
   generateContractPdfPreview,
   generateInvoicePdf,
   generateInvoicePdfPreview,
+  generateReturnPdf,
+  generateReturnPdfPreview,
 } from '../utils/pdfGenerator';
 import { SignaturePad } from '../components/SignaturePad';
 import { PhotoUploader } from '../components/PhotoUploader';
@@ -68,7 +76,17 @@ import {
   printPdfBlobViaHiddenIframe,
   usePdfAutoOpenPreference,
 } from '../utils/pdfAutoOpen';
-import { prepareTransparentPdfSignatures } from '../utils/signatureBgRemove';
+import {
+  prepareTransparentPdfSignatures,
+  prepareTransparentReturnSignatures,
+} from '../utils/signatureBgRemove';
+import {
+  SIMPLE_RETURN_OUTCOMES,
+  buildUpdatedUnitAfterReturn,
+  resolveTransactionRentalStatusAfterReturn,
+  validateUnitReturnInput,
+  type SimpleReturnCondition,
+} from '../utils/unitReturn';
 import {
   GoogleLocationsOverviewMap,
   GoogleMapPicker,
@@ -191,6 +209,17 @@ export const TransactionsView: React.FC = () => {
   const [extMarkPaid, setExtMarkPaid] = useState(true);
   const [extNote, setExtNote] = useState('');
 
+  // Unit Return Modal ("Unit Kembali" inside Detail Transaksi)
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [returnUnitId, setReturnUnitId] = useState('');
+  const [returnDate, setReturnDate] = useState(todayIsoDate());
+  const [returnCondition, setReturnCondition] = useState<SimpleReturnCondition>('Baik');
+  const [returnNote, setReturnNote] = useState('');
+  const [returnOfficerName, setReturnOfficerName] = useState('');
+  const [returnPhotos, setReturnPhotos] = useState<string[]>(['', '', '', '']);
+  const [returnCustomerSig, setReturnCustomerSig] = useState('');
+  const [savingReturn, setSavingReturn] = useState(false);
+
   // PDF Preview & Download Progress
   const [pdfPreviewDoc, setPdfPreviewDoc] = useState<PdfPreviewDoc | null>(null);
   const [pdfDownloading, setPdfDownloading] = useState<'invoice' | 'contract' | 'print' | null>(null);
@@ -216,6 +245,26 @@ export const TransactionsView: React.FC = () => {
   const selectedTxSig = useMemo(
     () => (selectedTx ? data.transaction_signatures.find((s) => s.transactionId === selectedTx.id) : undefined),
     [data.transaction_signatures, selectedTx]
+  );
+
+  const selectedTxReturns = useMemo(
+    () =>
+      selectedTx
+        ? data.freezer_returns
+            .filter((r) => r.transactionId === selectedTx.id)
+            .sort((a, b) => (b.clientCreatedAt || '').localeCompare(a.clientCreatedAt || ''))
+        : [],
+    [data.freezer_returns, selectedTx]
+  );
+
+  const returnedUnitIdSet = useMemo(
+    () => new Set(selectedTxReturns.map((r) => r.unitId)),
+    [selectedTxReturns]
+  );
+
+  const unreturnedTxItems = useMemo(
+    () => selectedTxItems.filter((it) => !returnedUnitIdSet.has(it.unitId)),
+    [selectedTxItems, returnedUnitIdSet]
   );
 
   // Strict availability rule: ONLY units with statusUnit === 'Tersedia'
@@ -1203,6 +1252,134 @@ export const TransactionsView: React.FC = () => {
     }
   };
 
+  // Unit Kembali (Pengembalian Unit langsung dari Detail Transaksi)
+  const openUnitReturnModal = (preferredUnitId?: string) => {
+    if (!selectedTx) return;
+    const candidateUnitId =
+      preferredUnitId && !returnedUnitIdSet.has(preferredUnitId)
+        ? preferredUnitId
+        : unreturnedTxItems[0]?.unitId || '';
+    if (!candidateUnitId) {
+      notify('Seluruh unit pada transaksi ini sudah tercatat dikembalikan.', 'info');
+      return;
+    }
+    setReturnUnitId(candidateUnitId);
+    setReturnDate(todayIsoDate());
+    setReturnCondition('Baik');
+    setReturnNote('');
+    setReturnOfficerName(
+      settings.officerName?.trim() || selectedTx.namaPetugas || user?.displayName || ''
+    );
+    setReturnPhotos(['', '', '', '']);
+    setReturnCustomerSig('');
+    setShowReturnModal(true);
+  };
+
+  const handleSubmitUnitReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !selectedTx || savingReturn) return;
+
+    const validation = validateUnitReturnInput({
+      unitId: returnUnitId,
+      alreadyReturnedUnitIds: returnedUnitIdSet,
+      kondisi: returnCondition,
+      fotoSlots: returnPhotos,
+      customerSignature: returnCustomerSig,
+      catatanKondisi: returnNote,
+    });
+    if (!validation.ok) {
+      notify(validation.error, 'error');
+      return;
+    }
+
+    const item = selectedTxItems.find((i) => i.unitId === returnUnitId);
+    if (!item) {
+      notify('Data unit transaksi tidak ditemukan.', 'error');
+      return;
+    }
+
+    setSavingReturn(true);
+    try {
+      const outcome = SIMPLE_RETURN_OUTCOMES[returnCondition];
+      const nomorDokumen = generateReturnCode(data.freezer_returns.map((r) => r.nomorDokumen));
+      const resolvedOfficer =
+        toUpperText(returnOfficerName) ||
+        toUpperText(settings.officerName) ||
+        toUpperText(user.displayName) ||
+        'PETUGAS';
+
+      const retRecord: FreezerReturn = {
+        id: generateId('ret'),
+        userId: user.uid,
+        nomorDokumen,
+        transactionId: selectedTx.id,
+        nomorInvoice: selectedTx.nomorInvoice,
+        customerId: selectedTx.customerId,
+        customerNama: toUpperText(selectedTx.customerNama),
+        unitId: item.unitId,
+        kodeUnit: toUpperText(item.kodeUnit),
+        namaUnit: toUpperText(item.namaUnit),
+        tanggalPengembalian: returnDate || todayIsoDate(),
+        kondisiKembali: returnCondition,
+        statusUnitBaru: outcome.statusUnitBaru,
+        catatanKondisi: toUpperText(returnNote),
+        fotoSlots: returnPhotos.filter(Boolean).slice(0, 4),
+        customerSignature: returnCustomerSig,
+        officerSignature: settings.officerSignature || '',
+        namaPetugas: resolvedOfficer,
+      };
+
+      await upsertRecord('freezer_returns', retRecord);
+
+      const unitDoc = data.freezer_units.find((u) => u.id === item.unitId);
+      if (unitDoc) {
+        const updatedUnit = buildUpdatedUnitAfterReturn({
+          unit: unitDoc,
+          condition: returnCondition,
+          catatanKondisi: returnNote,
+          tanggalPengembalian: retRecord.tanggalPengembalian,
+          namaPetugas: resolvedOfficer,
+          nomorDokumen,
+          customerNama: selectedTx.customerNama,
+          nomorInvoice: selectedTx.nomorInvoice,
+        });
+        await upsertRecord('freezer_units', updatedUnit);
+      }
+
+      const txTransition = resolveTransactionRentalStatusAfterReturn({
+        transaction: selectedTx,
+        txItems: selectedTxItems,
+        existingReturns: selectedTxReturns,
+        newlyReturnedUnitId: item.unitId,
+      });
+
+      if (txTransition.allUnitsReturned && selectedTx.statusPenyewaan !== 'Selesai') {
+        await upsertRecord('transactions', {
+          ...selectedTx,
+          statusPenyewaan: 'Selesai',
+        });
+      }
+
+      setShowReturnModal(false);
+      const statusDetail =
+        outcome.statusUnitBaru === 'Tersedia'
+          ? 'Unit Tersedia (siap disewakan kembali)'
+          : outcome.statusUnitBaru === 'Maintenance'
+            ? 'Unit Maintenance (tidak dapat disewakan selama perbaikan)'
+            : 'Unit Hilang (tercatat untuk tindak lanjut)';
+      notify(
+        `Pengembalian ${nomorDokumen} berhasil disimpan. ${item.kodeUnit} → ${statusDetail}${
+          txTransition.allUnitsReturned ? '. Transaksi → Selesai.' : '.'
+        }`,
+        'success'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan pengembalian unit.', 'error');
+    } finally {
+      setSavingReturn(false);
+    }
+  };
+
   const handleShareWhatsApp = async (tx: Transaction) => {
     const items = data.transaction_unit_items.filter((i) => i.transactionId === tx.id);
     const unitLines = items
@@ -1392,8 +1569,8 @@ export const TransactionsView: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#172B4D]">Transaksi Sewa (Single &amp; Multi-Unit)</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="text-lg font-bold text-slate-100">Transaksi Sewa (Single &amp; Multi-Unit)</h2>
+          <p className="text-xs text-slate-400">
             {data.transactions.length} transaksi · {availableUnits.length} unit tersedia · {mappedTxPoints.length} bertitik GPS
           </p>
         </div>
@@ -1403,11 +1580,11 @@ export const TransactionsView: React.FC = () => {
             onClick={() => setShowOverviewMap((v) => !v)}
             className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               showOverviewMap
-                ? 'bg-[#0A2540] border-[#0A2540] text-white'
-                : 'bg-white border-slate-300 text-[#0A2540] hover:bg-slate-50'
+                ? 'bg-gradient-to-r from-sky-500 to-cyan-500 border-cyan-300/40 text-white shadow-[0_0_14px_rgba(56,189,248,0.28)]'
+                : 'bg-[#131F35] border-sky-400/25 text-white hover:bg-[#0B1220]'
             }`}
           >
-            <MapPin className="w-4 h-4 text-[#0284C7]" />
+            <MapPin className="w-4 h-4 text-cyan-300" />
             {showOverviewMap ? 'Tutup Peta' : `Peta Transaksi (${mappedTxPoints.length})`}
           </button>
           <button
@@ -1416,7 +1593,7 @@ export const TransactionsView: React.FC = () => {
               resetForm();
               setShowForm(true);
             }}
-            className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)] whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             Transaksi Baru
@@ -1426,13 +1603,13 @@ export const TransactionsView: React.FC = () => {
 
       {/* Interactive Overview Google Map for Transactions */}
       {showOverviewMap && (
-        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5">
+        <div className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-4 space-y-2.5">
           <div>
-            <h3 className="text-sm font-bold text-[#0A2540] flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#0284C7]" />
+            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-cyan-300" />
               Peta Interaktif Lokasi Transaksi Sewa (OpenStreetMap)
             </h3>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-400">
               Klik marker untuk info invoice, atau tahan &amp; geser marker untuk koreksi titik pemasangan unit secara langsung.
             </p>
           </div>
@@ -1448,7 +1625,7 @@ export const TransactionsView: React.FC = () => {
       )}
 
       {/* Filter & Search */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3">
+      <div className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-3.5 space-y-3">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -1456,7 +1633,7 @@ export const TransactionsView: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari no. invoice, pelanggan, NIK, atau lokasi..."
-            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm focus:outline-none focus:border-[#0284C7] focus:bg-white"
+            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm focus:outline-none focus:border-sky-400 focus:bg-[#0D1C3D]"
           />
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -1467,8 +1644,8 @@ export const TransactionsView: React.FC = () => {
               onClick={() => setStatusFilter(st)}
               className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
                 statusFilter === st
-                  ? 'bg-[#0A2540] text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white'
+                  : 'bg-white/10 text-slate-300 hover:bg-white/15'
               }`}
             >
               {st === 'ALL' ? 'Semua' : st}
@@ -1479,9 +1656,9 @@ export const TransactionsView: React.FC = () => {
 
       {/* Transactions List */}
       {filteredTx.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-8 text-center">
-          <p className="text-sm font-semibold text-[#172B4D]">Belum ada transaksi sewa</p>
-          <p className="mt-1 text-xs text-slate-500">
+        <div className="rounded-2xl bg-[#111B2E]/80 backdrop-blur-md border border-dashed border-sky-400/25 p-8 text-center">
+          <p className="text-sm font-semibold text-slate-100">Belum ada transaksi sewa</p>
+          <p className="mt-1 text-xs text-slate-400">
             Pastikan sudah ada Pelanggan dan Unit berstatus &ldquo;Tersedia&rdquo; untuk membuat transaksi sewa.
           </p>
         </div>
@@ -1493,24 +1670,24 @@ export const TransactionsView: React.FC = () => {
               <div
                 key={tx.id}
                 onClick={() => setSelectedTxId(tx.id)}
-                className="rounded-2xl bg-white border border-slate-200 p-4 hover:border-[#0284C7] transition-colors cursor-pointer space-y-2.5"
+                className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-4 hover:border-cyan-400/50 transition-colors cursor-pointer space-y-2.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs">
-                    <span className="font-mono font-bold text-[#0A2540]">{tx.nomorInvoice}</span>
+                    <span className="font-mono font-bold text-white">{tx.nomorInvoice}</span>
                     {tx.isExtension && (
-                      <span className="ml-2 text-[#0284C7] font-semibold">· Perpanjangan</span>
+                      <span className="ml-2 text-cyan-300 font-semibold">· Perpanjangan</span>
                     )}
                     <span className="text-slate-300 mx-1.5">·</span>
-                    <span className="font-semibold text-slate-600">{tx.statusPenyewaan}</span>
+                    <span className="font-semibold text-slate-300">{tx.statusPenyewaan}</span>
                   </div>
                   <span
                     className={`text-xs font-bold ${
                       tx.statusPembayaran === 'Lunas'
-                        ? 'text-[#10B981]'
+                        ? 'text-emerald-300'
                         : tx.statusPembayaran === 'Terlambat'
-                          ? 'text-[#EF4444]'
-                          : 'text-[#F59E0B]'
+                          ? 'text-rose-300'
+                          : 'text-amber-300'
                     }`}
                   >
                     {tx.statusPembayaran}
@@ -1519,16 +1696,16 @@ export const TransactionsView: React.FC = () => {
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-[#172B4D] truncate">{tx.customerNama}</h3>
-                    <p className="text-xs text-slate-500 truncate">
+                    <h3 className="text-sm font-bold text-slate-100 truncate">{tx.customerNama}</h3>
+                    <p className="text-xs text-slate-400 truncate">
                       {items.length} unit ({items.map((i) => i.kodeUnit).join(', ') || '-'}) · Jatuh tempo{' '}
                       <span className="font-mono">{formatDateId(tx.tanggalJatuhTempo)}</span>
                     </p>
                   </div>
                   <div className="text-left sm:text-right font-mono tabular-nums shrink-0">
-                    <p className="text-sm font-bold text-[#172B4D]">{formatRupiah(tx.totalTagihan)}</p>
-                    <p className="text-xs text-slate-500">
-                      Sisa: <strong className={tx.sisaTagihan > 0 ? 'text-[#EF4444]' : 'text-[#10B981]'}>{formatRupiah(tx.sisaTagihan)}</strong>
+                    <p className="text-sm font-bold text-slate-100">{formatRupiah(tx.totalTagihan)}</p>
+                    <p className="text-xs text-slate-400">
+                      Sisa: <strong className={tx.sisaTagihan > 0 ? 'text-rose-300' : 'text-emerald-300'}>{formatRupiah(tx.sisaTagihan)}</strong>
                     </p>
                   </div>
                 </div>
@@ -1541,22 +1718,22 @@ export const TransactionsView: React.FC = () => {
       {/* Transaction Detail Modal */}
       {selectedTx && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setSelectedTxId(null)}
         >
           <div
-            className="w-full max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
+            className="w-full max-w-2xl bg-[#111B2E] text-[#F8FAFC] border border-sky-400/25 rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+            <div className="px-5 py-4 border-b border-sky-400/20 flex items-center justify-between shrink-0">
               <div>
-                <p className="text-xs font-mono font-bold text-[#0284C7]">{selectedTx.nomorInvoice}</p>
-                <h3 className="text-base font-bold text-[#172B4D]">{selectedTx.customerNama}</h3>
+                <p className="text-xs font-mono font-bold text-cyan-300">{selectedTx.nomorInvoice}</p>
+                <h3 className="text-base font-bold text-slate-100">{selectedTx.customerNama}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedTxId(null)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1583,7 +1760,7 @@ export const TransactionsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={openSignatureModal}
-                  className="min-h-[42px] px-3 rounded-xl bg-[#0A2540] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0284C7]"
+                  className="min-h-[42px] px-3 rounded-xl bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0284C7]"
                 >
                   <PenTool className="w-4 h-4" />
                   Tanda Tangan
@@ -1592,7 +1769,7 @@ export const TransactionsView: React.FC = () => {
                   type="button"
                   disabled={selectedTx.statusPenyewaan === 'Dibatalkan'}
                   onClick={openExtensionModal}
-                  className="min-h-[42px] px-3 rounded-xl border border-[#0284C7] text-[#0284C7] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-sky-50 disabled:opacity-50"
+                  className="min-h-[42px] px-3 rounded-xl border border-cyan-400/45 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-sky-500/20 disabled:opacity-50"
                 >
                   <CalendarPlus className="w-4 h-4" />
                   Perpanjang
@@ -1600,20 +1777,49 @@ export const TransactionsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleShareWhatsApp(selectedTx)}
-                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-[#172B4D] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50"
+                  className="min-h-[42px] px-3 rounded-xl border border-sky-400/25 text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0B1220]"
                 >
-                  <Share2 className="w-4 h-4 text-[#10B981]" />
+                  <Share2 className="w-4 h-4 text-emerald-300" />
                   Bagikan WA
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    selectedTx.statusPenyewaan === 'Dibatalkan' ||
+                    selectedTxItems.length === 0 ||
+                    unreturnedTxItems.length === 0
+                  }
+                  onClick={() => openUnitReturnModal()}
+                  className={`col-span-2 sm:col-span-4 min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+                    unreturnedTxItems.length === 0 && selectedTxItems.length > 0
+                      ? 'bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 cursor-default'
+                      : 'bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-50'
+                  }`}
+                >
+                  {unreturnedTxItems.length === 0 && selectedTxItems.length > 0 ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      Semua Unit Sudah Kembali ({selectedTxReturns.length}/{selectedTxItems.length})
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-4 h-4" />
+                      Unit Kembali
+                      {selectedTxItems.length > 1
+                        ? ` (${selectedTxReturns.length}/${selectedTxItems.length} kembali)`
+                        : ''}
+                    </>
+                  )}
                 </button>
               </div>
 
               {/* PDF & Print Actions */}
-              <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-200/70">
-                  <span className="text-[11px] font-semibold text-slate-600">
+              <div className="rounded-xl bg-[#0B1220] border border-sky-400/20 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-sky-400/18">
+                  <span className="text-[11px] font-semibold text-slate-300">
                     Dokumen PDF &amp; Cetak A4
                   </span>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#172B4D] cursor-pointer select-none">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-100 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={autoOpenPdf}
@@ -1683,7 +1889,7 @@ export const TransactionsView: React.FC = () => {
                         }, 40);
                       });
                     }}
-                    className="min-h-[38px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1] disabled:opacity-60"
+                    className="min-h-[38px] px-3 rounded-lg bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)] disabled:opacity-60"
                   >
                     {pdfDownloading === 'invoice' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1756,12 +1962,12 @@ export const TransactionsView: React.FC = () => {
                         }, 40);
                       });
                     }}
-                    className="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50 disabled:opacity-60"
+                    className="min-h-[38px] px-3 rounded-lg bg-[#131F35] border border-sky-400/25 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 hover:bg-[#0B1220] disabled:opacity-60"
                   >
                     {pdfDownloading === 'contract' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0A2540]" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
                     ) : (
-                      <FileText className="w-3.5 h-3.5 text-[#0A2540]" />
+                      <FileText className="w-3.5 h-3.5 text-white" />
                     )}
                     {pdfDownloading === 'contract'
                       ? 'Membuat Perjanjian...'
@@ -1818,10 +2024,10 @@ export const TransactionsView: React.FC = () => {
                         }, 40);
                       });
                     }}
-                    className="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#172B4D] inline-flex items-center gap-1.5 hover:bg-slate-50 disabled:opacity-60"
+                    className="min-h-[38px] px-3 rounded-lg bg-[#131F35] border border-sky-400/25 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 hover:bg-[#0B1220] disabled:opacity-60"
                   >
                     {pdfDownloading === 'print' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0284C7]" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
                     ) : (
                       <Printer className="w-3.5 h-3.5" />
                     )}
@@ -1830,8 +2036,8 @@ export const TransactionsView: React.FC = () => {
                 </div>
 
                 {pdfDownloading && (
-                  <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 space-y-1.5">
-                    <div className="flex items-center gap-2 text-[11px] font-semibold text-[#0284C7]">
+                  <div className="rounded-lg bg-sky-500/15 border border-sky-400/30 px-3 py-2 space-y-1.5">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold text-cyan-300">
                       <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                       <span>
                         {pdfDownloading === 'print'
@@ -1841,7 +2047,7 @@ export const TransactionsView: React.FC = () => {
                             } (A4) beserta lampiran foto...`}
                       </span>
                     </div>
-                    <div className="w-full h-1.5 rounded-full bg-sky-100 overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-sky-500/20 overflow-hidden">
                       <div className="h-full w-2/3 rounded-full bg-[#0284C7] animate-pulse" />
                     </div>
                   </div>
@@ -1850,65 +2056,65 @@ export const TransactionsView: React.FC = () => {
 
               {/* Financial & Schedule Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="rounded-xl border border-slate-200 p-3">
-                  <p className="text-slate-500">Periode</p>
-                  <p className="font-mono font-semibold text-[#172B4D] mt-0.5">
+                <div className="rounded-xl border border-sky-400/20 p-3">
+                  <p className="text-slate-400">Periode</p>
+                  <p className="font-mono font-semibold text-slate-100 mt-0.5">
                     {formatDateId(selectedTx.tanggalMulai)} – {formatDateId(selectedTx.tanggalAkhir)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-200 p-3">
-                  <p className="text-slate-500">Total Tagihan</p>
-                  <p className="font-mono font-bold text-[#172B4D] mt-0.5">{formatRupiah(selectedTx.totalTagihan)}</p>
+                <div className="rounded-xl border border-sky-400/20 p-3">
+                  <p className="text-slate-400">Total Tagihan</p>
+                  <p className="font-mono font-bold text-slate-100 mt-0.5">{formatRupiah(selectedTx.totalTagihan)}</p>
                 </div>
-                <div className="rounded-xl border border-slate-200 p-3">
-                  <p className="text-slate-500">Dibayar</p>
-                  <p className="font-mono font-bold text-[#10B981] mt-0.5">{formatRupiah(selectedTx.totalDibayar)}</p>
+                <div className="rounded-xl border border-sky-400/20 p-3">
+                  <p className="text-slate-400">Dibayar</p>
+                  <p className="font-mono font-bold text-emerald-300 mt-0.5">{formatRupiah(selectedTx.totalDibayar)}</p>
                 </div>
-                <div className="rounded-xl border border-slate-200 p-3">
-                  <p className="text-slate-500">Sisa Tagihan</p>
-                  <p className="font-mono font-bold text-[#EF4444] mt-0.5">{formatRupiah(selectedTx.sisaTagihan)}</p>
+                <div className="rounded-xl border border-sky-400/20 p-3">
+                  <p className="text-slate-400">Sisa Tagihan</p>
+                  <p className="font-mono font-bold text-rose-300 mt-0.5">{formatRupiah(selectedTx.sisaTagihan)}</p>
                 </div>
               </div>
 
               {/* Rincian Biaya & Catatan */}
-              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs space-y-1.5">
+              <div className="rounded-xl border border-sky-400/20 bg-[#0B1220] p-3.5 text-xs space-y-1.5">
                 <div className="flex justify-between font-mono tabular-nums">
-                  <span className="font-sans text-slate-600">Subtotal Sewa Unit</span>
-                  <span className="font-semibold text-[#172B4D]">{formatRupiah(selectedTx.subtotalSewa)}</span>
+                  <span className="font-sans text-slate-300">Subtotal Sewa Unit</span>
+                  <span className="font-semibold text-slate-100">{formatRupiah(selectedTx.subtotalSewa)}</span>
                 </div>
                 {Number(selectedTx.ongkir || 0) > 0 && (
                   <div className="flex justify-between font-mono tabular-nums">
-                    <span className="font-sans text-slate-600">Ongkos Kirim</span>
-                    <span className="font-semibold text-[#172B4D]">{formatRupiah(selectedTx.ongkir)}</span>
+                    <span className="font-sans text-slate-300">Ongkos Kirim</span>
+                    <span className="font-semibold text-slate-100">{formatRupiah(selectedTx.ongkir)}</span>
                   </div>
                 )}
                 {Number(selectedTx.deposit || 0) > 0 && (
                   <div className="flex justify-between font-mono tabular-nums">
-                    <span className="font-sans text-slate-600">Deposit / Jaminan</span>
-                    <span className="font-semibold text-[#172B4D]">{formatRupiah(selectedTx.deposit)}</span>
+                    <span className="font-sans text-slate-300">Deposit / Jaminan</span>
+                    <span className="font-semibold text-slate-100">{formatRupiah(selectedTx.deposit)}</span>
                   </div>
                 )}
                 {(Number(selectedTx.biayaLain || 0) > 0 || selectedTx.catatanBiayaLain) && (
                   <div className="flex justify-between gap-2 font-mono tabular-nums">
-                    <span className="font-sans text-slate-600">
+                    <span className="font-sans text-slate-300">
                       Biaya Lain{selectedTx.catatanBiayaLain ? ` (${selectedTx.catatanBiayaLain})` : ''}
                     </span>
-                    <span className="font-semibold text-[#172B4D] shrink-0">
+                    <span className="font-semibold text-slate-100 shrink-0">
                       {formatRupiah(selectedTx.biayaLain || 0)}
                     </span>
                   </div>
                 )}
                 {Number(selectedTx.diskon || 0) > 0 && (
                   <div className="flex justify-between font-mono tabular-nums">
-                    <span className="font-sans text-slate-600">Diskon</span>
-                    <span className="font-semibold text-[#EF4444]">- {formatRupiah(selectedTx.diskon)}</span>
+                    <span className="font-sans text-slate-300">Diskon</span>
+                    <span className="font-semibold text-rose-300">- {formatRupiah(selectedTx.diskon)}</span>
                   </div>
                 )}
                 {selectedTx.nomorQuotation && (
-                  <div className="pt-1.5 mt-1 border-t border-slate-200 flex items-center justify-between gap-2 text-slate-700">
+                  <div className="pt-1.5 mt-1 border-t border-sky-400/20 flex items-center justify-between gap-2 text-slate-200">
                     <span>
-                      <span className="font-semibold text-[#0A2540]">Sumber Quotation: </span>
-                      <span className="font-mono font-bold text-[#0284C7]">
+                      <span className="font-semibold text-white">Sumber Quotation: </span>
+                      <span className="font-mono font-bold text-cyan-300">
                         {selectedTx.nomorQuotation}
                       </span>
                     </span>
@@ -1921,7 +2127,7 @@ export const TransactionsView: React.FC = () => {
                             entityId: selectedTx.quotationId,
                           })
                         }
-                        className="text-xs font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-cyan-300 hover:underline cursor-pointer"
                       >
                         Lihat Arsip Quotation
                       </button>
@@ -1929,8 +2135,8 @@ export const TransactionsView: React.FC = () => {
                   </div>
                 )}
                 {selectedTx.catatan && (
-                  <div className="pt-1.5 mt-1 border-t border-slate-200 text-slate-700">
-                    <span className="font-semibold text-[#0A2540]">Catatan: </span>
+                  <div className="pt-1.5 mt-1 border-t border-sky-400/20 text-slate-200">
+                    <span className="font-semibold text-white">Catatan: </span>
                     {selectedTx.catatan}
                   </div>
                 )}
@@ -1955,21 +2161,21 @@ export const TransactionsView: React.FC = () => {
                   buildGoogleMapsUrl(resolvedLat, resolvedLng);
 
                 return (
-                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5">
+                  <div className="rounded-xl border border-sky-400/20 bg-[#0B1220] p-3.5 space-y-2.5">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                        <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
                           Lokasi Pemasangan Freezer (Pin Dapat Digeser)
                         </h4>
-                        <p className="text-xs text-slate-600 mt-0.5">
+                        <p className="text-xs text-slate-300 mt-0.5">
                           {detailPinDraft?.formattedAddress ||
                             selectedTx.lokasiPenggunaan ||
                             txCust?.lokasiPenggunaanDefault ||
                             '-'}
                         </p>
                         {detailPinDraft?.formattedAddress && (
-                          <p className="text-[11px] font-medium text-emerald-700 mt-0.5">
+                          <p className="text-[11px] font-medium text-emerald-300 mt-0.5">
                             Alamat diperbarui otomatis dari posisi marker baru — klik Simpan untuk menerapkan.
                           </p>
                         )}
@@ -1978,7 +2184,7 @@ export const TransactionsView: React.FC = () => {
                             href={mapsHref}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] underline mt-0.5"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300 underline mt-0.5"
                           >
                             Buka di OpenStreetMap <ExternalLink className="w-3 h-3" />
                           </a>
@@ -2020,46 +2226,179 @@ export const TransactionsView: React.FC = () => {
 
               {/* Multi-Unit List */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-[#0A2540]">Daftar Unit Sewa ({selectedTxItems.length})</h4>
-                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                  {selectedTxItems.map((it) => (
-                    <div key={it.id} className="p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <p className="font-bold text-[#172B4D]">
-                          <span className="font-mono">{it.kodeUnit}</span> · {it.namaUnit}
-                        </p>
-                        <p className="text-slate-500">
-                          {it.programSewa}
-                          {it.programSewa === 'Sewa Hak Milik'
-                            ? ` · Periode ${it.periodeHakMilikBulan} bln · Pembayaran ke-${it.pembayaranKe} (${it.statusHakMilik || 'Berjalan'})`
-                            : ` · ${it.durasiHari} hari`}
-                        </p>
+                <h4 className="text-xs font-bold text-white">Daftar Unit Sewa ({selectedTxItems.length})</h4>
+                <div className="divide-y divide-white/10 rounded-xl border border-sky-400/20">
+                  {selectedTxItems.map((it) => {
+                    const retInfo = selectedTxReturns.find((r) => r.unitId === it.unitId);
+                    return (
+                      <div key={it.id} className="p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-bold text-slate-100">
+                              <span className="font-mono">{it.kodeUnit}</span> · {it.namaUnit}
+                            </p>
+                            {retInfo && (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  retInfo.statusUnitBaru === 'Tersedia'
+                                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'
+                                    : retInfo.statusUnitBaru === 'Hilang'
+                                      ? 'bg-rose-500/15 text-rose-300 border-rose-400/35'
+                                      : 'bg-amber-500/15 text-amber-200 border-amber-400/30'
+                                }`}
+                              >
+                                Kembali ({retInfo.kondisiKembali}) → {retInfo.statusUnitBaru}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-slate-400">
+                            {it.programSewa}
+                            {it.programSewa === 'Sewa Hak Milik'
+                              ? ` · Periode ${it.periodeHakMilikBulan} bln · Pembayaran ke-${it.pembayaranKe} (${it.statusHakMilik || 'Berjalan'})`
+                              : ` · ${it.durasiHari} hari`}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between sm:justify-end gap-3">
+                          <div className="font-mono tabular-nums text-left sm:text-right">
+                            <p className="font-bold text-slate-100">{formatRupiah(it.hargaSewa)}</p>
+                            <p className="text-[11px] text-emerald-300">
+                              Alokasi: {formatRupiah(it.dibayarAlokasi || 0)}
+                            </p>
+                          </div>
+                          {!retInfo && selectedTx.statusPenyewaan !== 'Dibatalkan' && (
+                            <button
+                              type="button"
+                              onClick={() => openUnitReturnModal(it.unitId)}
+                              className="min-h-[36px] px-2.5 rounded-lg border border-amber-400/35 bg-amber-500/15 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-amber-500/25 shrink-0"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              Unit Kembali
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="font-mono tabular-nums text-left sm:text-right">
-                        <p className="font-bold text-[#172B4D]">{formatRupiah(it.hargaSewa)}</p>
-                        <p className="text-[11px] text-[#10B981]">
-                          Alokasi: {formatRupiah(it.dibayarAlokasi || 0)}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
+              {/* Riwayat Pengembalian Unit pada Transaksi Ini */}
+              {selectedTxReturns.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
+                    Riwayat Pengembalian Unit ({selectedTxReturns.length})
+                  </h4>
+                  <div className="divide-y divide-white/10 rounded-xl border border-sky-400/25 bg-[#0B1220] text-slate-200">
+                    {selectedTxReturns.map((ret) => (
+                      <div key={ret.id} className="p-3 text-xs space-y-2">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <p className="font-mono font-bold text-white">
+                              {ret.nomorDokumen} · {formatDateId(ret.tanggalPengembalian)}
+                            </p>
+                            <p className="font-semibold text-slate-100">
+                              {ret.kodeUnit} ({ret.namaUnit})
+                            </p>
+                            <p className="text-slate-300">
+                              Kondisi:{' '}
+                              <strong
+                                className={
+                                  ret.statusUnitBaru === 'Tersedia'
+                                    ? 'text-emerald-300'
+                                    : ret.statusUnitBaru === 'Hilang'
+                                      ? 'text-rose-300'
+                                      : 'text-amber-300'
+                                }
+                              >
+                                {ret.kondisiKembali}
+                              </strong>{' '}
+                              → Status Unit: <strong>{ret.statusUnitBaru}</strong>
+                            </p>
+                            {ret.catatanKondisi && (
+                              <p className="text-slate-300">Keterangan: {ret.catatanKondisi}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (autoOpenPdf) {
+                                setPdfPreviewDoc({
+                                  title: `Bukti Pengembalian — ${ret.nomorDokumen}`,
+                                  fileName: `Bukti_Pengembalian_${ret.nomorDokumen.replace(/\//g, '-')}.pdf`,
+                                  generate: async () => {
+                                    const cleanRet = await prepareTransparentReturnSignatures(
+                                      ret,
+                                      settings.officerSignature
+                                    );
+                                    return generateReturnPdfPreview({ ret: cleanRet, settings });
+                                  },
+                                });
+                                return;
+                              }
+                              void (async () => {
+                                try {
+                                  const cleanRet = await prepareTransparentReturnSignatures(
+                                    ret,
+                                    settings.officerSignature
+                                  );
+                                  generateReturnPdf({ ret: cleanRet, settings, mode: 'download' });
+                                  notify('PDF Bukti Pengembalian berhasil diunduh.', 'success');
+                                } catch {
+                                  notify('Gagal membuat PDF Bukti Pengembalian.', 'error');
+                                }
+                              })();
+                            }}
+                            className="min-h-[36px] px-2.5 rounded-lg border border-cyan-400/45 text-cyan-300 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-sky-500/20 shrink-0"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            PDF Bukti
+                          </button>
+                        </div>
+
+                        {((ret.fotoSlots && ret.fotoSlots.length > 0) || ret.customerSignature) && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {(ret.fotoSlots || []).filter(Boolean).map((src, idx) => (
+                              <img
+                                key={idx}
+                                src={src}
+                                alt={`Verifikasi unit kembali ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="w-14 h-14 rounded-lg object-cover border border-sky-400/20"
+                              />
+                            ))}
+                            {ret.customerSignature && (
+                              <div className="rounded-lg border border-slate-200 bg-white/95 px-2 py-1 flex flex-col items-center">
+                                <img
+                                  src={ret.customerSignature}
+                                  alt="TTD Pelanggan Pengembalian"
+                                  className="h-10 max-w-[110px] object-contain"
+                                />
+                                <span className="text-[9px] font-semibold text-slate-400">TTD Pelanggan</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Payment History */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-[#0A2540]">
+                <h4 className="text-xs font-bold text-white">
                   Riwayat Pembayaran &amp; Bukti Transfer ({selectedTxPayments.length})
                 </h4>
                 {selectedTxPayments.length === 0 ? (
-                  <p className="text-xs text-slate-500">Belum ada pembayaran tercatat.</p>
+                  <p className="text-xs text-slate-400">Belum ada pembayaran tercatat.</p>
                 ) : (
-                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  <div className="divide-y divide-white/10 rounded-xl border border-sky-400/20">
                     {selectedTxPayments.map((p) => (
                       <div key={p.id} className="p-3 text-xs flex items-center justify-between gap-3">
                         <div>
-                          <p className="font-mono font-bold text-[#10B981]">{formatRupiah(p.nominal)}</p>
-                          <p className="text-slate-500">
+                          <p className="font-mono font-bold text-emerald-300">{formatRupiah(p.nominal)}</p>
+                          <p className="text-slate-400">
                             {formatDateId(p.tanggalBayar)} · {p.metode} {p.catatan ? `· ${p.catatan}` : ''}
                           </p>
                         </div>
@@ -2068,7 +2407,7 @@ export const TransactionsView: React.FC = () => {
                             src={p.buktiFoto}
                             alt="Bukti transfer"
                             referrerPolicy="no-referrer"
-                            className="w-12 h-12 rounded-lg object-cover border border-slate-200"
+                            className="w-12 h-12 rounded-lg object-cover border border-sky-400/20"
                           />
                         )}
                       </div>
@@ -2080,13 +2419,13 @@ export const TransactionsView: React.FC = () => {
               {/* Officer Audit Log & Extension History */}
               {(selectedTx.officerAuditLogs?.length || 0) > 0 && (
                 <div className="space-y-1.5">
-                  <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                    <History className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5 text-amber-300" />
                     Audit Log Koreksi Petugas
                   </h4>
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-1 text-xs">
+                  <div className="rounded-xl border border-amber-400/30 bg-amber-500/12 p-3 space-y-1 text-xs">
                     {selectedTx.officerAuditLogs.map((log, i) => (
-                      <p key={i} className="text-slate-700">
+                      <p key={i} className="text-slate-200">
                         {formatDateId(log.timestamp)}: <strong>{log.previousName}</strong> →{' '}
                         <strong>{log.newName}</strong> ({log.reason})
                       </p>
@@ -2098,7 +2437,7 @@ export const TransactionsView: React.FC = () => {
               {/* Lampiran Foto Dokumentasi Transaksi */}
               {(selectedTx.fotoSerahTerima || selectedTx.fotoUnitFreezer || selectedTx.fotoDepanLokasi) && (
                 <div className="space-y-2">
-                  <h4 className="text-xs font-bold text-[#0A2540]">Foto Dokumentasi Pemasangan</h4>
+                  <h4 className="text-xs font-bold text-white">Foto Dokumentasi Pemasangan</h4>
                   <div className="grid grid-cols-3 gap-2">
                     {[
                       { label: 'Serah Terima', src: selectedTx.fotoSerahTerima },
@@ -2107,14 +2446,14 @@ export const TransactionsView: React.FC = () => {
                     ]
                       .filter((p) => Boolean(p.src))
                       .map((p) => (
-                        <div key={p.label} className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
+                        <div key={p.label} className="rounded-xl border border-sky-400/20 overflow-hidden bg-[#0B1220]">
                           <img
                             src={p.src}
                             alt={p.label}
                             referrerPolicy="no-referrer"
                             className="w-full h-24 object-cover"
                           />
-                          <p className="px-2 py-1 text-[10px] font-semibold text-slate-600 text-center truncate">
+                          <p className="px-2 py-1 text-[10px] font-semibold text-slate-300 text-center truncate">
                             {p.label}
                           </p>
                         </div>
@@ -2125,8 +2464,8 @@ export const TransactionsView: React.FC = () => {
 
               {(selectedTx.extensionHistory?.length || 0) > 0 && (
                 <div className="space-y-1.5">
-                  <h4 className="text-xs font-bold text-[#0A2540]">Riwayat Perpanjangan Sewa</h4>
-                  <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 text-xs">
+                  <h4 className="text-xs font-bold text-white">Riwayat Perpanjangan Sewa</h4>
+                  <div className="rounded-xl border border-sky-400/20 divide-y divide-white/10 text-xs">
                     {selectedTx.extensionHistory.map((ex) => {
                       const extTotal = (Number(ex.nominal) || 0) + (Number(ex.biayaLain) || 0);
                       return (
@@ -2137,8 +2476,8 @@ export const TransactionsView: React.FC = () => {
                               {formatDateId(ex.tanggalJatuhTempoBaru)})
                             </p>
                             {ex.metodePembayaran && (
-                              <p className="text-[11px] text-slate-500">
-                                Metode: <strong className="text-[#172B4D]">{ex.metodePembayaran}</strong>
+                              <p className="text-[11px] text-slate-400">
+                                Metode: <strong className="text-slate-100">{ex.metodePembayaran}</strong>
                                 {(Number(ex.biayaLain) || 0) > 0
                                   ? ` · Biaya Lain: ${formatRupiah(Number(ex.biayaLain))}${
                                       ex.catatanBiayaLain ? ` (${ex.catatanBiayaLain})` : ''
@@ -2154,10 +2493,10 @@ export const TransactionsView: React.FC = () => {
                                 src={ex.buktiFoto}
                                 alt="Bukti perpanjangan"
                                 referrerPolicy="no-referrer"
-                                className="w-10 h-10 rounded-lg object-cover border border-slate-200"
+                                className="w-10 h-10 rounded-lg object-cover border border-sky-400/20"
                               />
                             )}
-                            <span className="font-mono font-bold text-[#0284C7]">{formatRupiah(extTotal)}</span>
+                            <span className="font-mono font-bold text-cyan-300">{formatRupiah(extTotal)}</span>
                           </div>
                         </div>
                       );
@@ -2167,11 +2506,11 @@ export const TransactionsView: React.FC = () => {
               )}
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-between shrink-0">
+            <div className="px-5 py-3.5 border-t border-sky-400/20 bg-[#0B1220] flex items-center justify-between shrink-0">
               <button
                 type="button"
                 onClick={() => setDeletingTx(selectedTx)}
-                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
+                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold text-rose-300 hover:bg-rose-500/20 inline-flex items-center gap-1.5"
               >
                 <Trash2 className="w-4 h-4" />
                 Hapus
@@ -2180,7 +2519,7 @@ export const TransactionsView: React.FC = () => {
                 type="button"
                 disabled={selectedTx.statusPenyewaan === 'Dibatalkan'}
                 onClick={() => openEditTx(selectedTx)}
-                className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1] disabled:opacity-50"
+                className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)] disabled:opacity-50"
               >
                 <Edit3 className="w-4 h-4" />
                 Edit Transaksi
@@ -2192,22 +2531,22 @@ export const TransactionsView: React.FC = () => {
 
       {/* Create / Edit Transaction Modal */}
       {showForm && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSaveTransaction}
-            className="w-full max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
+            className="w-full max-w-2xl bg-[#111B2E] text-[#F8FAFC] border border-sky-400/25 rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+            <div className="px-5 py-4 border-b border-sky-400/20 flex items-center justify-between shrink-0">
               <div>
-                <h3 className="text-base font-bold text-[#172B4D]">
+                <h3 className="text-base font-bold text-slate-100">
                   {editingTxId ? `Edit ${nomorInvoice}` : `Transaksi Sewa Baru (${nomorInvoice})`}
                 </h3>
-                <p className="text-xs text-slate-500">Hanya unit berstatus Tersedia yang dapat dipilih</p>
+                <p className="text-xs text-slate-400">Hanya unit berstatus Tersedia yang dapat dipilih</p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2215,11 +2554,11 @@ export const TransactionsView: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
               {conversionNotice && (
-                <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3.5 space-y-2 text-xs text-[#0A2540]">
-                  <p className="font-bold text-[#0284C7]">
+                <div className="rounded-2xl bg-sky-500/15 border border-sky-400/30 p-3.5 space-y-2 text-xs text-white">
+                  <p className="font-bold text-cyan-300">
                     Konversi dari Quotation {sourceQuotationNumber}
                   </p>
-                  <p className="text-slate-700 leading-relaxed">{conversionNotice}</p>
+                  <p className="text-slate-200 leading-relaxed">{conversionNotice}</p>
                   {pendingQuotationCustomer && !customerId && user && (
                     <button
                       type="button"
@@ -2294,15 +2633,15 @@ export const TransactionsView: React.FC = () => {
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nomor Invoice</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Nomor Invoice</label>
                   <input
                     readOnly
                     value={nomorInvoice}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono font-bold"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/20 bg-[#0B1220] text-sm font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Pelanggan *</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Pelanggan *</label>
                   <select
                     required
                     value={customerId}
@@ -2351,7 +2690,7 @@ export const TransactionsView: React.FC = () => {
                         setPendingCustomerLocConfirm(null);
                       }
                     }}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm bg-[#131F35]"
                   >
                     <option value="">-- Pilih Pelanggan --</option>
                     {data.customers.map((c) => (
@@ -2366,12 +2705,12 @@ export const TransactionsView: React.FC = () => {
                   const chosenCust = data.customers.find((c) => c.id === customerId);
                   if (!chosenCust) return null;
                   return chosenCust.customerSignature ? (
-                    <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="sm:col-span-2 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-emerald-800">
+                        <p className="text-xs font-bold text-emerald-200">
                           Tanda Tangan Digital Pelanggan Tersimpan
                         </p>
-                        <p className="text-[11px] text-emerald-700">
+                        <p className="text-[11px] text-emerald-300">
                           Otomatis tersemat ke transaksi, Invoice PDF, dan Surat Perjanjian Sewa.
                         </p>
                       </div>
@@ -2382,19 +2721,19 @@ export const TransactionsView: React.FC = () => {
                       />
                     </div>
                   ) : (
-                    <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] text-slate-600">
+                    <div className="sm:col-span-2 rounded-xl border border-sky-400/20 bg-[#0B1220] px-3.5 py-2 text-[11px] text-slate-300">
                       Pelanggan ini belum memiliki tanda tangan digital di profilnya (Anda tetap dapat menambahkan di menu Data Pelanggan atau tombol Tanda Tangan setelah transaksi dibuat).
                     </div>
                   );
                 })()}
 
                 {pendingCustomerLocConfirm && (
-                  <div className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="sm:col-span-2 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-bold">
                         Pelanggan {pendingCustomerLocConfirm.customerName} memiliki lokasi tersimpan
                       </p>
-                      <p className="text-[11px] text-amber-800 truncate">
+                      <p className="text-[11px] text-amber-200 truncate">
                         Alamat &amp; titik lokasi yang sudah Anda isi dipertahankan. Terapkan lokasi pelanggan: &ldquo;{pendingCustomerLocConfirm.addr || 'Koordinat GPS'}&rdquo;?
                       </p>
                     </div>
@@ -2424,7 +2763,7 @@ export const TransactionsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setPendingCustomerLocConfirm(null)}
-                        className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 font-semibold"
+                        className="px-3 py-1.5 rounded-lg border border-amber-400/35 bg-[#131F35] text-amber-200 font-semibold"
                       >
                         Pertahankan Manual
                       </button>
@@ -2432,13 +2771,13 @@ export const TransactionsView: React.FC = () => {
                   </div>
                 )}
 
-                <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3">
+                <div className="sm:col-span-2 rounded-xl border border-sky-400/20 bg-[#0B1220] p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <label className="block text-xs font-bold text-[#0A2540]">
+                      <label className="block text-xs font-bold text-white">
                         Lokasi Penggunaan Freezer (OpenStreetMap &amp; Draggable Marker)
                       </label>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-400">
                         {txPinStatus ||
                           'Ketik alamat secara bebas, pilih saran peta jika perlu, atau geser marker. Teks manual tidak akan ditimpa tanpa konfirmasi.'}
                       </p>
@@ -2447,7 +2786,7 @@ export const TransactionsView: React.FC = () => {
                       type="button"
                       disabled={txGeoBusy}
                       onClick={handleGeocodeTxAddress}
-                      className="min-h-[36px] px-3 rounded-lg border border-[#0284C7] bg-white text-[#0284C7] text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
+                      className="min-h-[36px] px-3 rounded-lg border border-cyan-400/45 bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-500/20 disabled:opacity-60"
                     >
                       {txGeoBusy ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2459,7 +2798,7 @@ export const TransactionsView: React.FC = () => {
                   </div>
 
                   {pendingTxGeoConfirm && (
-                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <div className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
                       <span>
                         Titik koordinat baru ditemukan ({pendingTxGeoConfirm.lat.toFixed(6)}, {pendingTxGeoConfirm.lng.toFixed(6)}). Ganti koordinat yang sudah ada?
                       </span>
@@ -2481,7 +2820,7 @@ export const TransactionsView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPendingTxGeoConfirm(null)}
-                          className="px-2.5 py-1 rounded border border-amber-300 bg-white text-amber-900 font-semibold"
+                          className="px-2.5 py-1 rounded border border-amber-400/35 bg-[#131F35] text-amber-200 font-semibold"
                         >
                           Pertahankan Manual
                         </button>
@@ -2532,7 +2871,7 @@ export const TransactionsView: React.FC = () => {
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                         Latitude (Manual / Pin)
                       </label>
                       <DecimalInput
@@ -2544,11 +2883,11 @@ export const TransactionsView: React.FC = () => {
                           setTxGoogleMapsUrl(buildGoogleMapsUrl(nextLat, txGpsLng));
                         }}
                         placeholder="-7.566600"
-                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                         Longitude (Manual / Pin)
                       </label>
                       <DecimalInput
@@ -2560,14 +2899,14 @@ export const TransactionsView: React.FC = () => {
                           setTxGoogleMapsUrl(buildGoogleMapsUrl(txGpsLat, nextLng));
                         }}
                         placeholder="110.816700"
-                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                       />
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Tanggal Mulai</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Tanggal Mulai</label>
                   <input
                     type="date"
                     value={tanggalMulai}
@@ -2579,11 +2918,11 @@ export const TransactionsView: React.FC = () => {
                       if (!manualEndDateEditedRef.current) setTanggalAkhir(end);
                       if (!manualDueDateEditedRef.current) setTanggalJatuhTempo(end);
                     }}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Durasi (Hari)</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Durasi (Hari)</label>
                   <NominalInput
                     min={1}
                     value={durasiHari}
@@ -2596,12 +2935,12 @@ export const TransactionsView: React.FC = () => {
                       }
                     }}
                     placeholder="30"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Tanggal Akhir</label>
+                    <label className="text-xs font-semibold text-slate-100">Tanggal Akhir</label>
                     {manualEndDateEditedRef.current && (
                       <button
                         type="button"
@@ -2610,7 +2949,7 @@ export const TransactionsView: React.FC = () => {
                           manualEndDateEditedRef.current = false;
                           setTanggalAkhir(addDaysIso(tanggalMulai, activeDays));
                         }}
-                        className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+                        className="text-[11px] font-semibold text-cyan-300 hover:underline"
                       >
                         Sesuaikan dgn durasi
                       </button>
@@ -2623,12 +2962,12 @@ export const TransactionsView: React.FC = () => {
                       manualEndDateEditedRef.current = true;
                       setTanggalAkhir(e.target.value);
                     }}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                   />
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Tanggal Jatuh Tempo</label>
+                    <label className="text-xs font-semibold text-slate-100">Tanggal Jatuh Tempo</label>
                     {manualDueDateEditedRef.current && (
                       <button
                         type="button"
@@ -2637,7 +2976,7 @@ export const TransactionsView: React.FC = () => {
                           manualDueDateEditedRef.current = false;
                           setTanggalJatuhTempo(addDaysIso(tanggalMulai, activeDays));
                         }}
-                        className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+                        className="text-[11px] font-semibold text-cyan-300 hover:underline"
                       >
                         Sesuaikan dgn durasi
                       </button>
@@ -2650,21 +2989,21 @@ export const TransactionsView: React.FC = () => {
                       manualDueDateEditedRef.current = true;
                       setTanggalJatuhTempo(e.target.value);
                     }}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                   />
                 </div>
               </div>
 
               {/* Multi-Unit Picker (Strictly statusUnit === 'Tersedia') */}
-              <div className="pt-4 border-t border-slate-200 space-y-3">
+              <div className="pt-4 border-t border-sky-400/20 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold text-[#0A2540]">
+                  <h4 className="text-xs font-bold text-white">
                     Unit Freezer dalam Transaksi ({selectedUnits.length})
                   </h4>
                   <select
                     value=""
                     onChange={(e) => handleAddUnitToTx(e.target.value)}
-                    className="min-h-[42px] px-3 rounded-xl border border-[#0284C7] text-xs font-semibold text-[#0284C7] bg-sky-50/50"
+                    className="min-h-[42px] px-3 rounded-xl border border-cyan-400/45 text-xs font-semibold text-cyan-300 bg-sky-500/12"
                   >
                     <option value="">+ Tambah Unit Tersedia ({availableUnits.length})</option>
                     {availableUnits.map((u) => (
@@ -2676,21 +3015,21 @@ export const TransactionsView: React.FC = () => {
                 </div>
 
                 {selectedUnits.length === 0 ? (
-                  <p className="text-xs text-slate-500 rounded-xl border border-dashed border-slate-200 p-4 text-center">
+                  <p className="text-xs text-slate-400 rounded-xl border border-dashed border-sky-400/20 p-4 text-center">
                     Pilih minimal satu unit freezer berstatus <strong>Tersedia</strong> dari daftar di atas.
                   </p>
                 ) : (
                   <div className="space-y-3">
                     {selectedUnits.map((u, idx) => (
-                      <div key={u.id} className="rounded-xl border border-slate-200 p-3.5 bg-[#F8FAFC] space-y-2.5">
+                      <div key={u.id} className="rounded-xl border border-sky-400/20 p-3.5 bg-[#0B1220] space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[#172B4D]">
-                            <span className="font-mono text-[#0284C7]">{u.kodeUnit}</span> · {u.namaUnit}
+                          <span className="text-xs font-bold text-slate-100">
+                            <span className="font-mono text-cyan-300">{u.kodeUnit}</span> · {u.namaUnit}
                           </span>
                           <button
                             type="button"
                             onClick={() => setSelectedUnits((prev) => prev.filter((x) => x.id !== u.id))}
-                            className="text-xs font-semibold text-red-600 hover:underline"
+                            className="text-xs font-semibold text-rose-300 hover:underline"
                           >
                             Hapus
                           </button>
@@ -2698,7 +3037,7 @@ export const TransactionsView: React.FC = () => {
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Program Sewa</label>
+                            <label className="block text-[11px] font-semibold text-slate-300 mb-1">Program Sewa</label>
                             <select
                               value={u.programSewa}
                               onChange={(e) => {
@@ -2707,7 +3046,7 @@ export const TransactionsView: React.FC = () => {
                                   prev.map((item, i) => (i === idx ? { ...item, programSewa: prog } : item))
                                 );
                               }}
-                              className="w-full min-h-[40px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                              className="w-full min-h-[40px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs"
                             >
                               <option value="Sewa Reguler">Sewa Reguler</option>
                               <option value="Sewa Hak Milik">Sewa Hak Milik</option>
@@ -2717,7 +3056,7 @@ export const TransactionsView: React.FC = () => {
                           {u.programSewa === 'Sewa Hak Milik' && (
                             <>
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Periode SHM (Bulan)
                                 </label>
                                 <select
@@ -2729,7 +3068,7 @@ export const TransactionsView: React.FC = () => {
                                       )
                                     )
                                   }
-                                  className="w-full min-h-[40px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                                  className="w-full min-h-[40px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                                 >
                                   {HAK_MILIK_PERIODS.map((m) => (
                                     <option key={m} value={m}>
@@ -2739,7 +3078,7 @@ export const TransactionsView: React.FC = () => {
                                 </select>
                               </div>
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                                   Pembayaran Ke-
                                 </label>
                                 <NominalInput
@@ -2754,14 +3093,14 @@ export const TransactionsView: React.FC = () => {
                                     )
                                   }
                                   placeholder="1"
-                                  className="w-full min-h-[40px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                                  className="w-full min-h-[40px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                                 />
                               </div>
                             </>
                           )}
 
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                               Harga Sewa Unit (Rp)
                             </label>
                             <NominalInput
@@ -2774,7 +3113,7 @@ export const TransactionsView: React.FC = () => {
                                 )
                               }
                               placeholder="0"
-                              className="w-full min-h-[40px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                              className="w-full min-h-[40px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                             />
                           </div>
                         </div>
@@ -2785,60 +3124,60 @@ export const TransactionsView: React.FC = () => {
               </div>
 
               {/* Costs, Other Fees, Notes & Officer */}
-              <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="pt-4 border-t border-sky-400/20 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Ongkir (Rp)</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Ongkir (Rp)</label>
                   <NominalInput
                     value={ongkir}
                     onChange={setOngkir}
                     placeholder="0"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Deposit (Rp)</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Deposit (Rp)</label>
                   <NominalInput
                     value={deposit}
                     onChange={setDeposit}
                     placeholder="0"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Biaya Lain (Rp)</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Biaya Lain (Rp)</label>
                   <NominalInput
                     value={biayaLain}
                     onChange={setBiayaLain}
                     placeholder="0"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Diskon (Rp)</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Diskon (Rp)</label>
                   <NominalInput
                     value={diskon}
                     onChange={setDiskon}
                     placeholder="0"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">
                     Catatan Biaya Lain
                   </label>
                   <input
                     value={catatanBiayaLain}
                     onChange={(e) => setCatatanBiayaLain(e.target.value)}
                     placeholder="MIS. BIAYA PASANG RAK, KABEL EXTENSION, ATAU BIAYA TAMBAHAN LAINNYA"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Status Penyewaan</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Status Penyewaan</label>
                   <select
                     value={statusPenyewaan}
                     onChange={(e) => setStatusPenyewaan(e.target.value as RentalStatus)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm bg-[#131F35]"
                   >
                     {RENTAL_STATUSES.map((s) => (
                       <option key={s} value={s}>
@@ -2848,11 +3187,11 @@ export const TransactionsView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Metode Pembayaran</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Metode Pembayaran</label>
                   <select
                     value={metodePembayaran}
                     onChange={(e) => setMetodePembayaran(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm bg-[#131F35]"
                   >
                     <option value="Transfer Bank">Transfer Bank</option>
                     <option value="QRIS">QRIS</option>
@@ -2860,7 +3199,7 @@ export const TransactionsView: React.FC = () => {
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">
                     Catatan Transaksi
                   </label>
                   <textarea
@@ -2868,16 +3207,16 @@ export const TransactionsView: React.FC = () => {
                     value={catatan}
                     onChange={(e) => setCatatan(e.target.value)}
                     placeholder="CATATAN TAMBAHAN UNTUK TRANSAKSI SEWA INI..."
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full p-3 rounded-xl border border-sky-400/25 text-sm"
                   />
                 </div>
               </div>
 
               {/* Lampiran Galeri Foto Dokumentasi */}
-              <div className="pt-4 border-t border-slate-200 space-y-2">
+              <div className="pt-4 border-t border-sky-400/20 space-y-2">
                 <div>
-                  <h4 className="text-xs font-bold text-[#0A2540]">Lampiran Galeri Foto Dokumentasi</h4>
-                  <p className="text-[11px] text-slate-500">
+                  <h4 className="text-xs font-bold text-white">Lampiran Galeri Foto Dokumentasi</h4>
+                  <p className="text-[11px] text-slate-400">
                     Foto KTP pelanggan, unit freezer, dan depan lokasi otomatis dilampirkan pada PDF Invoice &amp; Surat Perjanjian Sewa.
                   </p>
                 </div>
@@ -2892,7 +3231,7 @@ export const TransactionsView: React.FC = () => {
               </div>
 
               {/* Grand Total Bar */}
-              <div className="rounded-xl bg-[#0A2540] text-white p-4 flex items-center justify-between">
+              <div className="rounded-xl bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-sky-200">Total Tagihan Otomatis</p>
                   <p className="text-[11px] text-slate-300">
@@ -2903,18 +3242,18 @@ export const TransactionsView: React.FC = () => {
               </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-end gap-2 shrink-0">
+            <div className="px-5 py-3.5 border-t border-sky-400/20 bg-[#0B1220] flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700"
+                className="min-h-[44px] px-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm font-semibold text-slate-200"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0369A1] disabled:opacity-60"
+                className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-sm font-semibold inline-flex items-center gap-2 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)] disabled:opacity-60"
               >
                 <Save className="w-4 h-4" />
                 {saving ? 'Menyimpan...' : 'Simpan Transaksi'}
@@ -2929,10 +3268,10 @@ export const TransactionsView: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSavePaymentAllocation}
-            className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            className="w-full max-w-lg bg-[#111B2E] text-[#F8FAFC] border border-sky-400/25 rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#172B4D]">Catat Pembayaran &amp; Alokasi Unit</h3>
+            <div className="px-5 py-4 border-b border-sky-400/20 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-100">Catat Pembayaran &amp; Alokasi Unit</h3>
               <button
                 type="button"
                 onClick={() => setShowPaymentModal(false)}
@@ -2949,7 +3288,7 @@ export const TransactionsView: React.FC = () => {
                     type="date"
                     value={payDate}
                     onChange={(e) => setPayDate(e.target.value)}
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-sky-400/25 text-sm"
                   />
                 </div>
                 <div>
@@ -2957,7 +3296,7 @@ export const TransactionsView: React.FC = () => {
                   <select
                     value={payMethod}
                     onChange={(e) => setPayMethod(e.target.value)}
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-sky-400/25 text-sm bg-[#131F35]"
                   >
                     <option value="Transfer Bank">Transfer Bank</option>
                     <option value="QRIS">QRIS</option>
@@ -2967,7 +3306,7 @@ export const TransactionsView: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-[#0A2540]">
+                <label className="block text-xs font-bold text-white">
                   Alokasi Pembayaran per Unit &amp; Biaya Tambahan
                 </label>
                 {(() => {
@@ -3011,20 +3350,20 @@ export const TransactionsView: React.FC = () => {
 
                   return (
                     <>
-                      <div className="rounded-xl bg-sky-50/70 border border-sky-200 p-3 text-[11px] space-y-1">
+                      <div className="rounded-xl bg-sky-500/15 border border-sky-400/30 p-3 text-[11px] space-y-1">
                         <div className="flex justify-between font-mono tabular-nums">
-                          <span className="font-sans text-slate-600">Total Tagihan Transaksi</span>
-                          <strong className="text-[#0A2540]">{formatRupiah(totalTagihanNum)}</strong>
+                          <span className="font-sans text-slate-300">Total Tagihan Transaksi</span>
+                          <strong className="text-white">{formatRupiah(totalTagihanNum)}</strong>
                         </div>
                         <div className="flex justify-between font-mono tabular-nums">
-                          <span className="font-sans text-slate-600">
+                          <span className="font-sans text-slate-300">
                             Subtotal Unit ({selectedTxItems.length} unit)
                           </span>
-                          <span className="text-[#172B4D]">{formatRupiah(Number(selectedTx.subtotalSewa) || 0)}</span>
+                          <span className="text-slate-100">{formatRupiah(Number(selectedTx.subtotalSewa) || 0)}</span>
                         </div>
                         {nonUnitParts.length > 0 && (
-                          <div className="text-slate-600 font-sans pt-0.5">
-                            Komponen Non-Unit: <strong className="text-[#172B4D]">{nonUnitParts.join(' · ')}</strong>
+                          <div className="text-slate-300 font-sans pt-0.5">
+                            Komponen Non-Unit: <strong className="text-slate-100">{nonUnitParts.join(' · ')}</strong>
                           </div>
                         )}
                       </div>
@@ -3037,10 +3376,10 @@ export const TransactionsView: React.FC = () => {
                               ? String(unitAllocations[it.id])
                               : '';
                         return (
-                          <div key={it.id} className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-3">
+                          <div key={it.id} className="rounded-xl border border-sky-400/20 p-3 flex items-center justify-between gap-3">
                             <div className="min-w-0 text-xs">
-                              <p className="font-bold text-[#172B4D] truncate">{it.kodeUnit} · {it.namaUnit}</p>
-                              <p className="text-slate-500">
+                              <p className="font-bold text-slate-100 truncate">{it.kodeUnit} · {it.namaUnit}</p>
+                              <p className="text-slate-400">
                                 Tagihan {formatRupiah(Number(it.hargaSewa) || 0)} · Terbayar {formatRupiah(Number(it.dibayarAlokasi) || 0)}
                               </p>
                             </div>
@@ -3069,19 +3408,19 @@ export const TransactionsView: React.FC = () => {
                                   [it.id]: currentNum > 0 ? String(currentNum) : '',
                                 }));
                               }}
-                              className="w-32 min-h-[40px] px-2.5 rounded-lg border border-slate-300 text-xs font-mono text-right"
+                              className="w-32 min-h-[40px] px-2.5 rounded-lg border border-sky-400/25 text-xs font-mono text-right"
                             />
                           </div>
                         );
                       })}
 
                       {(payState.hasNonUnitCosts || nonUnitAllocation > 0) && (
-                        <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3 flex items-center justify-between gap-3">
+                        <div className="rounded-xl border border-sky-400/30 bg-sky-500/10 p-3 flex items-center justify-between gap-3">
                           <div className="min-w-0 text-xs">
-                            <p className="font-bold text-[#0A2540]">
+                            <p className="font-bold text-white">
                               Biaya Tambahan (Ongkir / Deposit / Biaya Lain)
                             </p>
-                            <p className="text-slate-600">
+                            <p className="text-slate-300">
                               {nonUnitParts.join(' · ')}
                               {payState.nonUnitRemaining > 0
                                 ? ` · Sisa belum terbayar: ${formatRupiah(payState.nonUnitRemaining)}`
@@ -3104,36 +3443,36 @@ export const TransactionsView: React.FC = () => {
                               setNonUnitAllocation(currentNum);
                               setNonUnitAllocationInput(currentNum > 0 ? String(currentNum) : '');
                             }}
-                            className="w-32 min-h-[40px] px-2.5 rounded-lg border border-sky-300 bg-white text-xs font-mono text-right"
+                            className="w-32 min-h-[40px] px-2.5 rounded-lg border border-sky-400/35 bg-[#131F35] text-xs font-mono text-right"
                           />
                         </div>
                       )}
 
                       <div className="space-y-2">
-                        <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3 text-xs space-y-1 font-mono tabular-nums">
+                        <div className="rounded-xl bg-[#0B1220] border border-sky-400/20 p-3 text-xs space-y-1 font-mono tabular-nums">
                           <div className="flex justify-between">
-                            <span className="font-sans text-slate-600">Batas Maksimal Sampai Lunas</span>
-                            <strong className="text-[#172B4D]">{formatRupiah(maksBayar)}</strong>
+                            <span className="font-sans text-slate-300">Batas Maksimal Sampai Lunas</span>
+                            <strong className="text-slate-100">{formatRupiah(maksBayar)}</strong>
                           </div>
                           <div className="flex justify-between">
-                            <span className="font-sans text-slate-600">Nominal Pembayaran Ini</span>
-                            <strong className={isOverLimit ? 'text-[#EF4444]' : 'text-[#0284C7]'}>
+                            <span className="font-sans text-slate-300">Nominal Pembayaran Ini</span>
+                            <strong className={isOverLimit ? 'text-rose-300' : 'text-cyan-300'}>
                               {formatRupiah(totalBayarIni)}
                             </strong>
                           </div>
                           <div className="flex justify-between">
-                            <span className="font-sans text-slate-600">Total Terbayar Setelah Simpan</span>
-                            <strong className="text-[#10B981]">{formatRupiah(totalTerbayarBaru)}</strong>
+                            <span className="font-sans text-slate-300">Total Terbayar Setelah Simpan</span>
+                            <strong className="text-emerald-300">{formatRupiah(totalTerbayarBaru)}</strong>
                           </div>
                           <div className="flex justify-between">
-                            <span className="font-sans text-slate-600">Sisa Tagihan</span>
-                            <strong className={sisaBaru > 0 ? 'text-[#EF4444]' : 'text-[#10B981]'}>
+                            <span className="font-sans text-slate-300">Sisa Tagihan</span>
+                            <strong className={sisaBaru > 0 ? 'text-rose-300' : 'text-emerald-300'}>
                               {formatRupiah(sisaBaru)}
                             </strong>
                           </div>
                         </div>
                         {isOverLimit && (
-                          <p className="text-[11px] font-semibold text-[#EF4444]">
+                          <p className="text-[11px] font-semibold text-rose-300">
                             Nominal melebihi sisa tagihan. Kurangi alokasi agar total maksimal {formatRupiah(maksBayar)} (Lunas).
                           </p>
                         )}
@@ -3157,16 +3496,16 @@ export const TransactionsView: React.FC = () => {
                   value={payNote}
                   onChange={(e) => setPayNote(e.target.value)}
                   placeholder="Mis. DP 50% via BCA"
-                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 text-sm"
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-sky-400/25 text-sm"
                 />
               </div>
             </div>
-            <div className="px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2">
+            <div className="px-5 py-3.5 border-t border-sky-400/20 flex justify-end gap-2">
               <button
                 type="button"
                 disabled={savingPayment}
                 onClick={() => setShowPaymentModal(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-sm font-semibold disabled:opacity-50"
+                className="min-h-[44px] px-4 rounded-xl border border-sky-400/25 text-sm font-semibold disabled:opacity-50"
               >
                 Batal
               </button>
@@ -3200,9 +3539,9 @@ export const TransactionsView: React.FC = () => {
       {/* Digital Signatures Modal */}
       {showSigModal && selectedTx && (
         <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#172B4D]">Tanda Tangan Digital Transaksi</h3>
+          <div className="w-full max-w-lg bg-[#111B2E] text-[#F8FAFC] border border-sky-400/25 rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-sky-400/20 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-100">Tanda Tangan Digital Transaksi</h3>
               <button
                 type="button"
                 onClick={() => setShowSigModal(false)}
@@ -3217,8 +3556,8 @@ export const TransactionsView: React.FC = () => {
                 value={sigCustomer}
                 onChange={setSigCustomer}
               />
-              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs">
-                <p className="font-semibold text-[#172B4D]">
+              <div className="rounded-xl border border-sky-400/20 bg-[#0B1220] p-3 text-xs">
+                <p className="font-semibold text-slate-100">
                   Snapshot TTD Permanen Petugas ({settings.officerName?.trim() || selectedTx.namaPetugas || 'Belum diatur'})
                 </p>
                 {settings.officerSignature ? (
@@ -3228,13 +3567,13 @@ export const TransactionsView: React.FC = () => {
                     className="mt-2 h-14 object-contain bg-white rounded-lg border border-slate-200 px-2"
                   />
                 ) : (
-                  <p className="text-slate-500 mt-1">
+                  <p className="text-slate-400 mt-1">
                     Belum diatur. Atur Nama &amp; TTD permanen Petugas di menu Pengaturan agar otomatis tampil di PDF.
                   </p>
                 )}
               </div>
-              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs">
-                <p className="font-semibold text-[#172B4D]">Snapshot TTD Permanen Owner</p>
+              <div className="rounded-xl border border-sky-400/20 bg-[#0B1220] p-3 text-xs">
+                <p className="font-semibold text-slate-100">Snapshot TTD Permanen Owner</p>
                 {settings.ownerSignature ? (
                   <img
                     src={settings.ownerSignature}
@@ -3242,17 +3581,17 @@ export const TransactionsView: React.FC = () => {
                     className="mt-2 h-14 object-contain bg-white rounded-lg border border-slate-200 px-2"
                   />
                 ) : (
-                  <p className="text-slate-500 mt-1">
+                  <p className="text-slate-400 mt-1">
                     Belum diatur. Atur TTD permanen Owner di menu Pengaturan agar otomatis tampil di PDF.
                   </p>
                 )}
               </div>
             </div>
-            <div className="px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2">
+            <div className="px-5 py-3.5 border-t border-sky-400/20 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowSigModal(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-sm font-semibold"
+                className="min-h-[44px] px-4 rounded-xl border border-sky-400/25 text-sm font-semibold"
               >
                 Batal
               </button>
@@ -3273,21 +3612,21 @@ export const TransactionsView: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleCreateExtension}
-            className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-xl"
+            className="w-full max-w-md bg-[#111B2E] text-[#F8FAFC] border border-sky-400/25 rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-[#172B4D]">Perpanjangan Sewa</h3>
+            <div className="px-5 py-4 border-b border-sky-400/20 flex items-center justify-between shrink-0">
+              <h3 className="text-base font-bold text-slate-100">Perpanjangan Sewa</h3>
               <button
                 type="button"
                 onClick={() => setShowExtModal(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-slate-300">
                 Membuat invoice lanjutan baru dari <strong>{selectedTx.nomorInvoice}</strong> dan memperbarui jatuh tempo serta progres cicilan Sewa Hak Milik.
               </p>
 
@@ -3299,7 +3638,7 @@ export const TransactionsView: React.FC = () => {
                     value={extDays}
                     onChange={setExtDays}
                     placeholder="30"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
                 <div>
@@ -3308,7 +3647,7 @@ export const TransactionsView: React.FC = () => {
                     value={extNominal}
                     onChange={setExtNominal}
                     placeholder="0"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
               </div>
@@ -3320,7 +3659,7 @@ export const TransactionsView: React.FC = () => {
                     value={extBiayaLain}
                     onChange={setExtBiayaLain}
                     placeholder="0"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
                 <div>
@@ -3329,12 +3668,12 @@ export const TransactionsView: React.FC = () => {
                     value={extBiayaLainNote}
                     onChange={(e) => setExtBiayaLainNote(e.target.value)}
                     placeholder="MIS. ONGKIR/SERVIS/LAINNYA"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                   />
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#0A2540] text-white px-3.5 py-2.5 flex items-center justify-between text-xs">
+              <div className="rounded-xl bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white px-3.5 py-2.5 flex items-center justify-between text-xs">
                 <span className="text-sky-200">Total Tagihan Perpanjangan</span>
                 <strong className="font-mono text-sm">
                   {formatRupiah((Number(extNominal) || 0) + (Number(extBiayaLain) || 0))}
@@ -3342,7 +3681,7 @@ export const TransactionsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+                <label className="block text-xs font-semibold text-slate-100 mb-1.5">
                   Metode Pembayaran Perpanjangan
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -3353,8 +3692,8 @@ export const TransactionsView: React.FC = () => {
                       onClick={() => setExtPayMethod(method)}
                       className={`min-h-[42px] rounded-xl border text-xs font-bold transition-colors ${
                         extPayMethod === method
-                          ? 'border-[#0284C7] bg-[#0284C7] text-white'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                          ? 'border-cyan-400/45 bg-[#0284C7] text-white'
+                          : 'border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-slate-200 hover:bg-[#0B1220]'
                       }`}
                     >
                       {method}
@@ -3363,7 +3702,7 @@ export const TransactionsView: React.FC = () => {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-[#172B4D] cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-slate-100 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={extMarkPaid}
@@ -3388,22 +3727,22 @@ export const TransactionsView: React.FC = () => {
                   value={extNote}
                   onChange={(e) => setExtNote(e.target.value)}
                   placeholder="CATATAN PERPANJANGAN BULAN KE-..."
-                  className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                  className="w-full p-3 rounded-xl border border-sky-400/25 text-sm"
                 />
               </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex justify-end gap-2 shrink-0">
+            <div className="px-5 py-3.5 border-t border-sky-400/20 bg-[#0B1220] flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowExtModal(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold"
+                className="min-h-[44px] px-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm font-semibold"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold hover:bg-[#0369A1]"
+                className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-sm font-semibold hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)]"
               >
                 Buat Perpanjangan
               </button>
@@ -3411,6 +3750,307 @@ export const TransactionsView: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* Form Pengembalian Unit Modal ("Unit Kembali") */}
+      {showReturnModal && selectedTx && (() => {
+        const outcome = SIMPLE_RETURN_OUTCOMES[returnCondition];
+        const selectedReturnItem = selectedTxItems.find((i) => i.unitId === returnUnitId);
+        const txCustomer = data.customers.find((c) => c.id === selectedTx.customerId);
+        const savedCustomerSig = selectedTxSig?.customerSignature || txCustomer?.customerSignature || '';
+        const willCompleteTx =
+          selectedTxItems.length > 0 &&
+          selectedTxItems.every((i) => i.unitId === returnUnitId || returnedUnitIdSet.has(i.unitId));
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => !savingReturn && setShowReturnModal(false)}
+          >
+            <form
+              onSubmit={handleSubmitUnitReturn}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl bg-[#111B2E] text-[#F8FAFC] border border-sky-400/25 rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
+            >
+              <div className="px-5 py-4 border-b border-sky-400/20 flex items-center justify-between shrink-0 bg-gradient-to-r from-[#0D2B59] to-[#0B2046] border border-sky-400/30 text-white">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-mono text-sky-200 truncate">
+                    {selectedTx.nomorInvoice} · {selectedTx.customerNama}
+                  </p>
+                  <h3 className="text-base font-bold flex items-center gap-2">
+                    <RotateCcw className="w-4 h-4 text-amber-400 shrink-0" />
+                    Form Pengembalian Unit
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingReturn}
+                  onClick={() => setShowReturnModal(false)}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-200 hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {/* Unit & Tanggal */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-100 mb-1">
+                      Unit Freezer yang Dikembalikan *
+                    </label>
+                    <select
+                      required
+                      value={returnUnitId}
+                      onChange={(e) => setReturnUnitId(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm bg-[#131F35] font-medium"
+                    >
+                      <option value="">-- Pilih Unit --</option>
+                      {selectedTxItems.map((it) => {
+                        const already = returnedUnitIdSet.has(it.unitId);
+                        return (
+                          <option key={it.id} value={it.unitId} disabled={already}>
+                            {it.kodeUnit} — {it.namaUnit}
+                            {already ? ' (Sudah Kembali)' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-100 mb-1">
+                      Tanggal Pengembalian
+                    </label>
+                    <input
+                      type="date"
+                      value={returnDate}
+                      onChange={(e) => setReturnDate(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-100 mb-1">
+                      Petugas Penerima
+                    </label>
+                    <input
+                      value={returnOfficerName}
+                      onChange={(e) => setReturnOfficerName(e.target.value)}
+                      placeholder="NAMA PETUGAS"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* Kondisi Unit: Baik / Rusak / Hilang */}
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-white">
+                    Status Kondisi Unit yang Dikembalikan *
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setReturnCondition('Baik')}
+                      className={`p-3 rounded-xl border-2 text-left transition-all ${
+                        returnCondition === 'Baik'
+                          ? 'border-emerald-500 bg-emerald-500/15 shadow-xs'
+                          : 'border-sky-400/25 bg-[#0B1220] text-slate-200 hover:border-emerald-400/35'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2
+                          className={`w-4 h-4 shrink-0 ${
+                            returnCondition === 'Baik' ? 'text-emerald-300' : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="text-sm font-bold text-slate-100">Baik</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-300 leading-snug">
+                        Masuk ke <strong className="text-emerald-300">Unit Tersedia</strong> (siap disewakan kembali)
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setReturnCondition('Rusak')}
+                      className={`p-3 rounded-xl border-2 text-left transition-all ${
+                        returnCondition === 'Rusak'
+                          ? 'border-amber-500 bg-amber-500/15 shadow-xs'
+                          : 'border-sky-400/25 bg-[#0B1220] text-slate-200 hover:border-amber-400/35'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Wrench
+                          className={`w-4 h-4 shrink-0 ${
+                            returnCondition === 'Rusak' ? 'text-amber-300' : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="text-sm font-bold text-slate-100">Rusak</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-300 leading-snug">
+                        Masuk ke <strong className="text-amber-300">Unit Maintenance</strong> (tidak bisa disewakan)
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setReturnCondition('Hilang')}
+                      className={`p-3 rounded-xl border-2 text-left transition-all ${
+                        returnCondition === 'Hilang'
+                          ? 'border-red-500 bg-rose-500/15 shadow-xs'
+                          : 'border-sky-400/25 bg-[#0B1220] text-slate-200 hover:border-rose-400/40'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle
+                          className={`w-4 h-4 shrink-0 ${
+                            returnCondition === 'Hilang' ? 'text-rose-300' : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="text-sm font-bold text-slate-100">Hilang</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-300 leading-snug">
+                        Masuk ke <strong className="text-rose-300">Unit Hilang</strong> (perlu tindak lanjut)
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Keterangan Kondisi Unit */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-100 mb-1">
+                    Keterangan Kondisi Unit{' '}
+                    {outcome.noteRequired ? (
+                      <span className="text-rose-300">* (Wajib)</span>
+                    ) : (
+                      <span className="text-slate-400 font-normal">(Opsional)</span>
+                    )}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={returnNote}
+                    onChange={(e) => setReturnNote(e.target.value)}
+                    placeholder={
+                      returnCondition === 'Baik'
+                        ? 'MIS. DINGIN NORMAL, KERANJANG & KUNCI LENGKAP, BODY MULUS...'
+                        : returnCondition === 'Rusak'
+                          ? 'JELASKAN KERUSAKAN (MIS. KOMPRESOR TIDAK DINGIN, KARET PINTU SOBEK, BODY PENYOK)...'
+                          : 'JELASKAN KRONOLOGI / TINDAK LANJUT UNIT HILANG...'
+                    }
+                    className="w-full p-3 rounded-xl border border-sky-400/25 text-sm"
+                  />
+                </div>
+
+                {/* Verifikasi Foto Unit yang Dikembalikan */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-white">
+                      Verifikasi Foto Unit yang Dikembalikan{' '}
+                      {outcome.photoRequired ? (
+                        <span className="text-rose-300">* (Min. 1 foto)</span>
+                      ) : (
+                        <span className="text-slate-400 font-normal">(Opsional untuk unit hilang)</span>
+                      )}
+                    </h4>
+                  </div>
+                  <PhotoUploader
+                    labels={[
+                      outcome.photoRequired ? 'Foto Utama Unit *' : 'Foto Bukti / Lokasi',
+                      'Body / Fisik Unit',
+                      'Bagian Dalam / Kelengkapan',
+                      'Detail Kerusakan / Lainnya',
+                    ]}
+                    values={returnPhotos}
+                    onChange={setReturnPhotos}
+                    entityType="freezer_return"
+                    entityId={returnUnitId || selectedTx.id}
+                    maxBytes={150000}
+                  />
+                </div>
+
+                {/* Tanda Tangan Pelanggan */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">
+                      Tanda Tangan Pelanggan <span className="text-rose-300">*</span>
+                    </span>
+                    {savedCustomerSig && !returnCustomerSig && (
+                      <button
+                        type="button"
+                        onClick={() => setReturnCustomerSig(savedCustomerSig)}
+                        className="text-[11px] font-semibold text-cyan-300 hover:underline"
+                      >
+                        Gunakan TTD Pelanggan Tersimpan
+                      </button>
+                    )}
+                  </div>
+                  <SignaturePad
+                    label={`Tanda Tangan Pelanggan (${selectedTx.customerNama})`}
+                    value={returnCustomerSig}
+                    onChange={setReturnCustomerSig}
+                    height={130}
+                  />
+                </div>
+
+                {/* Automatic Status Routing Preview */}
+                <div
+                  className={`rounded-xl border p-3 text-xs space-y-1 ${
+                    returnCondition === 'Baik'
+                      ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                      : returnCondition === 'Rusak'
+                        ? 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                        : 'bg-rose-500/15 border-rose-400/35 text-rose-200'
+                  }`}
+                >
+                  <p className="font-bold">Dampak Otomatis Setelah Disimpan:</p>
+                  <p>
+                    • Unit{' '}
+                    <strong className="font-mono">{selectedReturnItem?.kodeUnit || '-'}</strong> → Status{' '}
+                    <strong>{outcome.statusUnitBaru}</strong> ({outcome.shortDesc})
+                  </p>
+                  <p>
+                    • Status Transaksi <strong className="font-mono">{selectedTx.nomorInvoice}</strong> →{' '}
+                    <strong>
+                      {willCompleteTx
+                        ? 'Selesai (semua unit telah kembali)'
+                        : `${selectedTx.statusPenyewaan} (masih ada sisa unit belum kembali)`}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-sky-400/20 bg-[#0B1220] flex justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={savingReturn}
+                  onClick={() => setShowReturnModal(false)}
+                  className="min-h-[44px] px-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingReturn}
+                  className={`min-h-[44px] px-5 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60 ${
+                    returnCondition === 'Baik'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : returnCondition === 'Rusak'
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-red-600 hover:bg-red-700'
+                  }`}
+                >
+                  {savingReturn ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  {savingReturn ? 'Menyimpan...' : 'Simpan Unit Kembali'}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {/* Inline PDF Preview Modal (Auto-render A4 pages via PDF.js) */}
       <PdfPreviewModal doc={pdfPreviewDoc} onClose={() => setPdfPreviewDoc(null)} />

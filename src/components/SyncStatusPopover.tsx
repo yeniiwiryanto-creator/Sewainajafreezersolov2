@@ -204,33 +204,33 @@ export const SyncStatusPopover: React.FC<SyncStatusPopoverProps> = ({
         <div
           role="dialog"
           aria-label="Detail Status Sinkronisasi"
-          className="absolute left-0 mt-2 w-[290px] sm:w-[340px] max-w-[calc(100vw-1.5rem)] rounded-xl bg-white text-[#172B4D] border border-slate-200 shadow-xl z-50 overflow-hidden"
+          className="absolute left-0 mt-2 w-[290px] sm:w-[340px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-[#0B152C]/98 backdrop-blur-xl text-[#F8FAFC] border border-sky-400/30 shadow-[0_18px_48px_rgba(0,0,0,0.65)] z-50 overflow-hidden"
         >
           {/* Status & Last Sync Timestamp */}
-          <div className="p-3.5 bg-slate-50/90 border-b border-slate-200 space-y-2">
+          <div className="p-3.5 bg-[#091226] border-b border-white/10 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusMeta.dotClass}`} />
-                <span className="text-xs font-bold text-[#0A2540] truncate">
+                <span className="text-xs font-bold text-white truncate">
                   {statusMeta.panelTitle}
                 </span>
               </div>
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 shrink-0">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 shrink-0">
                 {isOnline ? 'Online' : 'Offline'}
               </span>
             </div>
 
-            <div className="flex items-start gap-2 text-[11px] text-slate-600">
-              <Clock className="w-3.5 h-3.5 text-[#0284C7] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 text-[11px] text-slate-300">
+              <Clock className="w-3.5 h-3.5 text-cyan-300 shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Sinkronisasi Berhasil Terakhir
                 </div>
-                <div className="font-semibold text-[#172B4D] tabular-nums">
+                <div className="font-semibold text-white tabular-nums">
                   {formatFullTimestamp(lastSyncedAt)}
                 </div>
                 {relativeText && (
-                  <div className="text-[10px] text-slate-500">({relativeText})</div>
+                  <div className="text-[10px] text-slate-400">({relativeText})</div>
                 )}
               </div>
             </div>
@@ -239,14 +239,14 @@ export const SyncStatusPopover: React.FC<SyncStatusPopoverProps> = ({
           {/* Pending Synchronization Tasks */}
           <div className="p-3.5 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-[#0A2540]">
+              <span className="text-[11px] font-bold text-sky-100">
                 Tugas Sinkronisasi Tertunda
               </span>
               <span
                 className={`text-[11px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded ${
                   pendingCount > 0
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-emerald-50 text-emerald-700'
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-emerald-500/20 text-emerald-300'
                 }`}
               >
                 {pendingCount}
@@ -254,12 +254,12 @@ export const SyncStatusPopover: React.FC<SyncStatusPopoverProps> = ({
             </div>
 
             {pendingCount === 0 ? (
-              <div className="flex items-center gap-2 rounded-lg bg-emerald-50/70 border border-emerald-100 px-2.5 py-2 text-[11px] text-emerald-800">
-                <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
+              <div className="flex items-center gap-2 rounded-lg bg-emerald-500/15 border border-emerald-400/25 px-2.5 py-2 text-[11px] text-emerald-200">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>Semua data sudah sinkron. Tidak ada antrean tertunda.</span>
               </div>
             ) : (
-              <ul className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg bg-white">
+              <ul className="max-h-56 overflow-y-auto divide-y divide-white/10 border border-white/10 rounded-lg bg-[#081022]">
                 {pendingSyncItems.map((item) => {
                   const isDelete = item.action === 'delete';
                   const colLabel = COLLECTION_LABELS[item.collectionName] || item.collectionName;
@@ -267,23 +267,23 @@ export const SyncStatusPopover: React.FC<SyncStatusPopoverProps> = ({
                   return (
                     <li
                       key={item.id}
-                      className="px-2.5 py-2 flex items-start gap-2 text-[11px] hover:bg-slate-50"
+                      className="px-2.5 py-2 flex items-start gap-2 text-[11px] hover:bg-white/[0.04]"
                     >
                       {isDelete ? (
-                        <Trash2 className="w-3.5 h-3.5 text-[#EF4444] shrink-0 mt-0.5" />
+                        <Trash2 className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
                       ) : (
-                        <UploadCloud className="w-3.5 h-3.5 text-[#0284C7] shrink-0 mt-0.5" />
+                        <UploadCloud className="w-3.5 h-3.5 text-cyan-300 shrink-0 mt-0.5" />
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1.5">
-                          <span className="font-semibold text-[#172B4D] truncate">
+                          <span className="font-semibold text-white truncate">
                             {isDelete ? 'Hapus' : 'Simpan'} {colLabel}
                           </span>
                           <span className="text-[10px] font-mono tabular-nums text-slate-400 shrink-0">
                             {formatShortTime(item.createdAt)}
                           </span>
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate" title={targetLabel}>
+                        <div className="text-[10px] text-slate-400 truncate" title={targetLabel}>
                           {targetLabel}
                         </div>
                       </div>
@@ -295,14 +295,14 @@ export const SyncStatusPopover: React.FC<SyncStatusPopoverProps> = ({
           </div>
 
           {/* Action Footer */}
-          <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+          <div className="px-3.5 py-2.5 bg-[#091226] border-t border-white/10 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => {
                 void onSyncNow();
               }}
               disabled={!isOnline || syncStatus === 'syncing'}
-              className="min-h-[34px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold hover:bg-[#0369A1] disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[34px] px-3 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-500 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
               {syncStatus === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}

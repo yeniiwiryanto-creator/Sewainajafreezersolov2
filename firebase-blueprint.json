@@ -263,9 +263,9 @@
         "tanggalPengembalian": { "type": "string", "maxLength": 32 },
         "kondisiKembali": {
           "type": "string",
-          "enum": ["Baik / Normal", "Baik dengan catatan", "Rusak ringan", "Rusak berat", "Perlu pemeriksaan teknisi"]
+          "enum": ["Baik", "Rusak", "Hilang", "Baik / Normal", "Baik dengan catatan", "Rusak ringan", "Rusak berat", "Perlu pemeriksaan teknisi"]
         },
-        "statusUnitBaru": { "type": "string", "enum": ["Tersedia", "Dalam Perbaikan"] },
+        "statusUnitBaru": { "type": "string", "enum": ["Tersedia", "Maintenance", "Hilang", "Dalam Perbaikan"] },
         "catatanKondisi": { "type": "string", "maxLength": 1000 },
         "fotoSlots": { "type": "array" },
         "customerSignature": { "type": "string", "maxLength": 200000 },

@@ -62,18 +62,18 @@ const EMPTY_UNIT = (userId: string, existingCodes: string[]): FreezerUnit => ({
 });
 
 const STATUS_COLOR: Record<string, string> = {
-  Tersedia: 'text-[#10B981]',
-  Disewa: 'text-[#0284C7]',
-  'Sedang disewa': 'text-[#0284C7]',
-  Dipesan: 'text-[#0284C7]',
-  'Dalam pengiriman': 'text-[#0284C7]',
-  Maintenance: 'text-[#F59E0B]',
-  Perawatan: 'text-[#F59E0B]',
-  'Dalam Perbaikan': 'text-[#F59E0B]',
-  Rusak: 'text-[#EF4444]',
-  Hilang: 'text-[#EF4444]',
-  Dikembalikan: 'text-slate-600',
-  'Tidak Aktif': 'text-slate-500',
+  Tersedia: 'text-emerald-400',
+  Disewa: 'text-sky-300',
+  'Sedang disewa': 'text-sky-300',
+  Dipesan: 'text-sky-300',
+  'Dalam pengiriman': 'text-sky-300',
+  Maintenance: 'text-amber-300',
+  Perawatan: 'text-amber-300',
+  'Dalam Perbaikan': 'text-amber-300',
+  Rusak: 'text-rose-400',
+  Hilang: 'text-rose-400',
+  Dikembalikan: 'text-slate-300',
+  'Tidak Aktif': 'text-slate-400',
 };
 
 export const UnitsView: React.FC = () => {
@@ -318,15 +318,15 @@ export const UnitsView: React.FC = () => {
       {/* Header & Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#172B4D]">Data Unit Freezer</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="text-lg font-bold text-white tracking-tight">Data Unit Freezer</h2>
+          <p className="text-xs text-slate-400">
             Total {data.freezer_units.length} unit inventaris freezer terdaftar
           </p>
         </div>
         <button
           type="button"
           onClick={openCreate}
-          className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] transition-colors whitespace-nowrap shrink-0"
+          className="min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:from-sky-400 hover:to-cyan-400 shadow-[0_0_18px_rgba(56,189,248,0.3)] transition-all whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Tambah Unit
@@ -334,7 +334,7 @@ export const UnitsView: React.FC = () => {
       </div>
 
       {/* Filter & Search */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3">
+      <div className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.35)] p-3.5 space-y-3">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -342,7 +342,7 @@ export const UnitsView: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari kode unit, nama, merek, owner, atau lokasi..."
-            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm focus:outline-none focus:border-[#0284C7] focus:bg-white"
+            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-400 focus:bg-[#0D1B38]"
           />
         </div>
 
@@ -353,10 +353,10 @@ export const UnitsView: React.FC = () => {
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                   statusFilter === st
-                    ? 'bg-[#0A2540] text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-gradient-to-r from-sky-500 to-cyan-500 text-white shadow-[0_0_14px_rgba(56,189,248,0.3)]'
+                    : 'bg-white/[0.06] border border-white/10 text-slate-300 hover:bg-white/[0.12] hover:text-white'
                 }`}
               >
                 {st === 'ALL' ? 'Semua Status' : st}
@@ -368,15 +368,15 @@ export const UnitsView: React.FC = () => {
 
       {/* Units List */}
       {filteredUnits.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-8 text-center">
-          <p className="text-sm font-semibold text-[#172B4D]">Belum ada unit freezer pada filter ini</p>
-          <p className="mt-1 text-xs text-slate-500">
+        <div className="rounded-2xl bg-[#111B2E]/80 border border-dashed border-sky-400/30 p-8 text-center">
+          <p className="text-sm font-semibold text-white">Belum ada unit freezer pada filter ini</p>
+          <p className="mt-1 text-xs text-slate-400">
             Tambahkan unit baru atau impor dari Excel/CSV melalui menu Pengaturan.
           </p>
           <button
             type="button"
             onClick={openCreate}
-            className="mt-4 min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            className="mt-4 min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             Tambah Unit Pertama
@@ -390,10 +390,10 @@ export const UnitsView: React.FC = () => {
             return (
               <div
                 key={u.id}
-                className="rounded-2xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-3"
+                className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_24px_rgba(0,0,0,0.3)] p-4 flex flex-col justify-between gap-3 hover:border-cyan-400/40 transition-colors"
               >
                 <div className="flex gap-3">
-                  <div className="w-20 h-20 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                  <div className="w-20 h-20 rounded-xl bg-[#0B1220] border border-sky-400/20 overflow-hidden shrink-0 flex items-center justify-center">
                     {thumb ? (
                       <img
                         src={thumb}
@@ -402,31 +402,31 @@ export const UnitsView: React.FC = () => {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <span className="text-xs font-mono font-bold text-slate-400">
+                      <span className="text-xs font-mono font-bold text-cyan-300/80">
                         {u.kapasitasLiter || 0}L
                       </span>
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="font-mono font-bold text-[#0A2540]">{u.kodeUnit}</span>
-                      <span className="text-slate-300">·</span>
-                      <span className={`font-semibold ${STATUS_COLOR[u.statusUnit] || 'text-slate-600'}`}>
+                      <span className="font-mono font-bold text-cyan-300">{u.kodeUnit}</span>
+                      <span className="text-slate-600">·</span>
+                      <span className={`font-semibold ${STATUS_COLOR[u.statusUnit] || 'text-slate-300'}`}>
                         {u.statusUnit}
                       </span>
                     </div>
-                    <h3 className="text-sm font-bold text-[#172B4D] truncate mt-0.5">{u.namaUnit}</h3>
-                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                    <h3 className="text-sm font-bold text-white truncate mt-0.5">{u.namaUnit}</h3>
+                    <p className="text-xs text-slate-300 truncate mt-0.5">
                       {u.jenisUnit} · {u.merek || '-'} {u.model || ''} · {u.kapasitasLiter || 0} L
                     </p>
-                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                    <p className="text-xs text-slate-400 truncate mt-0.5">
                       Lokasi: {u.lokasiUnit || '-'} · Owner: {u.owner || '-'}
                     </p>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                  <div className="font-mono tabular-nums text-slate-600 truncate">
+                <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
+                  <div className="font-mono tabular-nums text-sky-200 truncate">
                     {defaultPrice
                       ? `${formatRupiah(defaultPrice.harga)} / ${defaultPrice.durasiHari}hr`
                       : 'Tarif sewa belum diatur'}
@@ -437,7 +437,7 @@ export const UnitsView: React.FC = () => {
                         href={buildGoogleMapsUrl(u.gpsLat, u.gpsLng)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[40px] min-w-[40px] rounded-lg border border-slate-200 text-[#0284C7] hover:bg-sky-50 flex items-center justify-center"
+                        className="min-h-[40px] min-w-[40px] rounded-lg border border-sky-400/30 bg-sky-500/15 text-cyan-300 hover:bg-sky-500/25 flex items-center justify-center"
                         aria-label="Buka Google Maps"
                       >
                         <ExternalLink className="w-4 h-4" />
@@ -446,7 +446,7 @@ export const UnitsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openEdit(u)}
-                      className="min-h-[40px] px-3 rounded-lg border border-slate-200 text-[#172B4D] font-semibold inline-flex items-center gap-1.5 hover:bg-slate-50"
+                      className="min-h-[40px] px-3 rounded-lg border border-sky-400/25 bg-white/[0.06] text-sky-100 font-semibold inline-flex items-center gap-1.5 hover:bg-white/[0.12] cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       Edit
@@ -454,7 +454,7 @@ export const UnitsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleDelete(u)}
-                      className="min-h-[40px] min-w-[40px] rounded-lg border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center"
+                      className="min-h-[40px] min-w-[40px] rounded-lg border border-rose-400/25 bg-rose-500/10 text-rose-300 hover:text-rose-200 hover:bg-rose-500/25 flex items-center justify-center cursor-pointer"
                       aria-label="Hapus unit"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -469,17 +469,17 @@ export const UnitsView: React.FC = () => {
 
       {/* Full Unit Form Modal */}
       {editingUnit && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
+            className="w-full max-w-2xl bg-[#111B2E] text-[#F8FAFC] border border-sky-400/25 rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-[0_24px_65px_rgba(0,0,0,0.7)]"
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+            <div className="px-5 py-4 border-b border-white/10 bg-[#0B1220] flex items-center justify-between shrink-0">
               <div>
-                <h3 className="text-base font-bold text-[#172B4D]">
+                <h3 className="text-base font-bold text-white">
                   {isNew ? 'Tambah Unit Freezer Baru' : `Edit Unit ${editingUnit.kodeUnit}`}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-400">
                   {isNew
                     ? 'Kode unit unik terisi otomatis dari sistem. Lengkapi spesifikasi & tarif sewa.'
                     : 'Perbarui spesifikasi, daftar harga sewa, dan informasi unit.'}
@@ -488,7 +488,7 @@ export const UnitsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingUnit(null)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-white/10 hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -499,11 +499,11 @@ export const UnitsView: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">
+                    <label className="text-xs font-semibold text-sky-100">
                       Kode Unit (Unik Otomatis) *
                     </label>
                     {isNew && (
-                      <span className="text-[10px] font-semibold text-[#0284C7]">Auto-Sistem</span>
+                      <span className="text-[10px] font-semibold text-cyan-300">Auto-Sistem</span>
                     )}
                   </div>
                   <input
@@ -517,13 +517,13 @@ export const UnitsView: React.FC = () => {
                     placeholder="FRZ-SOC-0001"
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm font-mono font-bold ${
                       isNew
-                        ? 'border-slate-200 bg-slate-50 text-[#0A2540]'
-                        : 'border-slate-300 bg-white'
+                        ? 'border-sky-400/20 bg-[#0B1220] text-cyan-300'
+                        : 'border-sky-400/25 bg-[#0B1220] text-white'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nama Unit *</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Nama Unit *</label>
                   <input
                     required
                     maxLength={200}
@@ -532,11 +532,11 @@ export const UnitsView: React.FC = () => {
                       setEditingUnit((prev) => (prev ? { ...prev, namaUnit: e.target.value } : prev))
                     }
                     placeholder="Contoh: Gea AB-318R 300L"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-sm focus:outline-none focus:border-sky-400"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Jenis Unit</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Jenis Unit</label>
                   <select
                     value={editingUnit.jenisUnit}
                     onChange={(e) =>
@@ -544,7 +544,7 @@ export const UnitsView: React.FC = () => {
                         prev ? { ...prev, jenisUnit: e.target.value as FreezerUnit['jenisUnit'] } : prev
                       )
                     }
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
                   >
                     {UNIT_KINDS.map((k) => (
                       <option key={k} value={k}>
@@ -554,7 +554,7 @@ export const UnitsView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Status Unit</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Status Unit</label>
                   <select
                     value={editingUnit.statusUnit}
                     onChange={(e) =>
@@ -562,7 +562,7 @@ export const UnitsView: React.FC = () => {
                         prev ? { ...prev, statusUnit: e.target.value as UnitStatus } : prev
                       )
                     }
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
                   >
                     {UNIT_STATUSES.map((s) => (
                       <option key={s} value={s}>
@@ -572,7 +572,7 @@ export const UnitsView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Merek Unit</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Merek Unit</label>
                   <select
                     value={brandMode}
                     onChange={(e) => {
@@ -590,7 +590,7 @@ export const UnitsView: React.FC = () => {
                         setEditingUnit((prev) => (prev ? { ...prev, merek: val } : prev));
                       }
                     }}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm focus:outline-none focus:border-sky-400"
                   >
                     {UNIT_BRAND_PRESETS.map((brand) => (
                       <option key={brand} value={brand}>
@@ -607,12 +607,12 @@ export const UnitsView: React.FC = () => {
                         setEditingUnit((prev) => (prev ? { ...prev, merek: e.target.value } : prev))
                       }
                       placeholder="Ketik nama merek unit..."
-                      className="mt-2 w-full min-h-[42px] px-3 rounded-xl border border-[#0284C7] text-sm bg-sky-50/30"
+                      className="mt-2 w-full min-h-[42px] px-3 rounded-xl border border-cyan-400/50 text-sm bg-sky-500/15 text-white placeholder:text-slate-400"
                     />
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Model</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Model</label>
                   <input
                     maxLength={120}
                     value={editingUnit.model}
@@ -620,22 +620,22 @@ export const UnitsView: React.FC = () => {
                       setEditingUnit((prev) => (prev ? { ...prev, model: e.target.value } : prev))
                     }
                     placeholder="AB-318-R"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nomor Seri</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Nomor Seri</label>
                   <input
                     maxLength={120}
                     value={editingUnit.nomorSeri}
                     onChange={(e) =>
                       setEditingUnit((prev) => (prev ? { ...prev, nomorSeri: e.target.value } : prev))
                     }
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kapasitas (Liter)</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Kapasitas (Liter)</label>
                   <NominalInput
                     value={editingUnit.kapasitasLiter}
                     onChange={(val) =>
@@ -644,29 +644,29 @@ export const UnitsView: React.FC = () => {
                       )
                     }
                     placeholder="Contoh: 200"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Owner / Investor</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Owner / Investor</label>
                   <input
                     maxLength={120}
                     value={editingUnit.owner}
                     onChange={(e) =>
                       setEditingUnit((prev) => (prev ? { ...prev, owner: e.target.value } : prev))
                     }
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kategori Sheet</label>
+                  <label className="block text-xs font-semibold text-sky-100 mb-1">Kategori Sheet</label>
                   <input
                     maxLength={120}
                     value={editingUnit.kategoriSheet}
                     onChange={(e) =>
                       setEditingUnit((prev) => (prev ? { ...prev, kategoriSheet: e.target.value } : prev))
                     }
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm"
                   />
                 </div>
               </div>
@@ -674,13 +674,13 @@ export const UnitsView: React.FC = () => {
               {/* Lokasi, Kondisi & GPS + Foto (hanya tampil saat edit unit lama, dihapus saat tambah unit baru) */}
               {!isNew && (
                 <>
-                  <div className="pt-4 border-t border-slate-200 space-y-3">
+                  <div className="pt-4 border-t border-white/10 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-xs font-bold text-[#0A2540]">Lokasi, Kondisi &amp; GPS Pemasangan</h4>
+                      <h4 className="text-xs font-bold text-cyan-300">Lokasi, Kondisi &amp; GPS Pemasangan</h4>
                       <button
                         type="button"
                         onClick={handleCaptureGps}
-                        className="min-h-[40px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                        className="min-h-[40px] px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
                       >
                         <Crosshair className="w-3.5 h-3.5" />
                         Ambil GPS
@@ -688,54 +688,54 @@ export const UnitsView: React.FC = () => {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-semibold text-[#172B4D] mb-1">Lokasi Unit</label>
+                        <label className="block text-xs font-semibold text-sky-100 mb-1">Lokasi Unit</label>
                         <input
                           maxLength={500}
                           value={editingUnit.lokasiUnit}
                           onChange={(e) =>
                             setEditingUnit((prev) => (prev ? { ...prev, lokasiUnit: e.target.value } : prev))
                           }
-                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kondisi Unit</label>
+                        <label className="block text-xs font-semibold text-sky-100 mb-1">Kondisi Unit</label>
                         <input
                           maxLength={300}
                           value={editingUnit.kondisiUnit}
                           onChange={(e) =>
                             setEditingUnit((prev) => (prev ? { ...prev, kondisiUnit: e.target.value } : prev))
                           }
-                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-[#172B4D] mb-1">Latitude GPS</label>
+                        <label className="block text-xs font-semibold text-sky-100 mb-1">Latitude GPS</label>
                         <DecimalInput
                           value={editingUnit.gpsLat}
                           onChange={(val) =>
                             setEditingUnit((prev) => (prev ? { ...prev, gpsLat: val } : prev))
                           }
                           placeholder="-7.5666"
-                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-sm font-mono"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-[#172B4D] mb-1">Longitude GPS</label>
+                        <label className="block text-xs font-semibold text-sky-100 mb-1">Longitude GPS</label>
                         <DecimalInput
                           value={editingUnit.gpsLng}
                           onChange={(val) =>
                             setEditingUnit((prev) => (prev ? { ...prev, gpsLng: val } : prev))
                           }
                           placeholder="110.8167"
-                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-sm font-mono"
                         />
                       </div>
                     </div>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-200 space-y-2">
-                    <h4 className="text-xs font-bold text-[#0A2540]">4 Slot Foto Dokumentasi Unit</h4>
+                  <div className="pt-4 border-t border-white/10 space-y-2">
+                    <h4 className="text-xs font-bold text-cyan-300">4 Slot Foto Dokumentasi Unit</h4>
                     <PhotoUploader
                       labels={['Tampak Depan', 'Bagian Dalam', 'Label / Nomor Seri', 'Kondisi Fisik / Mesin']}
                       values={editingUnit.fotoSlots || ['', '', '', '']}
@@ -750,9 +750,9 @@ export const UnitsView: React.FC = () => {
               )}
 
               {/* Daftar Harga Sewa per Unit */}
-              <div className="pt-4 border-t border-slate-200 space-y-3">
-                <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                  <DollarSign className="w-4 h-4 text-[#0284C7]" />
+              <div className="pt-4 border-t border-white/10 space-y-3">
+                <h4 className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                  <DollarSign className="w-4 h-4 text-cyan-300" />
                   Pengaturan Daftar Harga Sewa Unit
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -761,12 +761,12 @@ export const UnitsView: React.FC = () => {
                     value={tierDays}
                     onChange={setTierDays}
                     placeholder="Durasi (hari)"
-                    className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                    className="min-h-[42px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-xs font-mono"
                   />
                   <select
                     value={tierProgram}
                     onChange={(e) => setTierProgram(e.target.value as RentalProgram)}
-                    className="min-h-[42px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                    className="min-h-[42px] px-2.5 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-xs"
                   >
                     <option value="Sewa Reguler">Sewa Reguler</option>
                     <option value="Sewa Hak Milik">Sewa Hak Milik</option>
@@ -775,27 +775,27 @@ export const UnitsView: React.FC = () => {
                     value={tierPrice}
                     onChange={setTierPrice}
                     placeholder="Harga (Rp)"
-                    className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                    className="min-h-[42px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-500 text-xs font-mono"
                   />
                   <button
                     type="button"
                     onClick={addPriceTier}
-                    className="min-h-[42px] rounded-xl bg-[#0A2540] text-white text-xs font-semibold hover:bg-[#0284C7]"
+                    className="min-h-[42px] rounded-xl bg-sky-600 text-white text-xs font-semibold hover:bg-sky-500 cursor-pointer"
                   >
                     + Tambah Tarif
                   </button>
                 </div>
 
                 {(editingUnit.priceList || []).length > 0 && (
-                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  <div className="divide-y divide-white/10 rounded-xl border border-sky-400/20 bg-[#0B1220]">
                     {editingUnit.priceList.map((tier) => (
                       <div key={tier.id} className="px-3 py-2.5 flex items-center justify-between text-xs">
                         <div>
-                          <span className="font-semibold text-[#172B4D]">{tier.programSewa}</span>
-                          <span className="text-slate-400"> · </span>
-                          <span className="font-mono">{tier.durasiHari} hari</span>
-                          <span className="text-slate-400"> · </span>
-                          <strong className="font-mono text-[#0284C7]">{formatRupiah(tier.harga)}</strong>
+                          <span className="font-semibold text-white">{tier.programSewa}</span>
+                          <span className="text-slate-500"> · </span>
+                          <span className="font-mono text-slate-300">{tier.durasiHari} hari</span>
+                          <span className="text-slate-500"> · </span>
+                          <strong className="font-mono text-cyan-300">{formatRupiah(tier.harga)}</strong>
                         </div>
                         <button
                           type="button"
@@ -809,7 +809,7 @@ export const UnitsView: React.FC = () => {
                                 : prev
                             )
                           }
-                          className="text-red-500 hover:underline px-2 py-1"
+                          className="text-rose-400 hover:underline px-2 py-1"
                         >
                           Hapus
                         </button>
@@ -820,24 +820,24 @@ export const UnitsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B4D] mb-1">Catatan Tambahan</label>
+                <label className="block text-xs font-semibold text-sky-100 mb-1">Catatan Tambahan</label>
                 <textarea
                   rows={2}
                   value={editingUnit.catatan}
                   onChange={(e) =>
                     setEditingUnit((prev) => (prev ? { ...prev, catatan: e.target.value } : prev))
                   }
-                  className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                  className="w-full p-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white text-sm"
                 />
               </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-between gap-2 shrink-0">
+            <div className="px-5 py-3.5 border-t border-white/10 bg-[#0B1220] flex items-center justify-between gap-2 shrink-0">
               {!isNew ? (
                 <button
                   type="button"
                   onClick={() => handleDelete(editingUnit)}
-                  className="min-h-[44px] px-3 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
+                  className="min-h-[44px] px-3 rounded-xl text-sm font-semibold text-rose-400 hover:bg-rose-500/15 inline-flex items-center gap-1.5"
                 >
                   <Trash2 className="w-4 h-4" />
                   Hapus
@@ -849,14 +849,14 @@ export const UnitsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setEditingUnit(null)}
-                  className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700"
+                  className="min-h-[44px] px-4 rounded-xl border border-white/15 bg-white/[0.06] text-sm font-semibold text-slate-200 hover:bg-white/10"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0369A1] disabled:opacity-60"
+                  className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-white text-sm font-semibold inline-flex items-center gap-2 hover:from-sky-400 hover:to-cyan-400 shadow-[0_0_16px_rgba(56,189,248,0.3)] disabled:opacity-60"
                 >
                   <Save className="w-4 h-4" />
                   {saving ? 'Menyimpan...' : 'Simpan Unit'}

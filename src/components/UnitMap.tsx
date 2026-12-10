@@ -147,22 +147,22 @@ export const UnitMap: React.FC<UnitMapProps> = ({ points, height = 280 }) => {
       <div
         ref={containerRef}
         style={{ height: `${height}px` }}
-        className="w-full rounded-xl border border-slate-200 overflow-hidden z-0 relative bg-slate-100"
+        className="w-full rounded-xl border border-sky-400/25 overflow-hidden z-0 relative bg-[#091226]"
       />
 
       {points.length === 0 ? (
-        <p className="text-xs text-slate-500">
-          Belum ada unit sewa aktif dengan koordinat GPS. Rekam GPS melalui menu <strong>Lokasi Penggunaan Freezer</strong> atau saat menambah transaksi.
+        <p className="text-xs text-slate-400">
+          Belum ada unit sewa aktif dengan koordinat GPS. Rekam GPS melalui menu <strong className="text-slate-200">Lokasi Penggunaan Freezer</strong> atau saat menambah transaksi.
         </p>
       ) : (
-        <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl bg-white">
+        <div className="divide-y divide-white/10 border border-sky-400/20 rounded-xl bg-[#091329]/85">
           {points.map((p) => (
             <div key={p.id} className="p-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#172B4D] truncate">
+                <div className="text-xs font-bold text-white truncate">
                   {p.kodeUnit} · {p.namaUnit}
                 </div>
-                <div className="text-xs text-slate-500 truncate">
+                <div className="text-xs text-slate-400 truncate">
                   {p.customerNama ? `${p.customerNama} · ` : ''}
                   {p.lokasi || 'Koordinat GPS aktif'}
                 </div>
@@ -174,7 +174,7 @@ export const UnitMap: React.FC<UnitMapProps> = ({ points, height = 280 }) => {
                 href={buildGoogleMapsUrl(p.lat, p.lng)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#0284C7] hover:bg-sky-50 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-sky-400/30 bg-sky-500/15 text-xs font-semibold text-cyan-200 hover:bg-sky-500/25 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
               >
                 <MapPin className="w-3.5 h-3.5" />
                 Maps

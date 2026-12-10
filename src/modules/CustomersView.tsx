@@ -951,21 +951,21 @@ export const CustomersView: React.FC = () => {
 
   const getFieldHighlight = (ocrKey: keyof Omit<KtpOcrResult, 'isValidKtp'>) => {
     const f = ocrConfidence[ocrKey];
-    if (!f) return 'border-slate-300';
-    if (f.confidence < 80 && f.confidence >= 50) return 'border-[#F59E0B] bg-amber-50/70';
-    if (f.confidence >= 80) return 'border-[#10B981]/60 bg-emerald-50/30';
-    return 'border-slate-300';
+    if (!f) return 'border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400';
+    if (f.confidence < 80 && f.confidence >= 50) return 'border-amber-400/60 bg-amber-500/15 text-amber-100 placeholder:text-slate-400';
+    if (f.confidence >= 80) return 'border-emerald-400/50 bg-emerald-500/12 text-emerald-100 placeholder:text-slate-400';
+    return 'border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400';
   };
 
   const getConfidenceNote = (ocrKey: keyof Omit<KtpOcrResult, 'isValidKtp'>) => {
     const f = ocrConfidence[ocrKey];
     if (!f) return null;
     if (f.confidence >= 80) {
-      return <span className="text-[11px] text-[#10B981] font-mono">OCR {f.confidence}%</span>;
+      return <span className="text-[11px] text-emerald-300 font-mono">OCR {f.confidence}%</span>;
     }
     if (f.confidence >= 50) {
       return (
-        <span className="text-[11px] text-[#B45309] font-medium">
+        <span className="text-[11px] text-amber-300 font-medium">
           Periksa ulang (OCR {f.confidence}%)
         </span>
       );
@@ -980,8 +980,8 @@ export const CustomersView: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#172B4D]">Data Pelanggan</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="text-lg font-bold text-slate-100">Data Pelanggan</h2>
+          <p className="text-xs text-slate-400">
             Total {data.customers.length} pelanggan · {mappedCustomerPoints.length} bertitik GPS · Scan OCR e-KTP
           </p>
         </div>
@@ -991,17 +991,17 @@ export const CustomersView: React.FC = () => {
             onClick={() => setShowOverviewMap((v) => !v)}
             className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               showOverviewMap
-                ? 'bg-[#0A2540] border-[#0A2540] text-white'
-                : 'bg-white border-slate-300 text-[#0A2540] hover:bg-slate-50'
+                ? 'bg-gradient-to-r from-sky-500 to-cyan-500 border-cyan-300/40 text-white shadow-[0_0_14px_rgba(56,189,248,0.3)]'
+                : 'bg-[#111B2E] border-sky-400/25 text-white hover:bg-white/10'
             }`}
           >
-            <MapPin className="w-4 h-4 text-[#0284C7]" />
+            <MapPin className="w-4 h-4 text-cyan-300" />
             {showOverviewMap ? 'Tutup Peta' : `Peta Pelanggan (${mappedCustomerPoints.length})`}
           </button>
           <button
             type="button"
             onClick={openCreate}
-            className="min-h-[44px] px-4 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)] whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             Tambah Pelanggan
@@ -1011,14 +1011,14 @@ export const CustomersView: React.FC = () => {
 
       {/* Interactive Overview Google Map for Customers */}
       {showOverviewMap && (
-        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5">
+        <div className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-4 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-[#0A2540] flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-[#0284C7]" />
+              <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-cyan-300" />
                 Peta Interaktif Lokasi Pelanggan (OpenStreetMap)
               </h3>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-400">
                 Klik marker untuk detail pelanggan, atau tahan &amp; geser marker langsung untuk koreksi koordinat.
               </p>
             </div>
@@ -1038,7 +1038,7 @@ export const CustomersView: React.FC = () => {
       )}
 
       {/* Search */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
+      <div className="bg-[#111B2E]/90 backdrop-blur-md rounded-2xl border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-3.5">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -1046,16 +1046,16 @@ export const CustomersView: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari nama, NIK 16 digit, kode pelanggan, WA, atau lokasi usaha..."
-            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm focus:outline-none focus:border-[#0284C7] focus:bg-white"
+            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm focus:outline-none focus:border-sky-400 focus:bg-[#0B1836]"
           />
         </div>
       </div>
 
       {/* Customer Cards */}
       {filtered.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-8 text-center">
-          <p className="text-sm font-semibold text-[#172B4D]">Belum ada data pelanggan</p>
-          <p className="mt-1 text-xs text-slate-500">
+        <div className="rounded-2xl bg-[#111B2E]/80 backdrop-blur-md border border-dashed border-sky-400/25 p-8 text-center">
+          <p className="text-sm font-semibold text-slate-100">Belum ada data pelanggan</p>
+          <p className="mt-1 text-xs text-slate-400">
             Tambahkan pelanggan baru secara manual atau gunakan Scan e-KTP otomatis.
           </p>
           <button
@@ -1077,10 +1077,10 @@ export const CustomersView: React.FC = () => {
             return (
               <div
                 key={c.id}
-                className="rounded-2xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-3"
+                className="rounded-2xl bg-[#111B2E]/90 backdrop-blur-md border border-sky-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.32)] p-4 flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start gap-3">
-                  <div className="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                  <div className="w-14 h-14 rounded-xl bg-white/10 border border-sky-400/20 overflow-hidden shrink-0 flex items-center justify-center">
                     {c.fotoPelanggan ? (
                       <img
                         src={c.fotoPelanggan}
@@ -1093,28 +1093,28 @@ export const CustomersView: React.FC = () => {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-mono text-slate-500">
+                    <div className="text-xs font-mono text-slate-400">
                       {c.kodePelanggan} · {activeCount > 0 ? `${activeCount} sewa aktif` : `${custTxs.length} transaksi`}
                     </div>
-                    <h3 className="text-sm font-bold text-[#172B4D] truncate">{c.nama}</h3>
-                    <p className="text-xs font-mono text-slate-600 truncate">
+                    <h3 className="text-sm font-bold text-slate-100 truncate">{c.nama}</h3>
+                    <p className="text-xs font-mono text-slate-300 truncate">
                       NIK: {c.nik || '-'} · WA: {c.noWa || c.noHp || '-'}
                     </p>
-                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                    <p className="text-xs text-slate-400 truncate mt-0.5">
                       {c.namaUsaha ? `${c.namaUsaha} — ` : ''}
                       {c.lokasiPenggunaanDefault || c.alamatKtp || '-'}
                     </p>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
                         navigateWithIntent({ tab: 'transactions', action: `new-for-customer:${c.id}` })
                       }
-                      className="min-h-[38px] px-2.5 rounded-lg bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#0369A1]"
+                      className="min-h-[38px] px-2.5 rounded-lg bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-xs font-semibold inline-flex items-center gap-1 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)]"
                     >
                       <Receipt className="w-3.5 h-3.5" />
                       Sewa Baru
@@ -1124,7 +1124,7 @@ export const CustomersView: React.FC = () => {
                         href={buildWhatsAppLink(c.noWa, `Halo ${c.nama}, ini dari SEWAin Aja Freezer SOC.`)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[38px] px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#10B981] hover:bg-emerald-50 inline-flex items-center gap-1"
+                        className="min-h-[38px] px-2.5 rounded-lg border border-sky-400/20 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 inline-flex items-center gap-1"
                       >
                         WA
                         <ExternalLink className="w-3 h-3" />
@@ -1135,14 +1135,14 @@ export const CustomersView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSelectedDetail(c)}
-                      className="min-h-[38px] px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+                      className="min-h-[38px] px-2.5 rounded-lg border border-sky-400/20 text-xs font-semibold text-slate-100 hover:bg-white/10"
                     >
                       Timeline
                     </button>
                     <button
                       type="button"
                       onClick={() => openEdit(c)}
-                      className="min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center"
+                      className="min-h-[38px] min-w-[38px] rounded-lg border border-sky-400/20 text-slate-300 hover:bg-white/10 flex items-center justify-center"
                       aria-label="Edit pelanggan"
                     >
                       <Edit3 className="w-4 h-4" />
@@ -1150,7 +1150,7 @@ export const CustomersView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setDeletingCustomer(c)}
-                      className="min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center"
+                      className="min-h-[38px] min-w-[38px] rounded-lg border border-sky-400/20 text-slate-400 hover:text-rose-300 hover:bg-rose-500/20 flex items-center justify-center"
                       aria-label="Hapus pelanggan"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -1166,22 +1166,22 @@ export const CustomersView: React.FC = () => {
       {/* Customer Detail & Timeline Modal */}
       {selectedDetail && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setSelectedDetail(null)}
         >
           <div
-            className="w-full max-w-xl bg-white rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            className="w-full max-w-xl bg-[#131F35] rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-sky-400/20 flex items-center justify-between">
               <div>
-                <p className="text-xs font-mono text-[#0284C7]">{selectedDetail.kodePelanggan}</p>
-                <h3 className="text-base font-bold text-[#172B4D]">{selectedDetail.nama}</h3>
+                <p className="text-xs font-mono text-cyan-300">{selectedDetail.kodePelanggan}</p>
+                <h3 className="text-base font-bold text-slate-100">{selectedDetail.nama}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedDetail(null)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1234,9 +1234,9 @@ export const CustomersView: React.FC = () => {
                       },
                     });
                   }}
-                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-[#172B4D] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50"
+                  className="min-h-[42px] px-3 rounded-xl border border-sky-400/25 text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-white/10"
                 >
-                  <FileText className="w-4 h-4 text-[#0284C7]" />
+                  <FileText className="w-4 h-4 text-cyan-300" />
                   Lihat / Cetak Kontrak
                 </button>
                 <button
@@ -1259,15 +1259,15 @@ export const CustomersView: React.FC = () => {
                       action: 'open-payment',
                     });
                   }}
-                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 text-[#172B4D] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50"
+                  className="min-h-[42px] px-3 rounded-xl border border-sky-400/25 text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-white/10"
                 >
-                  <Wallet className="w-4 h-4 text-[#10B981]" />
+                  <Wallet className="w-4 h-4 text-emerald-300" />
                   Alokasi Bayar
                 </button>
               </div>
 
               {/* Biodata & Lokasi */}
-              <div className="rounded-xl border border-slate-200 p-3.5 text-xs space-y-1.5">
+              <div className="rounded-xl border border-sky-400/20 p-3.5 text-xs space-y-1.5">
                 <p><strong>NIK:</strong> <span className="font-mono">{selectedDetail.nik || '-'}</span></p>
                 <p><strong>TTL:</strong> {selectedDetail.tempatLahir || '-'}, {selectedDetail.tanggalLahir || '-'} ({selectedDetail.jenisKelamin || '-'})</p>
                 <p><strong>HP / WA:</strong> <span className="font-mono">{selectedDetail.noHp || '-'} / {selectedDetail.noWa || '-'}</span></p>
@@ -1292,7 +1292,7 @@ export const CustomersView: React.FC = () => {
                   return (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
                       {typeof effLat === 'number' && typeof effLng === 'number' && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0284C7]">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/15 border border-sky-400/30 px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
                           <MapPin className="w-3 h-3" />
                           {effLat.toFixed(6)}, {effLng.toFixed(6)}
                         </span>
@@ -1302,7 +1302,7 @@ export const CustomersView: React.FC = () => {
                           href={effUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[#0284C7] font-semibold underline"
+                          className="inline-flex items-center gap-1 text-cyan-300 font-semibold underline"
                         >
                           Buka Lokasi di OpenStreetMap <ExternalLink className="w-3 h-3" />
                         </a>
@@ -1311,8 +1311,8 @@ export const CustomersView: React.FC = () => {
                   );
                 })()}
                 {selectedDetail.customerSignature && (
-                  <div className="pt-2 border-t border-slate-100">
-                    <p className="text-[11px] font-semibold text-slate-600 mb-1">
+                  <div className="pt-2 border-t border-white/10">
+                    <p className="text-[11px] font-semibold text-slate-300 mb-1">
                       Tanda Tangan Digital Pelanggan:
                     </p>
                     <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1.5">
@@ -1327,14 +1327,14 @@ export const CustomersView: React.FC = () => {
               </div>
 
               {/* Interactive Draggable Google Map for Default Freezer Usage Location */}
-              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2.5">
+              <div className="rounded-xl border border-sky-400/20 bg-[#0B1220] p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-cyan-300" />
                       Peta Lokasi Penggunaan Freezer Default (Pin Dapat Digeser)
                     </h4>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-400">
                       Geser marker, klik peta, atau ubah angka Latitude/Longitude untuk menyesuaikan titik pemasangan default.
                     </p>
                   </div>
@@ -1352,7 +1352,7 @@ export const CustomersView: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                       Latitude Lokasi Default
                     </label>
                     <DecimalInput
@@ -1373,11 +1373,11 @@ export const CustomersView: React.FC = () => {
                         });
                       }}
                       placeholder="-7.566600"
-                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                       Longitude Lokasi Default
                     </label>
                     <DecimalInput
@@ -1398,7 +1398,7 @@ export const CustomersView: React.FC = () => {
                         });
                       }}
                       placeholder="110.816700"
-                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                     />
                   </div>
                 </div>
@@ -1426,7 +1426,7 @@ export const CustomersView: React.FC = () => {
 
               {/* Timeline Aktivitas Pelanggan */}
               <div className="space-y-2.5">
-                <h4 className="text-xs font-bold text-[#0A2540]">Timeline Aktivitas Pelanggan</h4>
+                <h4 className="text-xs font-bold text-white">Timeline Aktivitas Pelanggan</h4>
                 {(() => {
                   const txs = data.transactions.filter((t) => t.customerId === selectedDetail.id);
                   const pays = data.payment_proofs.filter((p) => p.customerId === selectedDetail.id);
@@ -1453,15 +1453,15 @@ export const CustomersView: React.FC = () => {
                   ].sort((a, b) => b.date.localeCompare(a.date));
 
                   if (events.length === 0) {
-                    return <p className="text-xs text-slate-500">Belum ada riwayat transaksi atau pembayaran.</p>;
+                    return <p className="text-xs text-slate-400">Belum ada riwayat transaksi atau pembayaran.</p>;
                   }
                   return (
-                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    <div className="divide-y divide-white/10 rounded-xl border border-sky-400/20">
                       {events.map((ev) => (
                         <div key={ev.id} className="p-3 text-xs">
                           <p className="font-mono text-slate-400">{formatDateId(ev.date)}</p>
-                          <p className="font-semibold text-[#172B4D] mt-0.5">{ev.title}</p>
-                          <p className="text-slate-600">{ev.desc}</p>
+                          <p className="font-semibold text-slate-100 mt-0.5">{ev.title}</p>
+                          <p className="text-slate-300">{ev.desc}</p>
                         </div>
                       ))}
                     </div>
@@ -1470,11 +1470,11 @@ export const CustomersView: React.FC = () => {
               </div>
             </div>
 
-            <div className="px-5 py-3 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-between gap-2 shrink-0">
+            <div className="px-5 py-3 border-t border-sky-400/20 bg-[#0B1220] flex items-center justify-between gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setDeletingCustomer(selectedDetail)}
-                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 inline-flex items-center gap-1.5"
+                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold text-rose-300 hover:bg-rose-500/20 inline-flex items-center gap-1.5"
               >
                 <Trash2 className="w-4 h-4" />
                 Hapus Pelanggan
@@ -1486,7 +1486,7 @@ export const CustomersView: React.FC = () => {
                   setSelectedDetail(null);
                   openEdit(target);
                 }}
-                className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1]"
+                className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)]"
               >
                 <Edit3 className="w-4 h-4" />
                 Edit Biodata
@@ -1498,17 +1498,17 @@ export const CustomersView: React.FC = () => {
 
       {/* Customer Create / Edit + OCR KTP Modal */}
       {editing && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
+            className="w-full max-w-2xl bg-[#131F35] rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+            <div className="px-5 py-4 border-b border-sky-400/20 flex items-center justify-between shrink-0">
               <div>
-                <h3 className="text-base font-bold text-[#172B4D]">
+                <h3 className="text-base font-bold text-slate-100">
                   {isNew ? 'Tambah Pelanggan Baru' : `Edit Pelanggan ${editing.kodePelanggan}`}
                 </h3>
-                <p className="text-xs text-slate-500">Scan e-KTP AI untuk autofill biodata otomatis</p>
+                <p className="text-xs text-slate-400">Scan e-KTP AI untuk autofill biodata otomatis</p>
               </div>
               <button
                 type="button"
@@ -1516,7 +1516,7 @@ export const CustomersView: React.FC = () => {
                   resetOcrState();
                   setEditing(null);
                 }}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1524,7 +1524,7 @@ export const CustomersView: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
               {/* OCR KTP Scanner Panel */}
-              <div className="rounded-2xl bg-[#0A2540] text-white p-4 space-y-3">
+              <div className="rounded-2xl bg-gradient-to-r from-[#0C2650] to-[#0A1E42] border border-sky-400/25 text-white p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h4 className="text-sm font-bold flex items-center gap-2">
@@ -1537,8 +1537,8 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <label
-                      className={`min-h-[44px] px-3.5 rounded-xl bg-[#0284C7] text-white text-xs font-semibold inline-flex items-center gap-1.5 ${
-                        ocrLoading ? 'opacity-80 pointer-events-none' : 'cursor-pointer hover:bg-[#0369A1]'
+                      className={`min-h-[44px] px-3.5 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-xs font-semibold inline-flex items-center gap-1.5 ${
+                        ocrLoading ? 'opacity-80 pointer-events-none' : 'cursor-pointer hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)]'
                       }`}
                     >
                       {ocrLoading ? (
@@ -1590,7 +1590,7 @@ export const CustomersView: React.FC = () => {
                             type="button"
                             disabled={ocrLoading}
                             onClick={handleRetryOcrScan}
-                            className="min-h-[44px] px-3.5 rounded-xl bg-sky-400/20 border border-sky-300/40 text-sky-100 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-sky-400/30 disabled:opacity-60"
+                            className="min-h-[44px] px-3.5 rounded-xl bg-sky-400/20 border border-sky-400/35/40 text-sky-100 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-sky-400/30 disabled:opacity-60"
                           >
                             <RefreshCw className="w-3.5 h-3.5" />
                             COBA SCAN KEMBALI
@@ -1613,7 +1613,7 @@ export const CustomersView: React.FC = () => {
 
                 {!ocrLoading && ocrLastDurationSec !== null && !ocrError && (
                   <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/35 px-3 py-2 text-xs text-emerald-100 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
                     <span>
                       Data KTP berhasil diekstrak dalam <strong className="font-mono">{ocrLastDurationSec} dtk</strong>. Silakan periksa field di bawah.
                     </span>
@@ -1631,7 +1631,7 @@ export const CustomersView: React.FC = () => {
                         type="button"
                         disabled={ocrLoading}
                         onClick={handleRetryOcrScan}
-                        className="min-h-[38px] px-3.5 rounded-lg bg-white text-[#0A2540] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-sky-50 shrink-0 disabled:opacity-60"
+                        className="min-h-[38px] px-3.5 rounded-lg bg-cyan-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-cyan-400 shrink-0 disabled:opacity-60"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         COBA SCAN KEMBALI
@@ -1660,7 +1660,7 @@ export const CustomersView: React.FC = () => {
                               );
                               setHeldFields((prev) => prev.filter((x) => x.custKey !== hf.custKey));
                             }}
-                            className="px-2 py-1 rounded bg-amber-400 text-[#0A2540] font-semibold shrink-0"
+                            className="px-2 py-1 rounded bg-amber-400 text-[#050C1C] font-semibold shrink-0"
                           >
                             Terapkan
                           </button>
@@ -1691,7 +1691,7 @@ export const CustomersView: React.FC = () => {
                             });
                             setOcrConflictFields([]);
                           }}
-                          className="px-2.5 py-1 rounded bg-sky-400 text-[#0A2540] font-bold"
+                          className="px-2.5 py-1 rounded bg-sky-400 text-[#050C1C] font-bold"
                         >
                           Terapkan Semua
                         </button>
@@ -1721,7 +1721,7 @@ export const CustomersView: React.FC = () => {
                                 );
                                 setOcrConflictFields((prev) => prev.filter((x) => x.key !== cf.key));
                               }}
-                              className="px-2 py-1 rounded bg-sky-400 text-[#0A2540] font-semibold"
+                              className="px-2 py-1 rounded bg-sky-400 text-[#050C1C] font-semibold"
                             >
                               Terapkan
                             </button>
@@ -1743,21 +1743,21 @@ export const CustomersView: React.FC = () => {
               </div>
 
               {pendingExternalFields.length > 0 && (
-                <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs space-y-2">
+                <div className="rounded-xl bg-amber-500/15 border border-amber-400/35 p-3 text-xs space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold text-amber-900">
+                    <p className="font-semibold text-amber-200">
                       Konfirmasi data dari Kontak (kolom sudah berisi input manual):
                     </p>
                     <button
                       type="button"
                       onClick={() => setPendingExternalFields([])}
-                      className="text-slate-600 font-semibold hover:underline"
+                      className="text-slate-300 font-semibold hover:underline"
                     >
                       Tutup
                     </button>
                   </div>
                   {pendingExternalFields.map((cf) => (
-                    <div key={cf.key} className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-lg border border-amber-200 px-2.5 py-1.5">
+                    <div key={cf.key} className="flex flex-wrap items-center justify-between gap-2 bg-[#131F35] rounded-lg border border-amber-400/30 px-2.5 py-1.5">
                       <span>
                         <strong>{cf.label}</strong>: &ldquo;{cf.existingValue}&rdquo; &rarr; &ldquo;{cf.value}&rdquo;
                       </span>
@@ -1779,7 +1779,7 @@ export const CustomersView: React.FC = () => {
                           onClick={() =>
                             setPendingExternalFields((prev) => prev.filter((x) => x.key !== cf.key))
                           }
-                          className="px-2.5 py-1 rounded border border-slate-300 text-slate-700 font-semibold"
+                          className="px-2.5 py-1 rounded border border-sky-400/25 text-slate-200 font-semibold"
                         >
                           Pertahankan
                         </button>
@@ -1792,18 +1792,18 @@ export const CustomersView: React.FC = () => {
               {/* Identitas Utama */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B4D] mb-1">Kode Pelanggan</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Kode Pelanggan</label>
                   <input
                     value={editing.kodePelanggan}
                     onChange={(e) =>
                       setEditing((prev) => (prev ? { ...prev, kodePelanggan: e.target.value } : prev))
                     }
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-slate-50 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 bg-[#0B1220] text-sm font-mono"
                   />
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">NIK (16 Digit)</label>
+                    <label className="text-xs font-semibold text-slate-100">NIK (16 Digit)</label>
                     {getConfidenceNote('nik')}
                   </div>
                   <input
@@ -1820,7 +1820,7 @@ export const CustomersView: React.FC = () => {
                   {nikValidation && (
                     <p
                       className={`mt-1 text-[11px] flex items-center gap-1 ${
-                        nikValidation.valid ? 'text-[#10B981]' : 'text-[#EF4444]'
+                        nikValidation.valid ? 'text-emerald-300' : 'text-rose-300'
                       }`}
                     >
                       {nikValidation.valid ? (
@@ -1835,7 +1835,7 @@ export const CustomersView: React.FC = () => {
 
                 <div className="sm:col-span-2">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Nama Lengkap sesuai KTP *</label>
+                    <label className="text-xs font-semibold text-slate-100">Nama Lengkap sesuai KTP *</label>
                     {getConfidenceNote('nama')}
                   </div>
                   <input
@@ -1850,11 +1850,11 @@ export const CustomersView: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">No. HP / Telepon</label>
+                    <label className="text-xs font-semibold text-slate-100">No. HP / Telepon</label>
                     <button
                       type="button"
                       onClick={handleContactPicker}
-                      className="text-[11px] font-semibold text-[#0284C7] inline-flex items-center gap-1 hover:underline"
+                      className="text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 hover:underline"
                     >
                       <Contact className="w-3.5 h-3.5" /> Pilih Kontak
                     </button>
@@ -1866,13 +1866,13 @@ export const CustomersView: React.FC = () => {
                       setEditing((prev) => (prev ? { ...prev, noHp: e.target.value } : prev))
                     }
                     placeholder="0812xxxxxxxx"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">No. WhatsApp</label>
+                    <label className="text-xs font-semibold text-slate-100">No. WhatsApp</label>
                     <button
                       type="button"
                       onClick={() =>
@@ -1880,7 +1880,7 @@ export const CustomersView: React.FC = () => {
                           prev && prev.noHp ? { ...prev, noWa: prev.noHp } : prev
                         )
                       }
-                      className="text-[11px] font-semibold text-[#0284C7] inline-flex items-center gap-1 hover:underline"
+                      className="text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 hover:underline"
                     >
                       <Copy className="w-3 h-3" /> Samakan dgn No. HP
                     </button>
@@ -1892,13 +1892,13 @@ export const CustomersView: React.FC = () => {
                       setEditing((prev) => (prev ? { ...prev, noWa: e.target.value } : prev))
                     }
                     placeholder="0812xxxxxxxx"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm font-mono"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Tempat Lahir</label>
+                    <label className="text-xs font-semibold text-slate-100">Tempat Lahir</label>
                     {getConfidenceNote('tempatLahir')}
                   </div>
                   <input
@@ -1912,7 +1912,7 @@ export const CustomersView: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Tanggal Lahir (DD-MM-YYYY)</label>
+                    <label className="text-xs font-semibold text-slate-100">Tanggal Lahir (DD-MM-YYYY)</label>
                     {getConfidenceNote('tanggalLahir')}
                   </div>
                   <input
@@ -1924,13 +1924,13 @@ export const CustomersView: React.FC = () => {
                     className={`w-full min-h-[44px] px-3 rounded-xl border text-sm font-mono ${getFieldHighlight('tanggalLahir')}`}
                   />
                   {dobValidation && !dobValidation.valid && (
-                    <p className="mt-1 text-[11px] text-[#EF4444]">{dobValidation.message}</p>
+                    <p className="mt-1 text-[11px] text-rose-300">{dobValidation.message}</p>
                   )}
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Jenis Kelamin</label>
+                    <label className="text-xs font-semibold text-slate-100">Jenis Kelamin</label>
                     {getConfidenceNote('jenisKelamin')}
                   </div>
                   <select
@@ -1939,7 +1939,7 @@ export const CustomersView: React.FC = () => {
                       const val = e.target.value as Customer['jenisKelamin'];
                       setEditing((prev) => (prev ? { ...prev, jenisKelamin: val } : prev));
                     }}
-                    className={`w-full min-h-[44px] px-3 rounded-xl border text-sm bg-white ${getFieldHighlight('jenisKelamin')}`}
+                    className={`w-full min-h-[44px] px-3 rounded-xl border text-sm bg-[#0B1220] text-white ${getFieldHighlight('jenisKelamin')}`}
                   >
                     <option value="">-- Pilih --</option>
                     <option value="Laki-laki">Laki-laki</option>
@@ -1949,7 +1949,7 @@ export const CustomersView: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Agama</label>
+                    <label className="text-xs font-semibold text-slate-100">Agama</label>
                     {getConfidenceNote('agama')}
                   </div>
                   <input
@@ -1963,7 +1963,7 @@ export const CustomersView: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Status Perkawinan</label>
+                    <label className="text-xs font-semibold text-slate-100">Status Perkawinan</label>
                     {getConfidenceNote('statusPerkawinan')}
                   </div>
                   <input
@@ -1977,7 +1977,7 @@ export const CustomersView: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Pekerjaan</label>
+                    <label className="text-xs font-semibold text-slate-100">Pekerjaan</label>
                     {getConfidenceNote('pekerjaan')}
                   </div>
                   <input
@@ -1991,7 +1991,7 @@ export const CustomersView: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Kewarganegaraan</label>
+                    <label className="text-xs font-semibold text-slate-100">Kewarganegaraan</label>
                     {getConfidenceNote('kewarganegaraan')}
                   </div>
                   <input
@@ -2005,7 +2005,7 @@ export const CustomersView: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-[#172B4D]">Berlaku Hingga</label>
+                    <label className="text-xs font-semibold text-slate-100">Berlaku Hingga</label>
                     {getConfidenceNote('berlakuHingga')}
                   </div>
                   <input
@@ -2019,12 +2019,12 @@ export const CustomersView: React.FC = () => {
               </div>
 
               {/* Alamat KTP Lengkap */}
-              <div className="pt-4 border-t border-slate-200 space-y-3">
-                <h4 className="text-xs font-bold text-[#0A2540]">Alamat Lengkap sesuai KTP</h4>
+              <div className="pt-4 border-t border-sky-400/20 space-y-3">
+                <h4 className="text-xs font-bold text-white">Alamat Lengkap sesuai KTP</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[#172B4D]">Alamat / Jalan / Dukuh</label>
+                      <label className="text-xs font-semibold text-slate-100">Alamat / Jalan / Dukuh</label>
                       {getConfidenceNote('alamat')}
                     </div>
                     <input
@@ -2037,7 +2037,7 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[#172B4D]">RT / RW</label>
+                      <label className="text-xs font-semibold text-slate-100">RT / RW</label>
                       {getConfidenceNote('rtRw')}
                     </div>
                     <input
@@ -2051,7 +2051,7 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[#172B4D]">Kelurahan / Desa</label>
+                      <label className="text-xs font-semibold text-slate-100">Kelurahan / Desa</label>
                       {getConfidenceNote('kelurahanDesa')}
                     </div>
                     <input
@@ -2064,7 +2064,7 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[#172B4D]">Kecamatan</label>
+                      <label className="text-xs font-semibold text-slate-100">Kecamatan</label>
                       {getConfidenceNote('kecamatan')}
                     </div>
                     <input
@@ -2077,7 +2077,7 @@ export const CustomersView: React.FC = () => {
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[#172B4D]">Kabupaten / Kota</label>
+                      <label className="text-xs font-semibold text-slate-100">Kabupaten / Kota</label>
                       {getConfidenceNote('kabupatenKota')}
                     </div>
                     <input
@@ -2091,13 +2091,13 @@ export const CustomersView: React.FC = () => {
                 </div>
 
                 {/* Koordinat Alamat KTP & Visual Google Maps Picker */}
-                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-3">
+                <div className="rounded-xl border border-sky-400/20 bg-[#0B1220] p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-xs font-bold text-[#0A2540]">
+                      <p className="text-xs font-bold text-white">
                         Koordinat &amp; Peta Alamat KTP (OpenStreetMap)
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-400">
                         {geoLoading
                           ? 'Mencari koordinat dari alamat KTP...'
                           : geoStatus || 'Ketik koordinat manual, geser marker di peta, atau klik "Cari dari Alamat KTP".'}
@@ -2107,7 +2107,7 @@ export const CustomersView: React.FC = () => {
                       type="button"
                       onClick={handleManualGeocodeKtp}
                       disabled={geoLoading}
-                      className="min-h-[36px] px-3 rounded-lg border border-[#0284C7] bg-white text-[#0284C7] text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
+                      className="min-h-[36px] px-3 rounded-lg border border-cyan-400/45 bg-[#131F35] text-cyan-300 text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-500/20 disabled:opacity-60"
                     >
                       {geoLoading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2119,7 +2119,7 @@ export const CustomersView: React.FC = () => {
                   </div>
 
                   {pendingKtpGeoConfirm && (
-                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <div className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
                       <span>
                         Titik baru ditemukan ({pendingKtpGeoConfirm.lat.toFixed(6)}, {pendingKtpGeoConfirm.lng.toFixed(6)}). Ganti koordinat yang sudah ada?
                       </span>
@@ -2149,7 +2149,7 @@ export const CustomersView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPendingKtpGeoConfirm(null)}
-                          className="px-2.5 py-1 rounded border border-amber-300 bg-white text-amber-900 font-semibold"
+                          className="px-2.5 py-1 rounded border border-amber-400/45 bg-amber-500/20 text-amber-200 font-semibold"
                         >
                           Pertahankan Manual
                         </button>
@@ -2159,7 +2159,7 @@ export const CustomersView: React.FC = () => {
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                         Latitude (Manual / Pin)
                       </label>
                       <DecimalInput
@@ -2177,11 +2177,11 @@ export const CustomersView: React.FC = () => {
                           );
                         }}
                         placeholder="-7.566600"
-                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                         Longitude (Manual / Pin)
                       </label>
                       <DecimalInput
@@ -2199,7 +2199,7 @@ export const CustomersView: React.FC = () => {
                           );
                         }}
                         placeholder="110.816700"
-                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                       />
                     </div>
                   </div>
@@ -2242,14 +2242,14 @@ export const CustomersView: React.FC = () => {
 
               {/* Lokasi Penggunaan Freezer Default dengan Visual Koordinat & Google Maps Interaktif (hanya tampil saat edit pelanggan lama) */}
               {!isNew && (
-              <div className="pt-4 border-t border-slate-200 space-y-3.5">
+              <div className="pt-4 border-t border-sky-400/20 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-bold text-[#0A2540] flex items-center gap-1.5">
-                      <MapPin className="w-4 h-4 text-[#0284C7]" />
+                    <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4 text-cyan-300" />
                       Lokasi Penggunaan Freezer Default
                     </h4>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-400">
                       Tentukan alamat outlet/pemasangan beserta titik koordinat &amp; peta interaktif agar tersedia sebagai pilihan saat transaksi.
                     </p>
                   </div>
@@ -2257,16 +2257,16 @@ export const CustomersView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleCopyFromKtpLocation}
-                      className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-slate-50"
+                      className="min-h-[36px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-white/10"
                     >
-                      <Copy className="w-3.5 h-3.5 text-[#0284C7]" />
+                      <Copy className="w-3.5 h-3.5 text-cyan-300" />
                       Samakan dgn KTP
                     </button>
                     <button
                       type="button"
                       onClick={handleGeocodeUsageLocation}
                       disabled={usageGeoLoading}
-                      className="min-h-[36px] px-2.5 rounded-lg border border-[#0284C7] bg-white text-[#0284C7] text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60"
+                      className="min-h-[36px] px-2.5 rounded-lg border border-cyan-400/45 bg-[#131F35] text-cyan-300 text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-500/20 disabled:opacity-60"
                     >
                       {usageGeoLoading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2278,7 +2278,7 @@ export const CustomersView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleCaptureUsageGps}
-                      className="min-h-[36px] px-2.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#0369A1]"
+                      className="min-h-[36px] px-2.5 rounded-lg bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)]"
                     >
                       <Crosshair className="w-3.5 h-3.5" />
                       Ambil GPS Perangkat
@@ -2287,7 +2287,7 @@ export const CustomersView: React.FC = () => {
                 </div>
 
                 {pendingUsageCopyConfirm && (
-                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
                     <span>
                       Lokasi penggunaan sudah terisi manual. Timpa dengan alamat &amp; koordinat KTP (&ldquo;{pendingUsageCopyConfirm.addr}&rdquo;)?
                     </span>
@@ -2318,7 +2318,7 @@ export const CustomersView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setPendingUsageCopyConfirm(null)}
-                        className="px-2.5 py-1 rounded border border-amber-300 bg-white text-amber-900 font-semibold"
+                        className="px-2.5 py-1 rounded border border-amber-400/45 bg-amber-500/20 text-amber-200 font-semibold"
                       >
                         Pertahankan Manual
                       </button>
@@ -2328,18 +2328,18 @@ export const CustomersView: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">Nama Usaha / Toko</label>
+                    <label className="block text-xs font-semibold text-slate-100 mb-1">Nama Usaha / Toko</label>
                     <input
                       value={editing.namaUsaha}
                       onChange={(e) =>
                         setEditing((prev) => (prev ? { ...prev, namaUsaha: e.target.value } : prev))
                       }
                       placeholder="Contoh: Frozen Food Barokah Solo"
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+                    <label className="block text-xs font-semibold text-slate-100 mb-1">
                       Link Peta Lokasi Penggunaan (OpenStreetMap)
                     </label>
                     <div className="flex items-center gap-1.5">
@@ -2363,7 +2363,7 @@ export const CustomersView: React.FC = () => {
                           );
                         }}
                         placeholder="https://www.openstreetmap.org/?mlat=..."
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                       />
                       {(editing.lokasiPenggunaanMapsUrl ||
                         buildGoogleMapsUrl(editing.lokasiPenggunaanLat, editing.lokasiPenggunaanLng)) && (
@@ -2375,7 +2375,7 @@ export const CustomersView: React.FC = () => {
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Buka di OpenStreetMap"
-                          className="min-h-[44px] px-3 rounded-xl border border-[#0284C7] bg-sky-50 text-[#0284C7] inline-flex items-center justify-center hover:bg-sky-100 shrink-0"
+                          className="min-h-[44px] px-3 rounded-xl border border-cyan-400/45 bg-sky-500/15 text-cyan-300 inline-flex items-center justify-center hover:bg-sky-500/25 shrink-0"
                         >
                           <ExternalLink className="w-4 h-4" />
                         </a>
@@ -2383,7 +2383,7 @@ export const CustomersView: React.FC = () => {
                     </div>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-[#172B4D] mb-1">
+                    <label className="block text-xs font-semibold text-slate-100 mb-1">
                       Alamat Lokasi Penggunaan Freezer (Terpisah dari KTP)
                     </label>
                     <input
@@ -2394,13 +2394,13 @@ export const CustomersView: React.FC = () => {
                         )
                       }
                       placeholder="Jl. Slamet Riyadi No. ..., Kel. ..., Kec. ..., Surakarta"
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                     />
                   </div>
                 </div>
 
                 {pendingUsageGeoConfirm && (
-                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
                     <span>
                       Koordinat baru ditemukan ({pendingUsageGeoConfirm.lat.toFixed(6)}, {pendingUsageGeoConfirm.lng.toFixed(6)}). Ganti koordinat lokasi saat ini?
                     </span>
@@ -2431,7 +2431,7 @@ export const CustomersView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setPendingUsageGeoConfirm(null)}
-                        className="px-2.5 py-1 rounded border border-amber-300 bg-white text-amber-900 font-semibold"
+                        className="px-2.5 py-1 rounded border border-amber-400/45 bg-amber-500/20 text-amber-200 font-semibold"
                       >
                         Pertahankan Manual
                       </button>
@@ -2440,13 +2440,13 @@ export const CustomersView: React.FC = () => {
                 )}
 
                 {/* Visual Koordinat & Google Maps Interaktif untuk Lokasi Penggunaan Freezer Default */}
-                <div className="rounded-xl border border-sky-200 bg-[#F8FAFC] p-3.5 space-y-3">
+                <div className="rounded-xl border border-sky-400/30 bg-[#0B1220] p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-xs font-bold text-[#0A2540]">
+                      <p className="text-xs font-bold text-white">
                         Visual Titik Koordinat &amp; Peta Lokasi Penggunaan Freezer
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-400">
                         {usageGeoLoading
                           ? 'Mencari koordinat lokasi penggunaan...'
                           : usageGeoStatus ||
@@ -2458,12 +2458,12 @@ export const CustomersView: React.FC = () => {
                       typeof editing.lokasiPenggunaanLng === 'number' &&
                       Number.isFinite(editing.lokasiPenggunaanLat) &&
                       Number.isFinite(editing.lokasiPenggunaanLng) ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-mono font-semibold text-emerald-700">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2.5 py-1 text-[11px] font-mono font-semibold text-emerald-300">
                           <MapPin className="w-3 h-3" />
                           {editing.lokasiPenggunaanLat.toFixed(6)}, {editing.lokasiPenggunaanLng.toFixed(6)}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-medium text-amber-700">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-400/30 px-2.5 py-1 text-[11px] font-medium text-amber-300">
                           Titik koordinat belum disetel
                         </span>
                       )}
@@ -2472,7 +2472,7 @@ export const CustomersView: React.FC = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                         Latitude Lokasi Freezer (Manual / Pin)
                       </label>
                       <DecimalInput
@@ -2492,11 +2492,11 @@ export const CustomersView: React.FC = () => {
                           });
                         }}
                         placeholder="-7.566600"
-                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                         Longitude Lokasi Freezer (Manual / Pin)
                       </label>
                       <DecimalInput
@@ -2516,7 +2516,7 @@ export const CustomersView: React.FC = () => {
                           });
                         }}
                         placeholder="110.816700"
-                        className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                        className="w-full min-h-[40px] px-3 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                       />
                     </div>
                   </div>
@@ -2574,8 +2574,8 @@ export const CustomersView: React.FC = () => {
               )}
 
               {/* Foto KTP (1 Slot: Foto KTP Depan) */}
-              <div className="pt-4 border-t border-slate-200 space-y-2">
-                <h4 className="text-xs font-bold text-[#0A2540]">Foto KTP</h4>
+              <div className="pt-4 border-t border-sky-400/20 space-y-2">
+                <h4 className="text-xs font-bold text-white">Foto KTP</h4>
                 <PhotoUploader
                   labels={['Foto KTP Depan']}
                   values={[editing.fotoKtpDepan]}
@@ -2604,18 +2604,18 @@ export const CustomersView: React.FC = () => {
               </div>
 
               {/* Tanda Tangan Digital Pelanggan */}
-              <div className="pt-4 border-t border-slate-200 space-y-2">
+              <div className="pt-4 border-t border-sky-400/20 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-bold text-[#0A2540]">
+                    <h4 className="text-xs font-bold text-white">
                       Tanda Tangan Digital Pelanggan
                     </h4>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-400">
                       Otomatis terintegrasi ke transaksi sewa &amp; dokumen PDF (Invoice / Surat Perjanjian).
                     </p>
                   </div>
                   {editing.customerSignature && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
                       <CheckCircle2 className="w-3 h-3" />
                       TTD Tersimpan
                     </span>
@@ -2632,21 +2632,21 @@ export const CustomersView: React.FC = () => {
               </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-[#F8FAFC] flex items-center justify-end gap-2 shrink-0">
+            <div className="px-5 py-3.5 border-t border-sky-400/20 bg-[#0B1220] flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   resetOcrState();
                   setEditing(null);
                 }}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700"
+                className="min-h-[44px] px-4 rounded-xl border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-sm font-semibold text-slate-200"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="min-h-[44px] px-5 rounded-xl bg-[#0284C7] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0369A1] disabled:opacity-60"
+                className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 border border-sky-300/35 text-white text-sm font-semibold inline-flex items-center gap-2 hover:from-sky-300 hover:to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.28)] disabled:opacity-60"
               >
                 <Save className="w-4 h-4" />
                 {saving ? 'Menyimpan...' : 'Simpan Pelanggan'}

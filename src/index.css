@@ -1,23 +1,24 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --brand-primary: #0284C7;
   --brand-navy: #0A2540;
   --brand-accent: #38BDF8;
-  --brand-bg: #F8FAFC;
-  --brand-surface: #FFFFFF;
-  --brand-text: #172B4D;
-  --status-green: #10B981;
-  --status-yellow: #F59E0B;
-  --status-red: #EF4444;
+  --brand-bg: #080E1A;
+  --brand-surface: #111B2E;
+  --brand-text: #F8FAFC;
+  --status-green: #34D399;
+  --status-yellow: #FBBF24;
+  --status-red: #F87171;
 }
 
 @layer base {
   html,
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    background-color: var(--brand-bg);
-    color: var(--brand-text);
+    background-color: #080E1A;
+    color: #F8FAFC;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
   }
@@ -25,6 +26,19 @@
   .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Native form controls readability on Midnight Dark Theme (low specificity in @layer base) */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']),
+  select,
+  textarea {
+    background-color: #0B1220;
+    color: #F8FAFC;
+  }
+
+  select option {
+    background-color: #0B1220;
+    color: #F8FAFC;
   }
 
   /* Enforce uppercase visual styling on all form text inputs, textareas, and selects */
