@@ -715,6 +715,113 @@ async function startServer() {
     }
   });
 
+  // Non-generative AI Vision Segmentation fallback for Freezer / Showcase Background Removal
+  // Returns strictly normalized polygon coordinates (0..1000) outlining the original freezer object
+  // so the client masks exact original pixels into a transparent PNG without altering/regenerating the unit.
+  app.post('/api/remove-bg-segment', async (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+      const MAX_BASE64_LENGTH = 6 * 1024 * 1024;
+      const { imageBase64, mimeType } = req.body ?? {};
+
+      if (!imageBase64 || typeof imageBase64 !== 'string') {
+        res.status(400).json({ error: 'Foto unit tidak ditemukan.', retryable: false });
+        return;
+      }
+      if (imageBase64.length > MAX_BASE64_LENGTH) {
+        res.status(413).json({ error: 'Ukuran foto terlalu besar. Maksimal 6 MB.', retryable: false });
+        return;
+      }
+
+      const cleanedBase64 = imageBase64.includes(',')
+        ? imageBase64.split(',')[1].trim()
+        : imageBase64.trim();
+      if (!cleanedBase64) {
+        res.status(400).json({ error: 'Data gambar tidak valid.', retryable: false });
+        return;
+      }
+      const safeMime =
+        typeof mimeType === 'string' && ALLOWED_MIME_TYPES.has(mimeType.toLowerCase())
+          ? mimeType.toLowerCase()
+          : 'image/jpeg';
+
+      const ai = getGeminiClient();
+      const segSchema = {
+        type: Type.OBJECT,
+        properties: {
+          found: { type: Type.BOOLEAN },
+          objectLabel: { type: Type.STRING },
+          confidence: { type: Type.INTEGER },
+          box: {
+            type: Type.OBJECT,
+            properties: {
+              ymin: { type: Type.INTEGER },
+              xmin: { type: Type.INTEGER },
+              ymax: { type: Type.INTEGER },
+              xmax: { type: Type.INTEGER },
+            },
+            required: ['ymin', 'xmin', 'ymax', 'xmax'],
+          },
+          polygon: {
+            type: Type.ARRAY,
+            description: 'Ordered clockwise exterior contour vertices [x, y] normalized 0..1000 tightly tracing the freezer/showcase including lid, handles, glass door, body, and wheels.',
+            items: {
+              type: Type.ARRAY,
+              items: { type: Type.INTEGER },
+            },
+          },
+        },
+        required: ['found', 'objectLabel', 'confidence', 'box', 'polygon'],
+      };
+
+      const prompt = [
+        'Detect the primary commercial freezer, chest freezer, upright freezer, or glass-door beverage showcase in this photo.',
+        'Return a tight, high-precision clockwise polygon contour (24 to 48 vertices) in normalized 0..1000 coordinates [x, y] where x=0 is left, x=1000 is right, y=0 is top, y=1000 is bottom.',
+        'Include every physical part of the unit: top lid/edges, side handles, doors, glass panels, body, bottom frame, and wheels/feet.',
+        'Exclude floor, walls, background shelves, other furniture, and background clutter.',
+        'If no freezer/appliance is visible, set found=false.',
+      ].join('\n');
+
+      const resp = await withTimeout(
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: [
+            {
+              role: 'user' as const,
+              parts: [
+                { inlineData: { mimeType: safeMime, data: cleanedBase64 } },
+                { text: prompt },
+              ],
+            },
+          ],
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: segSchema,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          },
+        }),
+        18000,
+        'Segmentasi AI Freezer'
+      );
+
+      const parsed = parseJsonSafely((resp.text ?? '').trim());
+      res.json({
+        success: true,
+        elapsedMs: Date.now() - startedAt,
+        data: parsed,
+      });
+    } catch (error) {
+      const info = normalizeGeminiOcrError(error);
+      console.error('Remove-BG Segment Error:', info.logMessage);
+      res.status(info.httpStatus).json({
+        error: info.userMessage,
+        retryable: info.retryable,
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
+  });
+
   app.get('/sw.js', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');

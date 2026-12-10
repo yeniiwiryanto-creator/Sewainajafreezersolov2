@@ -143,6 +143,7 @@ const ALLOWED_KEYS_MAP: Record<CollectionName, string[]> = {
     'jumlahCicilanTotal', 'totalPembayaranCicilan', 'statusInvestasi',
     'kategoriSheet', 'statusUnit', 'lokasiUnit', 'kondisiUnit',
     'gpsLat', 'gpsLng', 'gpsAccuracy', 'fotoSlots', 'fotoLokasi',
+    'fotoUnitTransparent', 'fotoUnitOriginal', 'fotoUnitActiveMode', 'fotoUnitBgRemoved', 'fotoUnitUpdatedAt',
     'priceList', 'maintenanceLogs', 'catatan',
     'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt',
   ],
@@ -339,6 +340,10 @@ const STRING_LIMITS_MAP: Record<string, number> = {
   convertedInvoiceNumber: 64,
   convertedAt: 64,
   namaSales: 150,
+  fotoUnitTransparent: 450000,
+  fotoUnitOriginal: 450000,
+  fotoUnitActiveMode: 32,
+  fotoUnitUpdatedAt: 64,
 };
 
 const ARRAY_LIMITS_MAP: Record<string, number> = {
@@ -395,6 +400,7 @@ const ENUM_VALIDATORS: Record<string, { allowed: Set<string>; fallback: string }
     fallback: 'Tersedia',
   },
   format: { allowed: new Set(['json', 'zip']), fallback: 'json' },
+  fotoUnitActiveMode: { allowed: new Set(['transparent', 'original', '']), fallback: '' },
 };
 
 const NULLABLE_NUMERIC_KEYS = new Set([
@@ -405,7 +411,7 @@ const NULLABLE_NUMERIC_KEYS = new Set([
   'lokasiPenggunaanLng',
 ]);
 
-const BOOLEAN_KEYS = new Set(['isExtension', 'manualGrandTotalOverride']);
+const BOOLEAN_KEYS = new Set(['isExtension', 'manualGrandTotalOverride', 'fotoUnitBgRemoved']);
 
 const STRICT_NUMERIC_KEYS = new Set([
   'kapasitasLiter',
