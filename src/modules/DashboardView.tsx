@@ -37,6 +37,7 @@ import {
   computeMonthlyFinancialBreakdown,
   getCurrentYearMonthKey,
 } from '../utils/financials';
+import { buildDueReminderWhatsAppMessage } from '../utils/transactionWhatsApp';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 import {
   IconOmzetInvoice3D,
@@ -53,7 +54,7 @@ const MAINT_STATUSES = new Set(['Perawatan', 'Rusak', 'Dalam Perbaikan', 'Mainte
 type SearchScope = 'all' | 'customers' | 'units' | 'transactions' | 'quotations';
 
 export const DashboardView: React.FC = () => {
-  const { data, navigateWithIntent, notify } = useApp();
+  const { data, settings, navigateWithIntent, notify } = useApp();
   const [globalQuery, setGlobalQuery] = useState('');
   const [showSearchFilters, setShowSearchFilters] = useState(false);
   const [searchScope, setSearchScope] = useState<SearchScope>('all');
@@ -821,7 +822,16 @@ export const DashboardView: React.FC = () => {
           <div className="divide-y divide-white/10 border border-white/10 rounded-xl bg-[#081226]/65 overflow-hidden">
             {currentDueList.map((tx) => {
               const delta = diffDaysFromToday(tx.tanggalJatuhTempo);
-              const waMsg = `Halo ${tx.customerNama}, pengingat sewa freezer invoice ${tx.nomorInvoice} jatuh tempo ${formatDateId(tx.tanggalJatuhTempo)}. Sisa tagihan: ${formatRupiah(tx.sisaTagihan)}. Terima kasih — SEWAin Aja Freezer SOC.`;
+              const txItems = data.transaction_unit_items.filter((i) => i.transactionId === tx.id);
+              const txCustomer = data.customers.find((c) => c.id === tx.customerId) || null;
+              const waPhone = tx.customerWa || txCustomer?.noWa || txCustomer?.noHp || '';
+              const waMsg = buildDueReminderWhatsAppMessage({
+                tx,
+                items: txItems,
+                units: data.freezer_units,
+                customer: txCustomer,
+                companySignature: settings.companyName,
+              });
               return (
                 <div
                   key={tx.id}
@@ -847,7 +857,7 @@ export const DashboardView: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <a
-                      href={buildWhatsAppLink(tx.customerWa, waMsg)}
+                      href={buildWhatsAppLink(waPhone, waMsg)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="min-h-[40px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-500"

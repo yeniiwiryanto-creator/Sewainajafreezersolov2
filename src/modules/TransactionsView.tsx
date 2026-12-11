@@ -59,6 +59,7 @@ import {
   computePaymentModalState,
   getCappedPaymentHistory,
 } from '../utils/financials';
+import { buildTransactionWhatsAppMessage } from '../utils/transactionWhatsApp';
 import {
   generateContractPdf,
   generateContractPdfPreview,
@@ -1382,30 +1383,35 @@ export const TransactionsView: React.FC = () => {
 
   const handleShareWhatsApp = async (tx: Transaction) => {
     const items = data.transaction_unit_items.filter((i) => i.transactionId === tx.id);
-    const unitLines = items
-      .map((i) => `- ${i.kodeUnit} (${i.namaUnit}) [${i.programSewa}]`)
-      .join('\n');
-    const msg = [
-      `*${settings.companyName}*`,
-      `Invoice: *${tx.nomorInvoice}*`,
-      `Pelanggan: ${tx.customerNama}`,
-      `Periode: ${formatDateId(tx.tanggalMulai)} s.d. ${formatDateId(tx.tanggalAkhir)}`,
-      `Jatuh Tempo: ${formatDateId(tx.tanggalJatuhTempo)}`,
-      `Unit:\n${unitLines}`,
-      `Total Tagihan: *${formatRupiah(tx.totalTagihan)}*`,
-      `Dibayar: ${formatRupiah(tx.totalDibayar)} | Sisa: *${formatRupiah(tx.sisaTagihan)}*`,
-      `Status: ${tx.statusPembayaran} (${tx.statusPenyewaan})`,
-    ].join('\n');
+    const customer = data.customers.find((c) => c.id === tx.customerId) || null;
+    const msg = buildTransactionWhatsAppMessage({
+      tx,
+      items,
+      customer,
+      companyName: settings.companyName,
+    });
 
     if (navigator.share) {
       try {
         await navigator.share({ title: `Invoice ${tx.nomorInvoice}`, text: msg });
         return;
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return;
+        }
         // Fallback to wa.me
       }
     }
-    window.open(buildWhatsAppLink(tx.customerWa, msg), '_blank', 'noopener,noreferrer');
+
+    const waPhone = tx.customerWa || customer?.noWa || customer?.noHp || '';
+    const waUrl = buildWhatsAppLink(waPhone, msg);
+    const link = document.createElement('a');
+    link.href = waUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
 
   useEffect(() => {
