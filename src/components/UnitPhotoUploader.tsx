@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -11,12 +11,16 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
+  estimateDataUrlBytes,
+  formatFileSizeShort,
   prepareOriginalUnitPhoto,
   removeUnitBackgroundAI,
   type UnitPhotoProgress,
 } from '../utils/unitPhotoBgRemove';
+import { useApp } from '../context/AppContext';
 
 export interface UnitPhotoDraftValue {
   fotoUnitTransparent: string;
@@ -102,13 +106,31 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
 }) => {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const activeRunIdRef = useRef<number>(0);
+  const previousSnapshotRef = useRef<UnitPhotoDraftValue | null>(null);
+  const pendingOriginalRef = useRef<string>('');
+  const mountedRef = useRef<boolean>(true);
 
+  const { settings } = useApp();
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState<UnitPhotoProgress | null>(null);
   const [bgError, setBgError] = useState<string | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const [showTransparencyGrid, setShowTransparencyGrid] = useState(false);
   const [lastEngine, setLastEngine] = useState<string | null>(null);
+  const [lastRawFileBytes, setLastRawFileBytes] = useState<number | null>(null);
+
+  // Cleanly abort any in-flight AI background removal when closing the modal or switching units
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeRunIdRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, []);
 
   const hasOriginal = Boolean(value.fotoUnitOriginal);
   const hasTransparent = Boolean(value.fotoUnitTransparent);
@@ -121,28 +143,56 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
       ? value.fotoUnitTransparent
       : value.fotoUnitOriginal || value.fotoUnitTransparent;
 
+  const isAbortErr = (err: unknown): boolean => {
+    if (!err) return false;
+    if (err instanceof DOMException && err.name === 'AbortError') return true;
+    if (err instanceof Error && (err.name === 'AbortError' || err.message === 'ABORTED')) return true;
+    return false;
+  };
+
   const runRemoveBackgroundOnSource = async (
     source: Blob | string,
     originalBackupDataUrl: string,
-    previousValue: UnitPhotoDraftValue
+    previousValue: UnitPhotoDraftValue,
+    options?: { preferServerFallback?: boolean }
   ) => {
+    // Cancel any prior in-flight job cleanly
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const runId = activeRunIdRef.current + 1;
+    activeRunIdRef.current = runId;
+    previousSnapshotRef.current = previousValue;
+    pendingOriginalRef.current = originalBackupDataUrl;
+
     setProcessing(true);
     setBgError(null);
     setProgress({
       stage: 'prepare',
-      percent: 8,
+      percent: 12,
       message: 'Memulai AI Remove Background...',
     });
 
     try {
+      const configuredQuality = settings.photoCompression?.quality || 0.72;
+      const configuredMaxDim = settings.photoCompression?.maxDimensionPx || 720;
       const result = await removeUnitBackgroundAI(source, {
-        onProgress: (p) => setProgress(p),
+        signal: controller.signal,
+        preferServerFallback: options?.preferServerFallback,
+        maxDim: Math.min(520, configuredMaxDim),
+        quality: Math.min(0.82, Math.max(0.62, configuredQuality + 0.04)),
+        onProgress: (p) => {
+          if (!mountedRef.current || activeRunIdRef.current !== runId) return;
+          setProgress(p);
+        },
       });
+
+      if (!mountedRef.current || activeRunIdRef.current !== runId) return;
 
       setLastEngine(
         result.engine === 'imgly-isnet'
-          ? 'AI Segmentasi Neural (ISNet PNG Transparan)'
-          : 'AI Vision Segmentasi Server (PNG Transparan)'
+          ? 'AI Segmentasi Neural (Transparan Hemat Memori)'
+          : 'AI Vision Segmentasi Server (Transparan Hemat Memori)'
       );
       onChange({
         fotoUnitTransparent: result.transparentPngDataUrl,
@@ -150,14 +200,19 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
         fotoUnitActiveMode: 'transparent',
         fotoUnitBgRemoved: true,
       });
-      onSuccess?.('Background foto unit berhasil dihapus menjadi PNG transparan.');
+      onSuccess?.(
+        `Background dihapus & foto otomatis dikompresi (${formatFileSizeShort(result.sizeBytes)}).`
+      );
     } catch (err) {
+      if (!mountedRef.current || activeRunIdRef.current !== runId) return;
+      if (isAbortErr(err)) return;
+
       const msg =
         err instanceof Error
           ? err.message
           : 'Proses Remove Background gagal. Anda dapat menggunakan Foto Original atau coba lagi.';
       setBgError(msg);
-      // Keep the newly uploaded original available as fallback choice, OR keep previous saved transparent if re-running failed
+      // Preserve uploaded original so user can immediately save it or retry
       if (originalBackupDataUrl && originalBackupDataUrl !== previousValue.fotoUnitOriginal) {
         onChange({
           fotoUnitTransparent: '',
@@ -168,32 +223,61 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
       }
       onError?.(msg);
     } finally {
-      setProcessing(false);
-      setProgress(null);
+      if (mountedRef.current && activeRunIdRef.current === runId) {
+        setProcessing(false);
+        setProgress(null);
+        abortControllerRef.current = null;
+      }
     }
   };
 
   const handleFileSelected = async (file?: File) => {
     if (!file) return;
     const previousSnapshot: UnitPhotoDraftValue = { ...value };
+    previousSnapshotRef.current = previousSnapshot;
+
+    // Cancel any existing job before preparing the new file
+    abortControllerRef.current?.abort();
+    const prepRunId = activeRunIdRef.current + 1;
+    activeRunIdRef.current = prepRunId;
+
     setBgError(null);
     setCompareMode(false);
     setProcessing(true);
     setProgress({
       stage: 'prepare',
-      percent: 5,
-      message: 'Memvalidasi & membaca foto unit...',
+      percent: 6,
+      message: 'Mengompresi otomatis & membaca foto unit...',
     });
 
     try {
-      const prepared = await prepareOriginalUnitPhoto(file);
-      // Immediately preserve the uploaded original in draft and trigger AI remove background
+      const configuredMaxDim = settings.photoCompression?.maxDimensionPx || 720;
+      const configuredQuality = settings.photoCompression?.quality || 0.72;
+      const prepared = await prepareOriginalUnitPhoto(file, {
+        maxBackupDim: Math.min(720, configuredMaxDim),
+        quality: configuredQuality,
+      });
+      if (!mountedRef.current || activeRunIdRef.current !== prepRunId) return;
+
+      setLastRawFileBytes(prepared.originalFileBytes);
+
+      // Immediately show the auto-compressed uploaded photo in preview so user NEVER sees an empty box
+      // and can already save or skip AI Remove Background at any moment.
+      pendingOriginalRef.current = prepared.originalDataUrl;
+      onChange({
+        fotoUnitTransparent: '',
+        fotoUnitOriginal: prepared.originalDataUrl,
+        fotoUnitActiveMode: 'original',
+        fotoUnitBgRemoved: false,
+      });
+
       await runRemoveBackgroundOnSource(
         prepared.processingBlob,
         prepared.originalDataUrl,
         previousSnapshot
       );
     } catch (err) {
+      if (!mountedRef.current || activeRunIdRef.current !== prepRunId) return;
       // Never erase old saved photo if new upload validation/reading fails!
       const msg = err instanceof Error ? err.message : 'Gagal membaca berkas foto.';
       setBgError(msg);
@@ -203,12 +287,47 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
     }
   };
 
-  const handleReprocessBg = async () => {
+  const handleSkipAiUseOriginal = () => {
+    activeRunIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setProcessing(false);
+    setProgress(null);
+    setBgError(null);
+
+    const orig = pendingOriginalRef.current || value.fotoUnitOriginal;
+    if (orig) {
+      onChange({
+        fotoUnitTransparent: value.fotoUnitTransparent && value.fotoUnitOriginal === orig ? value.fotoUnitTransparent : '',
+        fotoUnitOriginal: orig,
+        fotoUnitActiveMode: 'original',
+        fotoUnitBgRemoved: Boolean(value.fotoUnitTransparent && value.fotoUnitOriginal === orig),
+      });
+    }
+  };
+
+  const handleCancelProcessing = () => {
+    activeRunIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setProcessing(false);
+    setProgress(null);
+    setBgError(null);
+
+    if (previousSnapshotRef.current) {
+      onChange(previousSnapshotRef.current);
+      previousSnapshotRef.current = null;
+    }
+  };
+
+  const handleReprocessBg = async (preferServerFallback = false) => {
     if (!value.fotoUnitOriginal) {
       onError?.('Tidak ada foto original untuk diproses ulang.');
       return;
     }
-    await runRemoveBackgroundOnSource(value.fotoUnitOriginal, value.fotoUnitOriginal, value);
+    await runRemoveBackgroundOnSource(value.fotoUnitOriginal, value.fotoUnitOriginal, value, {
+      preferServerFallback,
+    });
   };
 
   const handleUseOriginal = () => {
@@ -229,9 +348,16 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
   };
 
   const handleDeletePhoto = () => {
+    activeRunIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setProcessing(false);
+    setProgress(null);
     setBgError(null);
     setCompareMode(false);
     setLastEngine(null);
+    setLastRawFileBytes(null);
+    pendingOriginalRef.current = '';
     onChange({
       fotoUnitTransparent: '',
       fotoUnitOriginal: '',
@@ -288,9 +414,9 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
         )}
       </div>
 
-      {/* Processing Progress Banner */}
+      {/* Processing Progress Banner with Instant Skip & Cancel Actions */}
       {processing && progress && (
-        <div className="rounded-xl border border-sky-400/35 bg-sky-500/10 p-3.5 space-y-2">
+        <div className="rounded-xl border border-sky-400/35 bg-sky-500/10 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-2 font-semibold text-sky-200">
               <Loader2 className="w-4 h-4 animate-spin text-sky-400 shrink-0" />
@@ -309,6 +435,26 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
           <p className="text-[10px] text-[#94A3B8]">
             Mempertahankan 100% bentuk asli, logo merek, handle, kaca, dan roda freezer.
           </p>
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {hasOriginal && (
+              <button
+                type="button"
+                onClick={handleSkipAiUseOriginal}
+                className="min-h-[34px] px-3 rounded-lg bg-[#16223A] hover:bg-[#1E2E4D] border border-sky-400/35 text-[11px] font-semibold text-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-sky-300" />
+                Pakai Foto Original Saja
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCancelProcessing}
+              className="min-h-[34px] px-2.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-500/30 text-[11px] font-semibold text-slate-300 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              Batal
+            </button>
+          </div>
         </div>
       )}
 
@@ -333,11 +479,11 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
             {hasOriginal && (
               <button
                 type="button"
-                onClick={handleReprocessBg}
+                onClick={() => handleReprocessBg(true)}
                 className="min-h-[38px] px-3 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-semibold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Coba Lagi Remove BG
+                Coba Lagi via AI Server
               </button>
             )}
           </div>
@@ -406,15 +552,32 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
                   effectiveMode === 'transparent'
                     ? 'drop-shadow-[0_12px_20px_rgba(0,0,0,0.58)]'
                     : 'rounded-lg'
-                }`}
+                } ${processing ? 'opacity-80' : ''}`}
               />
               <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[10px] text-[#94A3B8]">
                 <span className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 font-semibold text-slate-200">
-                  {effectiveMode === 'transparent'
-                    ? 'Mode Aktif: PNG Tanpa Background'
-                    : 'Mode Aktif: Foto Original'}
+                  {processing
+                    ? 'Foto Terkompresi · Menghapus Background...'
+                    : effectiveMode === 'transparent'
+                      ? 'Mode Aktif: Tanpa Background (Transparan)'
+                      : 'Mode Aktif: Foto Original'}
                 </span>
-                {lastEngine && effectiveMode === 'transparent' && (
+                {activePreviewSrc && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-400/25 font-semibold text-emerald-300 tabular-nums">
+                    {(() => {
+                      const activeBytes = estimateDataUrlBytes(activePreviewSrc);
+                      if (lastRawFileBytes && lastRawFileBytes > activeBytes * 1.15) {
+                        const savedPct = Math.min(
+                          99,
+                          Math.max(1, Math.round((1 - activeBytes / lastRawFileBytes) * 100))
+                        );
+                        return `Auto-Kompres: ${formatFileSizeShort(lastRawFileBytes)} → ${formatFileSizeShort(activeBytes)} (-${savedPct}%)`;
+                      }
+                      return `Ukuran Ringan: ${formatFileSizeShort(activeBytes)}`;
+                    })()}
+                  </span>
+                )}
+                {lastEngine && effectiveMode === 'transparent' && !processing && (
                   <span className="text-sky-300/90">{lastEngine}</span>
                 )}
               </div>
@@ -474,7 +637,7 @@ export const UnitPhotoUploader: React.FC<UnitPhotoUploaderProps> = ({
               <button
                 type="button"
                 disabled={processing}
-                onClick={handleReprocessBg}
+                onClick={() => handleReprocessBg(false)}
                 className="min-h-[38px] px-3 rounded-xl border border-sky-400/35 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-semibold text-sky-200 inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />

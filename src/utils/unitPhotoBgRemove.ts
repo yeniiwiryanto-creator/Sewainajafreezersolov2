@@ -13,6 +13,17 @@ export interface UnitBgRemovalResult {
   height: number;
   transparentRatio: number;
   elapsedMs: number;
+  sizeBytes: number;
+  mimeType: string;
+}
+
+export interface PreparedUnitPhoto {
+  originalDataUrl: string;
+  processingBlob: Blob;
+  width: number;
+  height: number;
+  originalFileBytes: number;
+  compressedBytes: number;
 }
 
 export interface ResolvedUnitPhoto {
@@ -25,6 +36,86 @@ export interface ResolvedUnitPhoto {
 
 const ALLOWED_MIME_SET = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_EXT_RE = /\.(jpe?g|png|webp)$/i;
+
+let cachedWebpEncodeSupport: boolean | null = null;
+
+function supportsWebpEncoding(): boolean {
+  if (cachedWebpEncodeSupport !== null) return cachedWebpEncodeSupport;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 2;
+    c.height = 2;
+    const url = c.toDataURL('image/webp', 0.8);
+    c.width = 0;
+    c.height = 0;
+    cachedWebpEncodeSupport = url.startsWith('data:image/webp');
+  } catch {
+    cachedWebpEncodeSupport = false;
+  }
+  return cachedWebpEncodeSupport;
+}
+
+export function estimateDataUrlBytes(dataUrl: string): number {
+  if (!dataUrl) return 0;
+  const commaIdx = dataUrl.indexOf(',');
+  const b64Len = commaIdx >= 0 ? dataUrl.length - commaIdx - 1 : dataUrl.length;
+  return Math.max(0, Math.round((b64Len * 3) / 4));
+}
+
+export function formatFileSizeShort(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * Module-level state to work around two known @imgly/background-removal@1.7.0 behaviors:
+ * 1. `init()` memoizes the FIRST `config` (including its `progress` callback), so subsequent units
+ *    would otherwise never receive progress updates and appear frozen at 18%.
+ *    Using a single stable dispatcher delegates live progress to whichever upload is currently active.
+ * 2. ONNX WASM inference on mobile Chrome can exhaust heap memory after 3-4 consecutive photos.
+ *    We serialize inferences, use lightweight `isnet_quint8`, enforce strict stall/total watchdogs,
+ *    and automatically trip a session circuit-breaker to the fast server AI fallback if local WASM stalls.
+ */
+let activeImglyProgressListener: ((key: string, current: number, total: number) => void) | null = null;
+let imglyModelWarmedUp = false;
+let imglyCircuitBroken = false;
+let imglyQueueTail: Promise<void> = Promise.resolve();
+
+const stableImglyProgressBridge = (key: string, current: number, total: number): void => {
+  activeImglyProgressListener?.(key, current, total);
+};
+
+export function resetLocalBgRemovalCircuit(): void {
+  imglyCircuitBroken = false;
+}
+
+function isAbortError(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (err instanceof Error && (err.name === 'AbortError' || err.message === 'ABORTED')) return true;
+  return false;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    const err = new Error('ABORTED');
+    err.name = 'AbortError';
+    throw err;
+  }
+}
+
+function releaseCanvas(canvas: HTMLCanvasElement | null | undefined): void {
+  if (!canvas) return;
+  try {
+    canvas.width = 0;
+    canvas.height = 0;
+  } catch {
+    // Ignore cleanup errors
+  }
+}
 
 export function validateUnitPhotoFile(file: File): string | null {
   const mime = (file.type || '').toLowerCase();
@@ -110,102 +201,134 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 }
 
 /**
- * Prepares two clean representations from an uploaded File:
- * - originalDataUrl: compressed original backup safely sized for Firestore Cloud Sync (<= ~170 KB)
- * - processingBlob: high-detail image (<= 1150px) fed into the AI segmentation model
+ * Automatically compresses an uploaded unit photo into two ultra-lightweight representations:
+ * - originalDataUrl: auto-compressed backup (<= ~65 KB binary / 88K chars, WebP or JPEG)
+ *   keeping RAM, IndexedDB, and Cloud Sync fast even with 100+ units.
+ * - processingBlob: clean 640px compressed JPEG fed into AI segmentation for fast, low-RAM processing.
  */
 export async function prepareOriginalUnitPhoto(
   file: File,
-  options?: { maxBackupChars?: number; maxBackupDim?: number; maxAiDim?: number }
-): Promise<{ originalDataUrl: string; processingBlob: Blob; width: number; height: number }> {
+  options?: { maxBackupChars?: number; maxBackupDim?: number; maxAiDim?: number; quality?: number }
+): Promise<PreparedUnitPhoto> {
   const validationErr = validateUnitPhotoFile(file);
   if (validationErr) {
     throw new Error(validationErr);
   }
 
-  const maxBackupChars = options?.maxBackupChars ?? 165000;
-  const maxBackupDim = options?.maxBackupDim ?? 960;
-  const maxAiDim = options?.maxAiDim ?? 1150;
+  const maxBackupChars = options?.maxBackupChars ?? 88000;
+  const maxBackupDim = Math.min(720, Math.max(420, options?.maxBackupDim ?? 680));
+  const maxAiDim = Math.min(680, Math.max(480, options?.maxAiDim ?? 640));
+  const initialQuality = Math.min(0.8, Math.max(0.52, options?.quality ?? 0.72));
 
   const objectUrl = URL.createObjectURL(file);
+  let aiCanvas: HTMLCanvasElement | null = null;
+  let bakCanvas: HTMLCanvasElement | null = null;
+
   try {
     const img = await loadImageElement(objectUrl);
     const naturalW = Math.max(1, img.naturalWidth || img.width);
     const naturalH = Math.max(1, img.naturalHeight || img.height);
 
-    // 1. High-detail processing blob for AI segmentation
+    // 1. Lightweight, crisp JPEG processing blob for AI segmentation (fast & low RAM)
     const aiScale = Math.min(1, maxAiDim / Math.max(naturalW, naturalH));
     const aiW = Math.max(1, Math.round(naturalW * aiScale));
     const aiH = Math.max(1, Math.round(naturalH * aiScale));
-    const aiCanvas = document.createElement('canvas');
+    aiCanvas = document.createElement('canvas');
     aiCanvas.width = aiW;
     aiCanvas.height = aiH;
     const aiCtx = aiCanvas.getContext('2d');
     if (!aiCtx) throw new Error('Canvas browser tidak tersedia.');
+    aiCtx.imageSmoothingEnabled = true;
+    aiCtx.imageSmoothingQuality = 'high';
     aiCtx.drawImage(img, 0, 0, aiW, aiH);
 
     const processingBlob = await new Promise<Blob>((resolve, reject) => {
-      aiCanvas.toBlob(
+      aiCanvas!.toBlob(
         (b) => (b ? resolve(b) : reject(new Error('Gagal menyiapkan gambar untuk AI.'))),
-        file.type === 'image/png' ? 'image/png' : 'image/jpeg',
-        0.92
+        'image/jpeg',
+        0.82
       );
     });
 
-    // 2. Compressed original backup for Firestore storage & comparison
+    // Release AI canvas immediately before allocating backup canvas to minimize peak mobile RAM
+    releaseCanvas(aiCanvas);
+    aiCanvas = null;
+
+    // 2. Auto-compressed original backup for card fallback, comparison & fast Cloud Sync
     const bakScale = Math.min(1, maxBackupDim / Math.max(naturalW, naturalH));
     let bakW = Math.max(1, Math.round(naturalW * bakScale));
     let bakH = Math.max(1, Math.round(naturalH * bakScale));
-    const bakCanvas = document.createElement('canvas');
+    bakCanvas = document.createElement('canvas');
     bakCanvas.width = bakW;
     bakCanvas.height = bakH;
     const bakCtx = bakCanvas.getContext('2d');
     if (!bakCtx) throw new Error('Canvas browser tidak tersedia.');
+    bakCtx.imageSmoothingEnabled = true;
+    bakCtx.imageSmoothingQuality = 'high';
     bakCtx.drawImage(img, 0, 0, bakW, bakH);
 
-    let quality = 0.82;
-    let originalDataUrl = bakCanvas.toDataURL('image/jpeg', quality);
+    const preferWebp = supportsWebpEncoding();
+    const outMime = preferWebp ? 'image/webp' : 'image/jpeg';
+    let quality = initialQuality;
+    let originalDataUrl = bakCanvas.toDataURL(outMime, quality);
     let attempts = 0;
-    while (originalDataUrl.length > maxBackupChars && attempts < 6) {
-      if (quality > 0.5) {
-        quality -= 0.1;
+
+    while (originalDataUrl.length > maxBackupChars && attempts < 7) {
+      if (quality > 0.46) {
+        quality = Math.max(0.46, Number((quality - 0.08).toFixed(2)));
       } else {
-        bakW = Math.max(320, Math.round(bakW * 0.8));
-        bakH = Math.max(320, Math.round(bakH * 0.8));
+        bakW = Math.max(300, Math.round(bakW * 0.82));
+        bakH = Math.max(300, Math.round(bakH * 0.82));
         bakCanvas.width = bakW;
         bakCanvas.height = bakH;
+        bakCtx.imageSmoothingEnabled = true;
+        bakCtx.imageSmoothingQuality = 'high';
         bakCtx.drawImage(img, 0, 0, bakW, bakH);
       }
-      originalDataUrl = bakCanvas.toDataURL('image/jpeg', quality);
+      originalDataUrl = bakCanvas.toDataURL(outMime, quality);
       attempts += 1;
     }
 
-    return { originalDataUrl, processingBlob, width: naturalW, height: naturalH };
+    return {
+      originalDataUrl,
+      processingBlob,
+      width: bakW,
+      height: bakH,
+      originalFileBytes: file.size,
+      compressedBytes: estimateDataUrlBytes(originalDataUrl),
+    };
   } finally {
+    releaseCanvas(aiCanvas);
+    releaseCanvas(bakCanvas);
     URL.revokeObjectURL(objectUrl);
   }
 }
 
 /**
  * Trims excess empty transparent borders cleanly (keeping a 4% breathing margin so lids, handles,
- * and wheels are NEVER cut), validates real alpha transparency, and fits PNG under Firestore budget.
+ * and wheels are NEVER cut), zeroes invisible RGB noise for higher compression, validates real alpha
+ * transparency, and auto-compresses into an ultra-light transparent WebP (or compact PNG fallback)
+ * targeting <= ~70 KB binary so cards, memory, and Firestore sync stay blazing fast.
  */
 async function trimAndOptimizeTransparentPng(
   pngSource: Blob | string,
-  options?: { maxDim?: number; maxChars?: number }
-): Promise<{ dataUrl: string; width: number; height: number; transparentRatio: number }> {
-  const maxDim = options?.maxDim ?? 680;
-  const maxChars = options?.maxChars ?? 255000;
+  options?: { maxDim?: number; maxChars?: number; quality?: number }
+): Promise<{ dataUrl: string; width: number; height: number; transparentRatio: number; sizeBytes: number; mimeType: string }> {
+  const maxDim = Math.min(540, Math.max(320, options?.maxDim ?? 500));
+  const maxChars = options?.maxChars ?? 95000;
+  const startWebpQuality = Math.min(0.84, Math.max(0.62, options?.quality ?? 0.78));
 
   const url = typeof pngSource === 'string' ? pngSource : URL.createObjectURL(pngSource);
   const shouldRevoke = typeof pngSource !== 'string';
+  let workCanvas: HTMLCanvasElement | null = null;
+  let outCanvas: HTMLCanvasElement | null = null;
 
   try {
     const img = await loadImageElement(url);
     const srcW = Math.max(1, img.naturalWidth || img.width);
     const srcH = Math.max(1, img.naturalHeight || img.height);
 
-    const workCanvas = document.createElement('canvas');
+    workCanvas = document.createElement('canvas');
     workCanvas.width = srcW;
     workCanvas.height = srcH;
     const wCtx = workCanvas.getContext('2d', { willReadFrequently: true });
@@ -226,9 +349,15 @@ async function trimAndOptimizeTransparentPng(
 
     for (let y = 0; y < srcH; y++) {
       for (let x = 0; x < srcW; x++) {
-        const a = px[(y * srcW + x) * 4 + 3];
+        const idx = (y * srcW + x) * 4;
+        const a = px[idx + 3];
         if (a < 18) {
           transparentCount += 1;
+          // Zero out hidden RGB values on fully transparent pixels for much better compression
+          px[idx] = 0;
+          px[idx + 1] = 0;
+          px[idx + 2] = 0;
+          px[idx + 3] = 0;
         } else {
           if (a >= 120) opaqueCount += 1;
           if (x < minX) minX = x;
@@ -238,6 +367,8 @@ async function trimAndOptimizeTransparentPng(
         }
       }
     }
+
+    wCtx.putImageData(imgData, 0, 0);
 
     const transparentRatio = transparentCount / Math.max(1, totalPixels);
     const opaqueRatio = opaqueCount / Math.max(1, totalPixels);
@@ -264,31 +395,232 @@ async function trimAndOptimizeTransparentPng(
     let outW = Math.max(1, Math.round(cropW * initialScale));
     let outH = Math.max(1, Math.round(cropH * initialScale));
 
-    const outCanvas = document.createElement('canvas');
+    outCanvas = document.createElement('canvas');
     outCanvas.width = outW;
     outCanvas.height = outH;
     const oCtx = outCanvas.getContext('2d');
     if (!oCtx) throw new Error('Canvas output tidak tersedia.');
+    oCtx.imageSmoothingEnabled = true;
+    oCtx.imageSmoothingQuality = 'high';
     oCtx.clearRect(0, 0, outW, outH);
     oCtx.drawImage(workCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
 
-    let dataUrl = outCanvas.toDataURL('image/png');
-    let attempts = 0;
-    while (dataUrl.length > maxChars && attempts < 5) {
-      const ratio = Math.max(0.68, Math.sqrt((maxChars * 0.88) / dataUrl.length));
-      outW = Math.max(240, Math.round(outW * ratio));
-      outH = Math.max(240, Math.round(outH * ratio));
-      outCanvas.width = outW;
-      outCanvas.height = outH;
-      oCtx.clearRect(0, 0, outW, outH);
-      oCtx.drawImage(workCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+    // Prefer alpha-preserving WebP (4x-6x lighter than PNG with full alpha transparency!)
+    const useWebp = supportsWebpEncoding();
+    let mimeType = useWebp ? 'image/webp' : 'image/png';
+    let webpQuality = startWebpQuality;
+    let dataUrl = useWebp
+      ? outCanvas.toDataURL('image/webp', webpQuality)
+      : outCanvas.toDataURL('image/png');
+
+    if (useWebp && !dataUrl.startsWith('data:image/webp')) {
+      mimeType = 'image/png';
       dataUrl = outCanvas.toDataURL('image/png');
+    }
+
+    let attempts = 0;
+    const targetLimit = mimeType === 'image/webp' ? maxChars : Math.max(maxChars, 115000);
+    while (dataUrl.length > targetLimit && attempts < 6) {
+      if (mimeType === 'image/webp' && webpQuality > 0.52) {
+        webpQuality = Math.max(0.52, Number((webpQuality - 0.08).toFixed(2)));
+      } else {
+        const ratio = Math.max(0.72, Math.sqrt((targetLimit * 0.88) / dataUrl.length));
+        outW = Math.max(220, Math.round(outW * ratio));
+        outH = Math.max(220, Math.round(outH * ratio));
+        outCanvas.width = outW;
+        outCanvas.height = outH;
+        oCtx.imageSmoothingEnabled = true;
+        oCtx.imageSmoothingQuality = 'high';
+        oCtx.clearRect(0, 0, outW, outH);
+        oCtx.drawImage(workCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+      }
+      dataUrl =
+        mimeType === 'image/webp'
+          ? outCanvas.toDataURL('image/webp', webpQuality)
+          : outCanvas.toDataURL('image/png');
       attempts += 1;
     }
 
-    return { dataUrl, width: outW, height: outH, transparentRatio };
+    return {
+      dataUrl,
+      width: outW,
+      height: outH,
+      transparentRatio,
+      sizeBytes: estimateDataUrlBytes(dataUrl),
+      mimeType,
+    };
   } finally {
+    releaseCanvas(workCanvas);
+    releaseCanvas(outCanvas);
     if (shouldRevoke) URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Runs on-device @imgly/background-removal with:
+ * - lightweight quantized `isnet_quint8` (~50% lower RAM than fp16 for Android Chrome)
+ * - serialized queue (never overlaps two ONNX sessions in memory)
+ * - live progress forwarding via stable module dispatcher (fixes @imgly memoize progress bug on units 2+)
+ * - strict total + stall watchdogs + AbortSignal support so it can NEVER freeze at 18%
+ */
+async function runLocalImglyWithWatchdog(
+  inputBlob: Blob,
+  onProgress?: (p: UnitPhotoProgress) => void,
+  signal?: AbortSignal
+): Promise<Blob> {
+  throwIfAborted(signal);
+
+  // Wait for any previous ONNX inference to settle before starting a new one
+  const waitTurn = imglyQueueTail;
+  let releaseTurn!: () => void;
+  imglyQueueTail = new Promise<void>((resolve) => {
+    releaseTurn = resolve;
+  });
+
+  try {
+    await waitTurn;
+    throwIfAborted(signal);
+
+    onProgress?.({
+      stage: 'model',
+      percent: imglyModelWarmedUp ? 30 : 18,
+      message: imglyModelWarmedUp
+        ? 'Menjalankan AI segmentasi pada perangkat...'
+        : 'Memuat model AI Background Removal (ringan)...',
+    });
+
+    const totalTimeoutMs = imglyModelWarmedUp ? 16000 : 28000;
+    const stallTimeoutMs = imglyModelWarmedUp ? 12000 : 14000;
+
+    return await new Promise<Blob>((resolve, reject) => {
+      let settled = false;
+      let lastPercent = imglyModelWarmedUp ? 30 : 18;
+      let lastActivityAt = Date.now();
+
+      const cleanup = () => {
+        if (activeImglyProgressListener === handleProgress) {
+          activeImglyProgressListener = null;
+        }
+        clearInterval(watchdogTimer);
+        clearTimeout(totalTimer);
+        signal?.removeEventListener('abort', handleAbort);
+      };
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const succeed = (blob: Blob) => {
+        if (settled) return;
+        settled = true;
+        imglyModelWarmedUp = true;
+        cleanup();
+        resolve(blob);
+      };
+
+      const handleAbort = () => {
+        const err = new Error('ABORTED');
+        err.name = 'AbortError';
+        fail(err);
+      };
+
+      if (signal?.aborted) {
+        handleAbort();
+        return;
+      }
+      signal?.addEventListener('abort', handleAbort, { once: true });
+
+      const handleProgress = (key: string, current: number, total: number) => {
+        if (settled) return;
+        lastActivityAt = Date.now();
+        const ratio = total > 0 ? Math.min(1, current / total) : 0;
+        if (key.includes('fetch')) {
+          lastPercent = Math.max(lastPercent, Math.round(20 + ratio * 38));
+          onProgress?.({
+            stage: 'model',
+            percent: lastPercent,
+            message: `Mengunduh model AI segmentasi (${Math.round(ratio * 100)}%)...`,
+          });
+        } else {
+          lastPercent = Math.max(lastPercent, Math.round(60 + ratio * 26));
+          onProgress?.({
+            stage: 'segment',
+            percent: lastPercent,
+            message: 'Mendeteksi objek freezer & menghapus background...',
+          });
+        }
+      };
+
+      activeImglyProgressListener = handleProgress;
+
+      // Heartbeat + stall watchdog so UI never freezes silently at 18%
+      const watchdogTimer = setInterval(() => {
+        if (settled) return;
+        const idleMs = Date.now() - lastActivityAt;
+        if (idleMs >= stallTimeoutMs) {
+          imglyCircuitBroken = true;
+          fail(new Error('Model AI lokal terhenti di perangkat. Beralih ke AI Server...'));
+          return;
+        }
+        // Gently advance visual feedback while ONNX inference is actively computing
+        if (lastPercent < 78) {
+          lastPercent = Math.min(78, lastPercent + 4);
+          onProgress?.({
+            stage: imglyModelWarmedUp ? 'segment' : 'model',
+            percent: lastPercent,
+            message: imglyModelWarmedUp
+              ? 'Mendeteksi objek freezer & menghapus background...'
+              : 'Memuat & menyiapkan model AI perangkat...',
+          });
+        }
+      }, 2000);
+
+      const totalTimer = setTimeout(() => {
+        imglyCircuitBroken = true;
+        fail(new Error('Waktu proses AI perangkat habis. Beralih ke AI Server...'));
+      }, totalTimeoutMs);
+
+      import('@imgly/background-removal')
+        .then(({ removeBackground }) => {
+          if (settled) return;
+          lastActivityAt = Date.now();
+          return removeBackground(inputBlob, {
+            model: 'isnet_quint8',
+            device: 'cpu',
+            proxyToWorker: false,
+            output: {
+              format: 'image/png',
+              quality: 0.9,
+            },
+            progress: stableImglyProgressBridge,
+          });
+        })
+        .then((blob) => {
+          if (!blob) return;
+          succeed(blob);
+        })
+        .catch((err) => {
+          const errorObj = err instanceof Error ? err : new Error(String(err));
+          // Trip circuit breaker if WASM/ONNX ran out of memory or failed session init
+          const lower = errorObj.message.toLowerCase();
+          if (
+            lower.includes('memory') ||
+            lower.includes('wasm') ||
+            lower.includes('session') ||
+            lower.includes('fetch') ||
+            lower.includes('oom') ||
+            lower.includes('abort')
+          ) {
+            imglyCircuitBroken = true;
+          }
+          fail(errorObj);
+        });
+    });
+  } finally {
+    releaseTurn();
   }
 }
 
@@ -298,22 +630,58 @@ async function trimAndOptimizeTransparentPng(
  */
 async function runServerVisionPolygonMask(
   inputDataUrl: string,
-  onProgress?: (p: UnitPhotoProgress) => void
-): Promise<{ dataUrl: string; width: number; height: number; transparentRatio: number }> {
+  onProgress?: (p: UnitPhotoProgress) => void,
+  signal?: AbortSignal,
+  compressOptions?: { maxDim?: number; maxChars?: number; quality?: number }
+): Promise<{
+  dataUrl: string;
+  width: number;
+  height: number;
+  transparentRatio: number;
+  sizeBytes: number;
+  mimeType: string;
+}> {
+  throwIfAborted(signal);
+
   onProgress?.({
     stage: 'fallback',
-    percent: 45,
-    message: 'Menghubungkan ke server AI segmentasi freezer...',
+    percent: 48,
+    message: 'Memproses segmentasi freezer via AI Server (cepat & hemat RAM)...',
   });
 
   const mimeMatch = inputDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
   const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
 
-  const res = await fetch('/api/remove-bg-segment', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ imageBase64: inputDataUrl, mimeType }),
-  });
+  // Combine user abort signal with a strict 22s network timeout
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => timeoutController.abort(), 22000);
+  const forwardAbort = () => timeoutController.abort();
+  signal?.addEventListener('abort', forwardAbort, { once: true });
+
+  let res: Response;
+  try {
+    res = await fetch('/api/remove-bg-segment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64: inputDataUrl, mimeType }),
+      signal: timeoutController.signal,
+    });
+  } catch (err) {
+    if (signal?.aborted) {
+      const abortErr = new Error('ABORTED');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    if (isAbortError(err)) {
+      throw new Error('Koneksi ke server AI segmentasi terlalu lama. Silakan coba lagi atau gunakan Foto Original.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
+
+  throwIfAborted(signal);
 
   const json = (await res.json().catch(() => ({}))) as {
     success?: boolean;
@@ -331,62 +699,88 @@ async function runServerVisionPolygonMask(
   }
 
   const seg = json.data;
-  if (!seg.found || !Array.isArray(seg.polygon) || seg.polygon.length < 6) {
+  const validPolygon = Array.isArray(seg.polygon)
+    ? seg.polygon.filter(
+        (pt) => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1]))
+      )
+    : [];
+
+  if (!seg.found || validPolygon.length < 4) {
     throw new Error('Objek freezer tidak terdeteksi oleh AI. Gunakan foto yang lebih jelas atau pilih Foto Original.');
   }
 
   onProgress?.({
     stage: 'finalize',
-    percent: 82,
-    message: 'Memisahkan objek freezer dari latar belakang (PNG transparan)...',
+    percent: 84,
+    message: 'Memisahkan background & mengompresi foto transparan...',
   });
 
   const img = await loadImageElement(inputDataUrl);
+  throwIfAborted(signal);
+
   const w = Math.max(1, img.naturalWidth || img.width);
   const h = Math.max(1, img.naturalHeight || img.height);
 
-  // Build smooth alpha mask canvas from normalized 0..1000 AI polygon vertices
-  const maskCanvas = document.createElement('canvas');
-  maskCanvas.width = w;
-  maskCanvas.height = h;
-  const mCtx = maskCanvas.getContext('2d');
-  if (!mCtx) throw new Error('Canvas masker tidak tersedia.');
+  let maskCanvas: HTMLCanvasElement | null = null;
+  let outCanvas: HTMLCanvasElement | null = null;
 
-  mCtx.clearRect(0, 0, w, h);
-  mCtx.beginPath();
-  seg.polygon.forEach((pt, idx) => {
-    const px = Math.max(0, Math.min(w, ((Number(pt?.[0]) || 0) / 1000) * w));
-    const py = Math.max(0, Math.min(h, ((Number(pt?.[1]) || 0) / 1000) * h));
-    if (idx === 0) mCtx.moveTo(px, py);
-    else mCtx.lineTo(px, py);
-  });
-  mCtx.closePath();
-  mCtx.fillStyle = '#000000';
-  mCtx.filter = 'blur(1px)';
-  mCtx.fill();
+  try {
+    // Build smooth anti-aliased alpha mask canvas from normalized 0..1000 AI polygon vertices
+    maskCanvas = document.createElement('canvas');
+    maskCanvas.width = w;
+    maskCanvas.height = h;
+    const mCtx = maskCanvas.getContext('2d');
+    if (!mCtx) throw new Error('Canvas masker tidak tersedia.');
 
-  // Apply mask directly to exact original photograph pixels (zero pixel regeneration)
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = w;
-  outCanvas.height = h;
-  const oCtx = outCanvas.getContext('2d');
-  if (!oCtx) throw new Error('Canvas hasil tidak tersedia.');
-  oCtx.clearRect(0, 0, w, h);
-  oCtx.drawImage(img, 0, 0, w, h);
-  oCtx.globalCompositeOperation = 'destination-in';
-  oCtx.drawImage(maskCanvas, 0, 0, w, h);
-  oCtx.globalCompositeOperation = 'source-over';
+    mCtx.clearRect(0, 0, w, h);
+    mCtx.beginPath();
+    validPolygon.forEach((pt, idx) => {
+      const px = Math.max(0, Math.min(w, ((Number(pt[0]) || 0) / 1000) * w));
+      const py = Math.max(0, Math.min(h, ((Number(pt[1]) || 0) / 1000) * h));
+      if (idx === 0) mCtx.moveTo(px, py);
+      else mCtx.lineTo(px, py);
+    });
+    mCtx.closePath();
+    mCtx.fillStyle = '#000000';
+    try {
+      mCtx.filter = 'blur(0.9px)';
+    } catch {
+      // Older mobile browsers may ignore canvas filter
+    }
+    mCtx.fill();
 
-  const rawPng = outCanvas.toDataURL('image/png');
-  return trimAndOptimizeTransparentPng(rawPng);
+    // Apply mask directly to exact original photograph pixels (zero pixel regeneration)
+    outCanvas = document.createElement('canvas');
+    outCanvas.width = w;
+    outCanvas.height = h;
+    const oCtx = outCanvas.getContext('2d');
+    if (!oCtx) throw new Error('Canvas hasil tidak tersedia.');
+    oCtx.clearRect(0, 0, w, h);
+    oCtx.drawImage(img, 0, 0, w, h);
+    oCtx.globalCompositeOperation = 'destination-in';
+    oCtx.drawImage(maskCanvas, 0, 0, w, h);
+    oCtx.globalCompositeOperation = 'source-over';
+
+    const rawPng = outCanvas.toDataURL('image/png');
+    releaseCanvas(maskCanvas);
+    releaseCanvas(outCanvas);
+    maskCanvas = null;
+    outCanvas = null;
+
+    return await trimAndOptimizeTransparentPng(rawPng, compressOptions);
+  } finally {
+    releaseCanvas(maskCanvas);
+    releaseCanvas(outCanvas);
+  }
 }
 
 /**
  * Real Non-Generative AI Background Removal for commercial freezer / showcase photos.
- * 1. Primary: On-device neural network segmentation (@imgly/background-removal ISNet ONNX)
- *    cutting the exact original photo pixels into a genuine RGBA transparent PNG.
- * 2. Fallback: Server-side Gemini Vision non-generative polygon segmentation (/api/remove-bg-segment)
- *    masking exact original pixels if on-device WASM/ONNX fails.
+ * 1. Primary: On-device neural network segmentation (@imgly/background-removal ISNet-quint8 ONNX)
+ *    with strict watchdog & memory cleanup, cutting exact original photo pixels into an auto-compressed
+ *    transparent WebP/PNG cutout.
+ * 2. Automatic Fallback: Server-side Gemini Vision non-generative polygon segmentation (/api/remove-bg-segment)
+ *    masking exact original pixels if on-device WASM/ONNX stalls, times out, or hits mobile RAM limits.
  * 3. Never regenerates or alters freezer pixels, logos, handles, glass doors, or wheels.
  */
 export async function removeUnitBackgroundAI(
@@ -395,94 +789,94 @@ export async function removeUnitBackgroundAI(
     onProgress?: (progress: UnitPhotoProgress) => void;
     maxDim?: number;
     maxChars?: number;
+    quality?: number;
+    signal?: AbortSignal;
+    preferServerFallback?: boolean;
   }
 ): Promise<UnitBgRemovalResult> {
   const startedAt = Date.now();
   const onProgress = options?.onProgress;
+  const signal = options?.signal;
+  const compressOptions = {
+    maxDim: options?.maxDim ?? 500,
+    maxChars: options?.maxChars ?? 95000,
+    quality: options?.quality ?? 0.78,
+  };
+
+  throwIfAborted(signal);
 
   onProgress?.({
     stage: 'prepare',
     percent: 10,
-    message: 'Menyiapkan foto unit untuk AI Remove Background...',
+    message: 'Menyiapkan foto terkompresi untuk AI Remove Background...',
   });
 
   const inputBlob = typeof source === 'string' ? await dataUrlToBlob(source) : source;
+  throwIfAborted(signal);
   const inputDataUrl = typeof source === 'string' ? source : await blobToDataUrl(source);
+  throwIfAborted(signal);
 
   let primaryError: Error | null = null;
+  const skipLocalImgly = Boolean(options?.preferServerFallback || imglyCircuitBroken);
 
-  // Primary Engine: @imgly/background-removal (ISNet neural segmentation, pixel-exact transparent PNG)
-  try {
-    onProgress?.({
-      stage: 'model',
-      percent: 18,
-      message: 'Memuat model AI Background Removal...',
-    });
+  // Primary Engine: @imgly/background-removal (ISNet-quint8 neural segmentation)
+  if (!skipLocalImgly) {
+    try {
+      const resultBlob = await runLocalImglyWithWatchdog(inputBlob, onProgress, signal);
+      throwIfAborted(signal);
 
-    const { removeBackground } = await import('@imgly/background-removal');
+      onProgress?.({
+        stage: 'finalize',
+        percent: 90,
+        message: 'Merapikan tepi transparan & mengompresi ukuran otomatis...',
+      });
 
-    const resultBlob = await removeBackground(inputBlob, {
-      model: 'isnet_fp16',
-      output: {
-        format: 'image/png',
-        quality: 0.92,
-      },
-      progress: (key: string, current: number, total: number) => {
-        const ratio = total > 0 ? Math.min(1, current / total) : 0;
-        if (key.includes('fetch')) {
-          onProgress?.({
-            stage: 'model',
-            percent: Math.round(20 + ratio * 42),
-            message: `Mengunduh model AI segmentasi (${Math.round(ratio * 100)}%)...`,
-          });
-        } else {
-          onProgress?.({
-            stage: 'segment',
-            percent: Math.round(62 + ratio * 24),
-            message: 'Mendeteksi objek freezer & menghapus background...',
-          });
-        }
-      },
-    });
+      const optimized = await trimAndOptimizeTransparentPng(resultBlob, compressOptions);
+      throwIfAborted(signal);
 
-    onProgress?.({
-      stage: 'finalize',
-      percent: 90,
-      message: 'Merapikan tepi PNG transparan & mengoptimalkan ukuran...',
-    });
+      onProgress?.({
+        stage: 'finalize',
+        percent: 100,
+        message: `Background dihapus & terkompresi (${formatFileSizeShort(optimized.sizeBytes)})!`,
+      });
 
-    const optimized = await trimAndOptimizeTransparentPng(resultBlob, {
-      maxDim: options?.maxDim ?? 680,
-      maxChars: options?.maxChars ?? 255000,
-    });
-
-    onProgress?.({
-      stage: 'finalize',
-      percent: 100,
-      message: 'Background berhasil dihapus (PNG Transparan)!',
-    });
-
-    return {
-      transparentPngDataUrl: optimized.dataUrl,
-      engine: 'imgly-isnet',
-      width: optimized.width,
-      height: optimized.height,
-      transparentRatio: optimized.transparentRatio,
-      elapsedMs: Date.now() - startedAt,
-    };
-  } catch (err) {
-    primaryError = err instanceof Error ? err : new Error(String(err));
-    console.warn('Primary ISNet background removal failed, attempting server vision fallback:', primaryError.message);
+      return {
+        transparentPngDataUrl: optimized.dataUrl,
+        engine: 'imgly-isnet',
+        width: optimized.width,
+        height: optimized.height,
+        transparentRatio: optimized.transparentRatio,
+        elapsedMs: Date.now() - startedAt,
+        sizeBytes: optimized.sizeBytes,
+        mimeType: optimized.mimeType,
+      };
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        throw err;
+      }
+      primaryError = err instanceof Error ? err : new Error(String(err));
+      console.warn('Local ISNet background removal fell back to server AI:', primaryError.message);
+    }
   }
+
+  throwIfAborted(signal);
 
   // Fallback Engine: Server-side Gemini Vision Segmentation (/api/remove-bg-segment)
   try {
-    const fallbackOut = await runServerVisionPolygonMask(inputDataUrl, onProgress);
+    const fallbackOut = await runServerVisionPolygonMask(
+      inputDataUrl,
+      onProgress,
+      signal,
+      compressOptions
+    );
+    throwIfAborted(signal);
+
     onProgress?.({
       stage: 'finalize',
       percent: 100,
-      message: 'Background berhasil dihapus via AI Server (PNG Transparan)!',
+      message: `Background dihapus & terkompresi via AI Server (${formatFileSizeShort(fallbackOut.sizeBytes)})!`,
     });
+
     return {
       transparentPngDataUrl: fallbackOut.dataUrl,
       engine: 'gemini-vision-segment',
@@ -490,8 +884,13 @@ export async function removeUnitBackgroundAI(
       height: fallbackOut.height,
       transparentRatio: fallbackOut.transparentRatio,
       elapsedMs: Date.now() - startedAt,
+      sizeBytes: fallbackOut.sizeBytes,
+      mimeType: fallbackOut.mimeType,
     };
   } catch (fallbackErr) {
+    if (isAbortError(fallbackErr) || signal?.aborted) {
+      throw fallbackErr;
+    }
     const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : '';
     const friendlyMsg =
       fallbackMsg && fallbackMsg.length > 8

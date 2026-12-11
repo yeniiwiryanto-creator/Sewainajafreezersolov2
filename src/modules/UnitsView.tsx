@@ -41,7 +41,7 @@ import {
   UnitPhotoUploader,
   type UnitPhotoDraftValue,
 } from '../components/UnitPhotoUploader';
-import { resolveUnitDisplayPhoto } from '../utils/unitPhotoBgRemove';
+import { estimateDataUrlBytes, resolveUnitDisplayPhoto } from '../utils/unitPhotoBgRemove';
 
 const EMPTY_UNIT = (userId: string, existingCodes: string[]): FreezerUnit => ({
   id: generateId('unit'),
@@ -282,14 +282,16 @@ export const UnitsView: React.FC = () => {
       await deleteRecord('photo_metadata', metaId).catch(() => {});
       return;
     }
+    const mimeMatch = activeDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+    const detectedMime = mimeMatch ? mimeMatch[1] : transparent ? 'image/webp' : 'image/jpeg';
     await upsertRecord('photo_metadata', {
       id: metaId,
       userId: user.uid,
       entityType: 'freezer_unit_primary',
       entityId: unitId,
-      slotName: transparent ? 'Foto Utama Transparan (PNG)' : 'Foto Utama Original',
-      mimeType: transparent ? 'image/png' : 'image/jpeg',
-      sizeBytes: activeDataUrl.length,
+      slotName: transparent ? 'Foto Utama Transparan (Terkompresi)' : 'Foto Utama Original (Terkompresi)',
+      mimeType: detectedMime,
+      sizeBytes: estimateDataUrlBytes(activeDataUrl),
       width: 0,
       height: 0,
     }).catch(() => {});
@@ -982,6 +984,7 @@ export const UnitsView: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-5">
               <UnitPhotoUploader
+                key={photoModalUnit.id}
                 unitLabel={`${photoModalUnit.kodeUnit} — ${photoModalUnit.namaUnit}`}
                 value={photoModalDraft}
                 onChange={setPhotoModalDraft}
@@ -1043,6 +1046,7 @@ export const UnitsView: React.FC = () => {
             <div className="flex-1 overflow-y-auto p-5 space-y-6">
               {/* Primary Individual Unit Photo + AI Remove Background (Tampil di TAMBAH & EDIT UNIT) */}
               <UnitPhotoUploader
+                key={editingUnit.id}
                 unitLabel={editingUnit.kodeUnit}
                 value={getUnitPhotoDraft(editingUnit)}
                 onChange={(nextPhoto) =>

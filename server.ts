@@ -783,31 +783,61 @@ async function startServer() {
         'If no freezer/appliance is visible, set found=false.',
       ].join('\n');
 
-      const resp = await withTimeout(
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: [
-            {
-              role: 'user' as const,
-              parts: [
-                { inlineData: { mimeType: safeMime, data: cleanedBase64 } },
-                { text: prompt },
-              ],
-            },
+      const contents = [
+        {
+          role: 'user' as const,
+          parts: [
+            { inlineData: { mimeType: safeMime, data: cleanedBase64 } },
+            { text: prompt },
           ],
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: segSchema,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          },
-        }),
-        18000,
-        'Segmentasi AI Freezer'
-      );
+        },
+      ];
 
-      const parsed = parseJsonSafely((resp.text ?? '').trim());
+      let rawText = '';
+      let usedModel = 'gemini-4-hydrogen';
+
+      try {
+        const primaryResp = await withTimeout(
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: segSchema,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          }),
+          14000,
+          'Segmentasi AI Freezer'
+        );
+        rawText = (primaryResp.text ?? '').trim();
+      } catch (primaryErr) {
+        const primaryInfo = normalizeGeminiOcrError(primaryErr);
+        console.warn('Primary remove-bg-segment (gemini-4-hydrogen) failed:', primaryInfo.logMessage);
+        if (!primaryInfo.retryable) {
+          throw primaryErr;
+        }
+        usedModel = 'gemini-3.5-flash-lite';
+        const fallbackResp = await withTimeout(
+          ai.models.generateContent({
+            model: 'gemini-3.5-flash-lite',
+            contents,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: segSchema,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          }),
+          14000,
+          'Segmentasi AI Freezer Cadangan'
+        );
+        rawText = (fallbackResp.text ?? '').trim();
+      }
+
+      const parsed = parseJsonSafely(rawText);
       res.json({
         success: true,
+        model: usedModel,
         elapsedMs: Date.now() - startedAt,
         data: parsed,
       });
