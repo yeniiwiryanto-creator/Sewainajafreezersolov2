@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, googleProvider, testFirestoreConnection } from '../firebase';
 import {
@@ -26,7 +26,8 @@ import {
   subscribeUserCollections,
   upsertOfflineFirst,
 } from '../services/syncEngine';
-import { generateId } from '../utils/format';
+import { generateId, todayIsoDate } from '../utils/format';
+import { computeAutoReconciliationUpdates } from '../utils/unitBookingStatus';
 
 export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
 
@@ -381,6 +382,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [user, refreshQueueCount, recordSuccessfulSync]
   );
+
+  // Automatic date & payment status reconciler:
+  // - Keeps future unpaid bookings' units "Tersedia" outside their booked dates
+  // - Automatically switches bookings to "Dalam Penyewaan" & units to "Sedang disewa"
+  //   as soon as the rental period starts (through due date) OR any payment is recorded.
+  const [todayDateKey, setTodayDateKey] = useState<string>(() => todayIsoDate());
+  const reconcilingRef = useRef(false);
+  const lastReconcileSigRef = useRef('');
+
+  useEffect(() => {
+    const checkDate = () => {
+      const next = todayIsoDate();
+      setTodayDateKey((prev) => (prev === next ? prev : next));
+    };
+    const interval = setInterval(checkDate, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkDate();
+    };
+    window.addEventListener('focus', checkDate);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', checkDate);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user || reconcilingRef.current) return;
+    if (data.freezer_units.length === 0 || data.transactions.length === 0) return;
+
+    const plan = computeAutoReconciliationUpdates({
+      transactions: data.transactions,
+      items: data.transaction_unit_items,
+      units: data.freezer_units,
+      returns: data.freezer_returns,
+      referenceDate: todayDateKey,
+    });
+
+    if (plan.transactionsToUpdate.length === 0 && plan.unitsToUpdate.length === 0) {
+      lastReconcileSigRef.current = '';
+      return;
+    }
+
+    const sig = [
+      todayDateKey,
+      ...plan.transactionsToUpdate.map((t) => `tx:${t.id}:${t.statusPenyewaan}`),
+      ...plan.unitsToUpdate.map((u) => `u:${u.id}:${u.statusUnit}`),
+    ].join('|');
+
+    if (lastReconcileSigRef.current === sig) return;
+    lastReconcileSigRef.current = sig;
+    reconcilingRef.current = true;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        for (const tx of plan.transactionsToUpdate) {
+          if (cancelled) return;
+          await upsertRecord('transactions', tx);
+        }
+        for (const unit of plan.unitsToUpdate) {
+          if (cancelled) return;
+          await upsertRecord('freezer_units', unit);
+        }
+      } catch (err) {
+        console.warn('Auto booking/unit status reconciliation skipped:', err);
+        lastReconcileSigRef.current = '';
+      } finally {
+        reconcilingRef.current = false;
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    user,
+    todayDateKey,
+    data.transactions,
+    data.transaction_unit_items,
+    data.freezer_units,
+    data.freezer_returns,
+    upsertRecord,
+  ]);
 
   const deleteRecord = useCallback(
     async (col: CollectionName, id: string): Promise<void> => {

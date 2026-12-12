@@ -61,6 +61,13 @@ import {
 } from '../utils/financials';
 import { buildTransactionWhatsAppMessage } from '../utils/transactionWhatsApp';
 import {
+  getTransactionDateRange,
+  getUnitAvailabilityForRange,
+  NON_RENTABLE_UNIT_STATUSES,
+  resolveEffectiveRentalStatus,
+  resolveUnitStatusFromTransactions,
+} from '../utils/unitBookingStatus';
+import {
   generateContractPdf,
   generateContractPdfPreview,
   generateInvoicePdf,
@@ -268,10 +275,39 @@ export const TransactionsView: React.FC = () => {
     [selectedTxItems, returnedUnitIdSet]
   );
 
-  // Strict availability rule: ONLY units with statusUnit === 'Tersedia'
+  // Date-aware availability: units remain available for dates outside existing bookings,
+  // while blocking overlapping reservations and non-rentable (Maintenance/Rusak/Hilang) units.
+  const availableUnitEntries = useMemo(() => {
+    const reqStart = tanggalMulai || todayIsoDate();
+    const reqEnd = tanggalAkhir || tanggalJatuhTempo || reqStart;
+    return data.freezer_units
+      .map((unit) => ({
+        unit,
+        availability: getUnitAvailabilityForRange({
+          unit,
+          reqStart,
+          reqEnd,
+          transactions: data.transactions,
+          items: data.transaction_unit_items,
+          returns: data.freezer_returns,
+          excludeTransactionId: editingTxId || undefined,
+        }),
+      }))
+      .filter((entry) => entry.availability.available);
+  }, [
+    data.freezer_units,
+    data.transactions,
+    data.transaction_unit_items,
+    data.freezer_returns,
+    tanggalMulai,
+    tanggalAkhir,
+    tanggalJatuhTempo,
+    editingTxId,
+  ]);
+
   const availableUnits = useMemo(
-    () => data.freezer_units.filter((u) => u.statusUnit === 'Tersedia'),
-    [data.freezer_units]
+    () => availableUnitEntries.map((entry) => entry.unit),
+    [availableUnitEntries]
   );
 
   const resetForm = (prefillCustomerId = '') => {
@@ -506,7 +542,7 @@ export const TransactionsView: React.FC = () => {
     }
     const unit = availableUnits.find((u) => u.id === unitId);
     if (!unit) {
-      notify('Hanya unit berstatus "Tersedia" yang dapat dipilih ke transaksi.', 'error');
+      notify('Unit tidak tersedia pada tanggal pemesanan yang dipilih.', 'error');
       return;
     }
     const targetDays = Number(durasiHari) > 0 ? Number(durasiHari) : 30;
@@ -588,8 +624,42 @@ export const TransactionsView: React.FC = () => {
       return;
     }
     if (selectedUnits.length === 0) {
-      notify('Pilih minimal 1 unit freezer berstatus "Tersedia".', 'error');
+      notify('Pilih minimal 1 unit freezer yang tersedia untuk tanggal sewa ini.', 'error');
       return;
+    }
+
+    // Re-validate date overlap for every selected unit before saving
+    if (statusPenyewaan === 'Booking' || statusPenyewaan === 'Dalam Penyewaan') {
+      const reqStart = tanggalMulai || todayIsoDate();
+      const reqEnd = tanggalAkhir || tanggalJatuhTempo || reqStart;
+      for (const sel of selectedUnits) {
+        const unitDoc = data.freezer_units.find((u) => u.id === sel.unitId);
+        if (!unitDoc) continue;
+        const check = getUnitAvailabilityForRange({
+          unit: unitDoc,
+          reqStart,
+          reqEnd,
+          transactions: data.transactions,
+          items: data.transaction_unit_items,
+          returns: data.freezer_returns,
+          excludeTransactionId: editingTxId || undefined,
+        });
+        if (!check.available) {
+          if (check.conflictTx) {
+            const range = getTransactionDateRange(check.conflictTx);
+            notify(
+              `Unit ${unitDoc.kodeUnit} sudah dipesan/disewa pada ${formatDateId(range.start)} s.d. ${formatDateId(range.end)} (${check.conflictTx.nomorInvoice}). Pilih tanggal di luar jadwal tersebut.`,
+              'error'
+            );
+          } else {
+            notify(
+              `Unit ${unitDoc.kodeUnit} tidak dapat disewakan karena statusnya "${check.reason || unitDoc.statusUnit}".`,
+              'error'
+            );
+          }
+          return;
+        }
+      }
     }
 
     setSaving(true);
@@ -604,6 +674,19 @@ export const TransactionsView: React.FC = () => {
           : alreadyPaid > 0
             ? 'Dibayar Sebagian'
             : 'Belum Bayar';
+
+      const todayIso = todayIsoDate();
+      const effectiveStatusPenyewaan = resolveEffectiveRentalStatus(
+        {
+          statusPenyewaan,
+          totalDibayar: alreadyPaid,
+          statusPembayaran: paymentStatus,
+          tanggalMulai,
+          tanggalAkhir,
+          tanggalJatuhTempo,
+        },
+        todayIso
+      );
 
       const officerLogs = [...(existingTx?.officerAuditLogs || [])];
       const resolvedOfficerName =
@@ -650,7 +733,7 @@ export const TransactionsView: React.FC = () => {
         totalDibayar: alreadyPaid,
         sisaTagihan: sisa,
         statusPembayaran: paymentStatus,
-        statusPenyewaan,
+        statusPenyewaan: effectiveStatusPenyewaan,
         namaPetugas: toUpperText(resolvedOfficerName),
         metodePembayaran,
         parentTransactionId: existingTx?.parentTransactionId || '',
@@ -681,7 +764,8 @@ export const TransactionsView: React.FC = () => {
         });
       }
 
-      // Save each TransactionUnitItem and update FreezerUnit status
+      // Save each TransactionUnitItem and compute date-aware FreezerUnit status
+      const savedUnitItems: TransactionUnitItem[] = [];
       for (const item of selectedUnits) {
         const existingItem = data.transaction_unit_items.find((i) => i.id === item.id);
         const unitItem: TransactionUnitItem = {
@@ -707,25 +791,53 @@ export const TransactionsView: React.FC = () => {
           catatan: '',
         };
         await upsertRecord('transaction_unit_items', unitItem);
+        savedUnitItems.push(unitItem);
+      }
 
-        // Update FreezerUnit status & GPS location automatically
+      const projectedTransactions: Transaction[] = [
+        ...data.transactions.filter((t) => t.id !== txId),
+        txRecord,
+      ];
+      const projectedItems: TransactionUnitItem[] = [
+        ...data.transaction_unit_items.filter((i) => i.transactionId !== txId),
+        ...savedUnitItems,
+      ];
+
+      for (const item of savedUnitItems) {
+        // Update FreezerUnit status & GPS location automatically based on active dates & payment:
+        // - Unpaid future Booking -> unit stays Tersedia (available outside booked dates!)
+        // - Active rental period (today >= mulai .. jatuh tempo) or Paid -> Sedang disewa
+        // - Selesai / Dibatalkan -> Tersedia (unless occupied by another active rental today)
         const unitDoc = data.freezer_units.find((u) => u.id === item.unitId);
-        if (unitDoc) {
-          const nextUnitStatus =
-            statusPenyewaan === 'Booking'
-              ? 'Dipesan'
-              : statusPenyewaan === 'Dalam Penyewaan'
-                ? 'Sedang disewa'
-                : statusPenyewaan === 'Selesai' || statusPenyewaan === 'Dibatalkan'
-                  ? 'Tersedia'
-                  : unitDoc.statusUnit;
-          const isDeployed = nextUnitStatus === 'Sedang disewa' || nextUnitStatus === 'Dipesan';
+        if (unitDoc && !NON_RENTABLE_UNIT_STATUSES.has(unitDoc.statusUnit)) {
+          const fallbackStatus =
+            effectiveStatusPenyewaan === 'Selesai' || effectiveStatusPenyewaan === 'Dibatalkan'
+              ? 'Tersedia'
+              : unitDoc.statusUnit;
+          const resolved = resolveUnitStatusFromTransactions({
+            unit: unitDoc,
+            transactions: projectedTransactions,
+            items: projectedItems,
+            returns: data.freezer_returns,
+            referenceDate: todayIso,
+            fallbackIfNoOpenTx: fallbackStatus,
+          });
+          const isRentedNow = resolved.statusUnit === 'Sedang disewa';
+          const sourceTx = resolved.activeTx || txRecord;
           await upsertRecord('freezer_units', {
             ...unitDoc,
-            statusUnit: nextUnitStatus,
-            lokasiUnit: isDeployed ? txRecord.lokasiPenggunaan || unitDoc.lokasiUnit : unitDoc.lokasiUnit,
-            gpsLat: isDeployed && resolvedLat !== null ? resolvedLat : unitDoc.gpsLat,
-            gpsLng: isDeployed && resolvedLng !== null ? resolvedLng : unitDoc.gpsLng,
+            statusUnit: resolved.statusUnit,
+            lokasiUnit: isRentedNow
+              ? sourceTx.lokasiPenggunaan || unitDoc.lokasiUnit
+              : unitDoc.lokasiUnit,
+            gpsLat:
+              isRentedNow && typeof sourceTx.gpsLat === 'number'
+                ? sourceTx.gpsLat
+                : unitDoc.gpsLat,
+            gpsLng:
+              isRentedNow && typeof sourceTx.gpsLng === 'number'
+                ? sourceTx.gpsLng
+                : unitDoc.gpsLng,
           });
         }
       }
@@ -971,6 +1083,12 @@ export const TransactionsView: React.FC = () => {
           reason: log.reason || '',
         }));
 
+      const shouldAutoActivateRental =
+        selectedTx.statusPenyewaan === 'Booking' && nextTotalDibayar > 0;
+      const nextStatusPenyewaan: RentalStatus = shouldAutoActivateRental
+        ? 'Dalam Penyewaan'
+        : selectedTx.statusPenyewaan;
+
       await upsertRecord('transactions', {
         ...selectedTx,
         userId: currentUser.uid,
@@ -998,6 +1116,7 @@ export const TransactionsView: React.FC = () => {
         totalDibayar: nextTotalDibayar,
         sisaTagihan: nextSisa,
         statusPembayaran: nextStatusBayar,
+        statusPenyewaan: nextStatusPenyewaan,
         namaPetugas: selectedTx.namaPetugas || '',
         metodePembayaran: selectedTx.metodePembayaran || 'Transfer Bank',
         parentTransactionId: selectedTx.parentTransactionId || '',
@@ -1011,11 +1130,43 @@ export const TransactionsView: React.FC = () => {
         ...(selectedTx.clientCreatedAt ? { clientCreatedAt: selectedTx.clientCreatedAt } : {}),
       });
 
+      // Automatically mark unreturned booked units as "Sedang disewa" once payment is recorded
+      let autoRentedUnitCount = 0;
+      if (nextStatusPenyewaan === 'Dalam Penyewaan' && nextTotalDibayar > 0) {
+        const seenUnitIds = new Set<string>();
+        for (const it of selectedTxItems) {
+          if (!it.unitId || seenUnitIds.has(it.unitId)) continue;
+          seenUnitIds.add(it.unitId);
+          if (returnedUnitIdSet.has(it.unitId)) continue;
+
+          const unitDoc = data.freezer_units.find((u) => u.id === it.unitId);
+          if (!unitDoc || NON_RENTABLE_UNIT_STATUSES.has(unitDoc.statusUnit)) continue;
+          if (unitDoc.statusUnit !== 'Sedang disewa') {
+            await upsertRecord('freezer_units', {
+              ...unitDoc,
+              statusUnit: 'Sedang disewa',
+              lokasiUnit: selectedTx.lokasiPenggunaan || unitDoc.lokasiUnit,
+              gpsLat:
+                typeof selectedTx.gpsLat === 'number' && Number.isFinite(selectedTx.gpsLat)
+                  ? selectedTx.gpsLat
+                  : unitDoc.gpsLat,
+              gpsLng:
+                typeof selectedTx.gpsLng === 'number' && Number.isFinite(selectedTx.gpsLng)
+                  ? selectedTx.gpsLng
+                  : unitDoc.gpsLng,
+            });
+            autoRentedUnitCount += 1;
+          }
+        }
+      }
+
       setShowPaymentModal(false);
       notify(
-        normalizedNonUnitAlloc > 0
-          ? `Pembayaran ${formatRupiah(totalAlloc)} (unit + biaya tambahan) berhasil dicatat.`
-          : `Pembayaran ${formatRupiah(totalAlloc)} & alokasi per unit berhasil dicatat.`,
+        autoRentedUnitCount > 0 || shouldAutoActivateRental
+          ? `Pembayaran ${formatRupiah(totalAlloc)} berhasil dicatat & status unit otomatis berubah menjadi Sedang disewa.`
+          : normalizedNonUnitAlloc > 0
+            ? `Pembayaran ${formatRupiah(totalAlloc)} (unit + biaya tambahan) berhasil dicatat.`
+            : `Pembayaran ${formatRupiah(totalAlloc)} & alokasi per unit berhasil dicatat.`,
         'success'
       );
     } catch (err) {
@@ -3011,12 +3162,18 @@ export const TransactionsView: React.FC = () => {
                     onChange={(e) => handleAddUnitToTx(e.target.value)}
                     className="min-h-[42px] px-3 rounded-xl border border-cyan-400/45 text-xs font-semibold text-cyan-300 bg-sky-500/12"
                   >
-                    <option value="">+ Tambah Unit Tersedia ({availableUnits.length})</option>
-                    {availableUnits.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.kodeUnit} — {u.namaUnit} ({u.kapasitasLiter}L)
-                      </option>
-                    ))}
+                    <option value="">+ Tambah Unit Tersedia ({availableUnitEntries.length})</option>
+                    {availableUnitEntries.map(({ unit: u, availability }) => {
+                      const nextBooking = availability.upcomingBookings[0];
+                      const bookingHint = nextBooking
+                        ? ` · Jadwal Lain: ${formatDateId(nextBooking.tanggalMulai)}–${formatDateId(nextBooking.tanggalJatuhTempo || nextBooking.tanggalAkhir)}`
+                        : '';
+                      return (
+                        <option key={u.id} value={u.id}>
+                          {u.kodeUnit} — {u.namaUnit} ({u.kapasitasLiter}L){bookingHint}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 

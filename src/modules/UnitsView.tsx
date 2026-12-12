@@ -28,11 +28,18 @@ import {
 } from '../types';
 import {
   buildGoogleMapsUrl,
+  formatDateId,
   formatRupiah,
   generateId,
   generateUnitCode,
+  todayIsoDate,
   toUpperText,
 } from '../utils/format';
+import {
+  getOpenTransactionsForUnit,
+  getTransactionDateRange,
+  resolveEffectiveRentalStatus,
+} from '../utils/unitBookingStatus';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { DecimalInput, NominalInput } from '../components/NumericInput';
@@ -206,11 +213,31 @@ export const UnitsView: React.FC = () => {
     clearNavIntent();
   }, [navIntent, clearNavIntent, data.freezer_units]);
 
+  const upcomingBookingsByUnitId = useMemo(() => {
+    const todayIso = todayIsoDate();
+    const map = new Map<string, ReturnType<typeof getOpenTransactionsForUnit>>();
+    for (const u of data.freezer_units) {
+      const openTxs = getOpenTransactionsForUnit({
+        unitId: u.id,
+        transactions: data.transactions,
+        items: data.transaction_unit_items,
+        returns: data.freezer_returns,
+      }).filter((tx) => resolveEffectiveRentalStatus(tx, todayIso) === 'Booking');
+      if (openTxs.length > 0) {
+        map.set(u.id, openTxs);
+      }
+    }
+    return map;
+  }, [data.freezer_units, data.transactions, data.transaction_unit_items, data.freezer_returns]);
+
   const filteredUnits = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.freezer_units.filter((u) => {
       if (statusFilter === 'Disewa') {
-        if (!['Disewa', 'Sedang disewa', 'Dipesan', 'Dalam pengiriman'].includes(u.statusUnit)) return false;
+        if (!['Disewa', 'Sedang disewa', 'Dalam pengiriman'].includes(u.statusUnit)) return false;
+      } else if (statusFilter === 'Dipesan') {
+        const hasUpcoming = (upcomingBookingsByUnitId.get(u.id)?.length || 0) > 0;
+        if (u.statusUnit !== 'Dipesan' && !hasUpcoming) return false;
       } else if (statusFilter === 'Maintenance') {
         if (!['Maintenance', 'Perawatan', 'Dalam Perbaikan', 'Rusak'].includes(u.statusUnit)) return false;
       } else if (statusFilter !== 'ALL' && u.statusUnit !== statusFilter) {
@@ -225,7 +252,7 @@ export const UnitsView: React.FC = () => {
         (u.owner || '').toLowerCase().includes(q)
       );
     });
-  }, [data.freezer_units, search, statusFilter]);
+  }, [data.freezer_units, search, statusFilter, upcomingBookingsByUnitId]);
 
   const openCreate = () => {
     const fresh = EMPTY_UNIT(
@@ -635,6 +662,16 @@ export const UnitsView: React.FC = () => {
                     <p className="text-xs text-[#94A3B8] truncate mt-0.5">
                       Lokasi: {u.lokasiUnit || '-'} · Owner: {u.owner || '-'}
                     </p>
+                    {(() => {
+                      const nextBooking = upcomingBookingsByUnitId.get(u.id)?.[0];
+                      if (!nextBooking) return null;
+                      const range = getTransactionDateRange(nextBooking);
+                      return (
+                        <p className="text-[11px] font-medium text-amber-300/95 truncate mt-1">
+                          Terjadwal Pesan: {formatDateId(range.start)} s.d. {formatDateId(range.end)}
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
 
