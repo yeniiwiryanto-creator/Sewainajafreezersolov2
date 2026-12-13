@@ -172,6 +172,8 @@ export function buildUpdatedUnitAfterReturn(params: {
       condition === 'Hilang'
         ? toUpperText(unit.lokasiUnit || outcome.defaultLokasi)
         : outcome.defaultLokasi,
+    gpsLat: condition === 'Hilang' ? unit.gpsLat ?? null : null,
+    gpsLng: condition === 'Hilang' ? unit.gpsLng ?? null : null,
     kodePelanggan: condition === 'Hilang' ? unit.kodePelanggan || '' : '',
     namaPelanggan: condition === 'Hilang' ? unit.namaPelanggan || toUpperText(customerNama) : '',
     maintenanceLogs: nextLogs,

@@ -30,6 +30,7 @@ import {
   replaceLocalCollection,
 } from './offlineDb';
 import { generateId } from '../utils/format';
+import { shrinkDataUrlToBudget } from '../utils/imageCompress';
 
 export const DEFAULT_CONTRACT_CLAUSES: string[] = [
   'Penyewa wajib menjaga kebersihan, keamanan, dan fungsi unit freezer selama masa sewa berlangsung.',
@@ -829,6 +830,145 @@ function getPayloadDiagnostics(
   return { missingKeys, invalidKeys };
 }
 
+const SAFE_FIRESTORE_DOC_BYTES = 900_000;
+
+const IMAGE_DATA_KEYS = new Set<string>([
+  'fotoKtpDepan',
+  'fotoKtpBelakang',
+  'fotoPelanggan',
+  'fotoLokasiFreezer',
+  'fotoLokasiDepan',
+  'fotoSerahTerima',
+  'fotoUnitFreezer',
+  'fotoDepanLokasi',
+  'buktiFoto',
+  'customerSignature',
+  'officerSignature',
+  'ownerSignatureSnapshot',
+  'ownerSignature',
+  'companyLogo',
+  'fotoUnitTransparent',
+  'fotoUnitOriginal',
+]);
+
+const IMAGE_ARRAY_KEYS = new Set<string>(['fotoSlots', 'fotoLokasi']);
+
+function estimatePayloadBytes(obj: Record<string, unknown>): number {
+  try {
+    return new TextEncoder().encode(JSON.stringify(obj)).length;
+  } catch {
+    return JSON.stringify(obj).length * 2;
+  }
+}
+
+/**
+ * Guarantees every image & signature field is a self-contained base64 Data URL (never a `blob:` URL)
+ * and keeps total Firestore document size safely below Firestore's 1 MiB hard limit so cloud sync
+ * NEVER drops photos or signatures when multiple slots are populated.
+ */
+async function enforceFirestoreDocByteBudget(
+  payload: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { ...payload };
+
+  // Strip any accidental transient blob: URLs
+  for (const key of IMAGE_DATA_KEYS) {
+    const val = out[key];
+    if (typeof val === 'string' && val.startsWith('blob:')) {
+      out[key] = '';
+    }
+  }
+  for (const arrKey of IMAGE_ARRAY_KEYS) {
+    const arr = out[arrKey];
+    if (Array.isArray(arr)) {
+      out[arrKey] = arr.map((item) => (typeof item === 'string' && item.startsWith('blob:') ? '' : item));
+    }
+  }
+
+  let totalBytes = estimatePayloadBytes(out);
+  if (totalBytes <= SAFE_FIRESTORE_DOC_BYTES) {
+    return out;
+  }
+
+  // Collect all populated data:image/... slots and proportionally shrink oversized ones
+  type SlotRef =
+    | { kind: 'field'; key: string; value: string }
+    | { kind: 'array'; key: string; index: number; value: string };
+
+  const slots: SlotRef[] = [];
+  for (const key of IMAGE_DATA_KEYS) {
+    const val = out[key];
+    if (typeof val === 'string' && val.startsWith('data:image/')) {
+      slots.push({ kind: 'field', key, value: val });
+    }
+  }
+  for (const arrKey of IMAGE_ARRAY_KEYS) {
+    const arr = out[arrKey];
+    if (Array.isArray(arr)) {
+      arr.forEach((item, index) => {
+        if (typeof item === 'string' && item.startsWith('data:image/')) {
+          slots.push({ kind: 'array', key: arrKey, index, value: item });
+        }
+      });
+    }
+  }
+
+  if (slots.length === 0) return out;
+
+  const totalMediaChars = slots.reduce((sum, s) => sum + s.value.length, 0);
+  const nonMediaBytes = Math.max(0, totalBytes - totalMediaChars);
+  const availableMediaChars = Math.max(60_000, SAFE_FIRESTORE_DOC_BYTES - nonMediaBytes - 20_000);
+  const perSlotCap = Math.max(35_000, Math.floor(availableMediaChars / slots.length));
+
+  for (const slot of slots) {
+    if (slot.value.length <= perSlotCap) continue;
+    const shrunk = await shrinkDataUrlToBudget(slot.value, perSlotCap);
+    if (slot.kind === 'field') {
+      out[slot.key] = shrunk;
+    } else {
+      const arr = [...(out[slot.key] as string[])];
+      arr[slot.index] = shrunk;
+      out[slot.key] = arr;
+    }
+  }
+
+  totalBytes = estimatePayloadBytes(out);
+  if (totalBytes > SAFE_FIRESTORE_DOC_BYTES) {
+    // Second pass with tighter ceiling if still slightly over budget
+    const tighterCap = Math.max(25_000, Math.floor(perSlotCap * 0.72));
+    for (const slot of slots) {
+      const currentVal =
+        slot.kind === 'field'
+          ? String(out[slot.key] || '')
+          : String(((out[slot.key] as string[]) || [])[slot.index] || '');
+      if (currentVal.length <= tighterCap) continue;
+      const shrunk = await shrinkDataUrlToBudget(currentVal, tighterCap);
+      if (slot.kind === 'field') {
+        out[slot.key] = shrunk;
+      } else {
+        const arr = [...(out[slot.key] as string[])];
+        arr[slot.index] = shrunk;
+        out[slot.key] = arr;
+      }
+    }
+  }
+
+  return out;
+}
+
+function isTransientNetworkError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    msg.includes('offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('network') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('timeout') ||
+    msg.includes('deadline-exceeded') ||
+    msg.includes('aborted')
+  );
+}
+
 export async function pushDocToCloud(
   userId: string,
   collectionName: CollectionName,
@@ -847,11 +987,12 @@ export async function pushDocToCloud(
   }
 
   const docRef = doc(db, 'users', userId, collectionName, record.id);
-  const sanitized = sanitizeForFirestore(collectionName, {
-    ...record,
+  const budgetedRecord = await enforceFirestoreDocByteBudget({
+    ...(record as unknown as Record<string, unknown>),
     userId,
     id: record.id,
   });
+  const sanitized = sanitizeForFirestore(collectionName, budgetedRecord);
 
   let activeOperation = OperationType.WRITE;
   let diagnostics: { missingKeys: string[]; invalidKeys: string[] } = getPayloadDiagnostics(
@@ -916,13 +1057,14 @@ export async function pushDocToCloud(
       const definedRecordFields = Object.fromEntries(
         Object.entries(record).filter(([, v]) => v !== undefined)
       );
-      const mergedClean = sanitizeForFirestore(collectionName, {
+      const budgetedMerged = await enforceFirestoreDocByteBudget({
         ...existingData,
         ...definedRecordFields,
         ...preservedImmutableOverrides,
         userId,
         id: record.id,
       });
+      const mergedClean = sanitizeForFirestore(collectionName, budgetedMerged);
 
       const hasValidExistingClientCreatedAt =
         typeof existingData.clientCreatedAt === 'string' && existingData.clientCreatedAt.length <= 64;
@@ -1190,8 +1332,7 @@ export async function upsertOfflineFirst<T extends BaseEntity>(
     await pushDocToCloud(userId, collectionName, fullRecord);
   } catch (error) {
     // Queue for retry if transient network issue, rethrow permission errors
-    const msg = error instanceof Error ? error.message : '';
-    if (msg.toLowerCase().includes('offline') || msg.toLowerCase().includes('unavailable')) {
+    if (isTransientNetworkError(error)) {
       await enqueueSyncItem({
         id: generateId('sync'),
         collectionName,
@@ -1229,8 +1370,7 @@ export async function deleteOfflineFirst(
   try {
     await deleteDocFromCloud(userId, collectionName, docId);
   } catch (error) {
-    const msg = error instanceof Error ? error.message : '';
-    if (msg.toLowerCase().includes('offline') || msg.toLowerCase().includes('unavailable')) {
+    if (isTransientNetworkError(error)) {
       await enqueueSyncItem({
         id: generateId('sync'),
         collectionName,

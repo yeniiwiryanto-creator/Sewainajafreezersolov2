@@ -30,6 +30,7 @@ import {
   formatDateId,
   formatRupiah,
   sendBrowserNotification,
+  todayIsoDate,
 } from '../utils/format';
 import {
   buildRecentYearMonthKeys,
@@ -38,6 +39,7 @@ import {
   getCurrentYearMonthKey,
 } from '../utils/financials';
 import { buildDueReminderWhatsAppMessage } from '../utils/transactionWhatsApp';
+import { buildActiveRentalMapPoints } from '../utils/unitBookingStatus';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 import {
   IconOmzetInvoice3D,
@@ -173,58 +175,33 @@ export const DashboardView: React.FC = () => {
     [unitStats]
   );
 
-  // Active rented units GPS points for map
+  // Active rented units GPS points for map (strictly active rentals, zero stale/deleted history)
   const activeMapPoints = useMemo<MapUnitPoint[]>(() => {
-    const points: MapUnitPoint[] = [];
-    const activeTx = data.transactions.filter(
-      (t) => t.statusPenyewaan === 'Dalam Penyewaan' || t.statusPenyewaan === 'Booking'
-    );
-
-    const seenUnitIds = new Set<string>();
-    for (const tx of activeTx) {
-      const items = data.transaction_unit_items.filter((i) => i.transactionId === tx.id);
-      const cust = data.customers.find((c) => c.id === tx.customerId);
-      for (const it of items) {
-        const unit = data.freezer_units.find((u) => u.id === it.unitId);
-        const lat = unit?.gpsLat ?? tx.gpsLat ?? cust?.gpsLat;
-        const lng = unit?.gpsLng ?? tx.gpsLng ?? cust?.gpsLng;
-        if (typeof lat === 'number' && typeof lng === 'number' && !Number.isNaN(lat) && !Number.isNaN(lng)) {
-          seenUnitIds.add(it.unitId);
-          points.push({
-            id: `${tx.id}_${it.unitId}`,
-            kodeUnit: it.kodeUnit,
-            namaUnit: it.namaUnit,
-            customerNama: tx.customerNama,
-            lokasi: tx.lokasiPenggunaan || unit?.lokasiUnit || '',
-            lat,
-            lng,
-            status: unit?.statusUnit || 'Disewa',
-          });
-        }
-      }
-    }
-
-    for (const u of data.freezer_units) {
-      if (
-        RENTED_STATUSES.has(u.statusUnit) &&
-        !seenUnitIds.has(u.id) &&
-        typeof u.gpsLat === 'number' &&
-        typeof u.gpsLng === 'number'
-      ) {
-        points.push({
-          id: u.id,
-          kodeUnit: u.kodeUnit,
-          namaUnit: u.namaUnit,
-          lokasi: u.lokasiUnit || '',
-          lat: u.gpsLat,
-          lng: u.gpsLng,
-          status: u.statusUnit,
-        });
-      }
-    }
-
-    return points;
-  }, [data.transactions, data.transaction_unit_items, data.freezer_units, data.customers]);
+    const activePoints = buildActiveRentalMapPoints({
+      transactions: data.transactions,
+      items: data.transaction_unit_items,
+      units: data.freezer_units,
+      customers: data.customers,
+      returns: data.freezer_returns,
+      referenceDate: todayIsoDate(),
+    });
+    return activePoints.map((pt) => ({
+      id: pt.id,
+      kodeUnit: pt.kodeUnit,
+      namaUnit: pt.namaUnit,
+      customerNama: pt.customerNama,
+      lokasi: pt.lokasi,
+      lat: pt.lat,
+      lng: pt.lng,
+      status: pt.status,
+    }));
+  }, [
+    data.transactions,
+    data.transaction_unit_items,
+    data.freezer_units,
+    data.customers,
+    data.freezer_returns,
+  ]);
 
   // Due date schedule lists
   const dueSchedules = useMemo(() => {

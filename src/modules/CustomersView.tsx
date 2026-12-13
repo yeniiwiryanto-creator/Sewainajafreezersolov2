@@ -17,6 +17,7 @@ import {
   Save,
   ScanLine,
   Search,
+  Sparkles,
   Trash2,
   User as UserIcon,
   Wallet,
@@ -43,6 +44,7 @@ import { PdfPreviewModal, type PdfPreviewDoc } from '../components/PdfPreviewMod
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { SignaturePad } from '../components/SignaturePad';
 import { prepareTransparentPdfSignatures } from '../utils/signatureBgRemove';
+import { extractSignatureFromKtpDataUrl } from '../utils/ktpSignatureExtract';
 import {
   GoogleLocationsOverviewMap,
   GoogleMapPicker,
@@ -168,6 +170,10 @@ export const CustomersView: React.FC = () => {
   const [pendingExternalFields, setPendingExternalFields] = useState<
     Array<ConfirmableFieldCandidate<Extract<keyof Customer, string>> & { existingValue: string }>
   >([]);
+  // AI KTP Signature Extraction state
+  const [extractingKtpSig, setExtractingKtpSig] = useState(false);
+  const [ktpSigStatus, setKtpSigStatus] = useState('');
+  const [ktpSigError, setKtpSigError] = useState<string | null>(null);
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrAbortReasonRef = useRef<'user' | 'timeout' | null>(null);
   const ocrInFlightRef = useRef(false);
@@ -551,6 +557,53 @@ export const CustomersView: React.FC = () => {
     setHeldFields([]);
     setOcrConflictFields([]);
     setPendingExternalFields([]);
+    setExtractingKtpSig(false);
+    setKtpSigStatus('');
+    setKtpSigError(null);
+  };
+
+  const handleExtractSignatureFromKtp = async () => {
+    const current = editingRef.current;
+    if (!current || extractingKtpSig) return;
+    const ktpSource = current.fotoKtpDepan || lastOcrImageRef.current?.dataUrl || '';
+    if (!ktpSource) {
+      const msg = 'Upload Foto KTP Depan terlebih dahulu untuk mengekstrak tanda tangan.';
+      setKtpSigError(msg);
+      notify(msg, 'warning');
+      return;
+    }
+
+    setExtractingKtpSig(true);
+    setKtpSigError(null);
+    setKtpSigStatus('Mendeteksi & mengekstrak tanda tangan dari KTP...');
+    try {
+      const extracted = await extractSignatureFromKtpDataUrl(ktpSource);
+      setEditing((prev) =>
+        prev
+          ? {
+              ...prev,
+              customerSignature: extracted.dataUrl,
+            }
+          : prev
+      );
+      setKtpSigStatus(
+        `TTD KTP diekstrak otomatis (akurasi ${extracted.confidence}% · PNG transparan)`
+      );
+      notify(
+        'Tanda tangan berhasil diekstrak dari foto KTP! Klik "Simpan Pelanggan" untuk menyimpannya permanen ke cloud.',
+        'success'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengekstrak tanda tangan dari KTP.';
+      setKtpSigError(msg);
+      setKtpSigStatus('');
+      notify(msg, 'error');
+    } finally {
+      setExtractingKtpSig(false);
+    }
   };
 
   const openCreate = () => {
@@ -2604,29 +2657,75 @@ export const CustomersView: React.FC = () => {
               </div>
 
               {/* Tanda Tangan Digital Pelanggan */}
-              <div className="pt-4 border-t border-sky-400/20 space-y-2">
+              <div className="pt-4 border-t border-sky-400/20 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold text-white">
                       Tanda Tangan Digital Pelanggan
                     </h4>
                     <p className="text-[11px] text-slate-400">
-                      Otomatis terintegrasi ke transaksi sewa &amp; dokumen PDF (Invoice / Surat Perjanjian).
+                      Otomatis terintegrasi ke transaksi sewa &amp; dokumen PDF (Invoice / Surat Perjanjian) serta tersimpan permanen di Cloud.
                     </p>
                   </div>
-                  {editing.customerSignature && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
-                      <CheckCircle2 className="w-3 h-3" />
-                      TTD Tersimpan
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={extractingKtpSig || !editing.fotoKtpDepan}
+                      onClick={() => void handleExtractSignatureFromKtp()}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500/25 via-sky-500/25 to-emerald-500/25 border border-cyan-400/45 text-cyan-200 hover:from-cyan-500/35 hover:to-emerald-500/35 text-xs font-semibold inline-flex items-center gap-1.5 shadow-[0_0_12px_rgba(56,189,248,0.2)] disabled:opacity-45 disabled:cursor-not-allowed transition-all cursor-pointer"
+                      title={
+                        editing.fotoKtpDepan
+                          ? 'Ekstrak tanda tangan asli langsung dari foto KTP yang sudah diunggah (PNG transparan)'
+                          : 'Unggah Foto KTP Depan terlebih dahulu untuk mengaktifkan ekstraksi TTD AI'
+                      }
+                    >
+                      {extractingKtpSig ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
+                      )}
+                      {extractingKtpSig ? 'Mengekstrak TTD...' : 'Ekstrak TTD dari KTP (AI)'}
+                    </button>
+                    {editing.customerSignature && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+                        <CheckCircle2 className="w-3 h-3" />
+                        TTD Tersimpan
+                      </span>
+                    )}
+                  </div>
                 </div>
+
+                {!editing.fotoKtpDepan && (
+                  <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-400/25 rounded-lg px-2.5 py-1.5">
+                    Unggah <strong>Foto KTP Depan</strong> (di atas atau via Scan OCR KTP) untuk mengaktifkan tombol <strong>Ekstrak TTD dari KTP (AI)</strong>.
+                  </p>
+                )}
+
+                {ktpSigStatus && !ktpSigError && (
+                  <p className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-400/25 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                    {extractingKtpSig ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{ktpSigStatus}</span>
+                  </p>
+                )}
+
+                {ktpSigError && (
+                  <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-400/25 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{ktpSigError}</span>
+                  </p>
+                )}
+
                 <SignaturePad
                   label="Tanda Tangan Penyewa / Pelanggan"
                   value={editing.customerSignature || ''}
-                  onChange={(sig) =>
-                    setEditing((prev) => (prev ? { ...prev, customerSignature: sig } : prev))
-                  }
+                  onChange={(sig) => {
+                    setKtpSigError(null);
+                    setEditing((prev) => (prev ? { ...prev, customerSignature: sig } : prev));
+                  }}
                   height={130}
                 />
               </div>

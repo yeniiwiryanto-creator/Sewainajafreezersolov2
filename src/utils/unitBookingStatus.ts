@@ -214,6 +214,20 @@ export function getUnitAvailabilityForRange(params: {
     };
   }
 
+  // Check if this unit is already assigned to the transaction currently being edited.
+  // If so, its current "Sedang disewa" / "Disewa" status comes from THIS transaction and
+  // MUST NOT block keeping, editing, removing, or re-adding this unit!
+  const returnedPairs = buildReturnedPairSet(returns);
+  const isOwnedByExcludedTx = Boolean(
+    excludeTransactionId &&
+      items.some(
+        (item) =>
+          item.transactionId === excludeTransactionId &&
+          item.unitId === unit.id &&
+          !returnedPairs.has(`${item.transactionId}::${unit.id}`)
+      )
+  );
+
   const openTxs = getOpenTransactionsForUnit({
     unitId: unit.id,
     transactions,
@@ -222,8 +236,9 @@ export function getUnitAvailabilityForRange(params: {
     excludeTransactionId,
   });
 
-  // If unit was manually set to Sedang disewa / Disewa without any linked open transaction, respect manual status
-  if (openTxs.length === 0 && MANUAL_RENTED_STATUSES.has(unit.statusUnit)) {
+  // If unit was manually set to Sedang disewa / Disewa without any linked open transaction
+  // AND is NOT part of the transaction currently being edited, respect manual status.
+  if (!isOwnedByExcludedTx && openTxs.length === 0 && MANUAL_RENTED_STATUSES.has(unit.statusUnit)) {
     return {
       available: false,
       conflictTx: null,
@@ -308,6 +323,174 @@ export function resolveUnitStatusFromTransactions(params: {
   }
 
   return { statusUnit: unit.statusUnit, activeTx: null, futureBookings: [] };
+}
+
+/**
+ * Computes the updated FreezerUnit record after a transaction is created, edited, cancelled,
+ * finished, or deleted (or after this unit is removed from an edited transaction).
+ * - If another active rental occupies the unit today -> keeps `Sedang disewa` with that active tx's location/GPS.
+ * - If no active rental occupies it -> restores `Tersedia`, resets location to `GUDANG SOLO` if previously rented,
+ *   and clears stale rental GPS & customer metadata so deleted/finished history never lingers on maps!
+ */
+export function buildUnitUpdateAfterTxChange(params: {
+  unit: FreezerUnit;
+  remainingTransactions: Transaction[];
+  remainingItems: TransactionUnitItem[];
+  returns: FreezerReturn[];
+  referenceDate: string;
+  fallbackIfNoOpenTx?: UnitStatus;
+}): FreezerUnit {
+  const {
+    unit,
+    remainingTransactions,
+    remainingItems,
+    returns,
+    referenceDate,
+    fallbackIfNoOpenTx = 'Tersedia',
+  } = params;
+
+  if (NON_RENTABLE_UNIT_STATUSES.has(unit.statusUnit)) {
+    return unit;
+  }
+
+  const resolved = resolveUnitStatusFromTransactions({
+    unit,
+    transactions: remainingTransactions,
+    items: remainingItems,
+    returns,
+    referenceDate,
+    fallbackIfNoOpenTx,
+  });
+
+  if (resolved.statusUnit === 'Sedang disewa' && resolved.activeTx) {
+    const tx = resolved.activeTx;
+    return {
+      ...unit,
+      statusUnit: 'Sedang disewa',
+      lokasiUnit: tx.lokasiPenggunaan || unit.lokasiUnit,
+      gpsLat: typeof tx.gpsLat === 'number' ? tx.gpsLat : unit.gpsLat ?? null,
+      gpsLng: typeof tx.gpsLng === 'number' ? tx.gpsLng : unit.gpsLng ?? null,
+      namaPelanggan: tx.customerNama || unit.namaPelanggan || '',
+    };
+  }
+
+  return {
+    ...unit,
+    statusUnit: resolved.statusUnit,
+    lokasiUnit: 'GUDANG SOLO',
+    gpsLat: null,
+    gpsLng: null,
+    kodePelanggan: '',
+    namaPelanggan: '',
+  };
+}
+
+export interface ActiveRentalMapPoint {
+  id: string;
+  transactionId: string;
+  unitId: string;
+  kodeUnit: string;
+  namaUnit: string;
+  nomorInvoice: string;
+  customerNama: string;
+  lokasi: string;
+  lat: number;
+  lng: number;
+  status: string;
+}
+
+/**
+ * Builds the exact list of map pins for units currently in ACTIVE rental (`Dalam Penyewaan`).
+ * Automatically excludes:
+ * - Deleted transactions (no tx record in `transactions`)
+ * - Finished (`Selesai`) or cancelled (`Dibatalkan`) transactions
+ * - Returned units (`freezer_returns`)
+ * - Unpaid future `Booking` transactions whose rental window hasn't started yet
+ * - Units without valid finite GPS coordinates
+ */
+export function buildActiveRentalMapPoints(params: {
+  transactions: Transaction[];
+  items: TransactionUnitItem[];
+  units: FreezerUnit[];
+  customers: Array<{
+    id: string;
+    nama?: string;
+    lokasiPenggunaanDefault?: string;
+    lokasiPenggunaanLat?: number | null;
+    lokasiPenggunaanLng?: number | null;
+    gpsLat?: number | null;
+    gpsLng?: number | null;
+  }>;
+  returns: FreezerReturn[];
+  referenceDate: string;
+}): ActiveRentalMapPoint[] {
+  const { transactions, items, units, customers, returns, referenceDate } = params;
+  const returnedPairs = buildReturnedPairSet(returns);
+  const unitMap = new Map(units.map((u) => [u.id, u]));
+  const custMap = new Map(customers.map((c) => [c.id, c]));
+
+  const points: ActiveRentalMapPoint[] = [];
+  const seenUnitIds = new Set<string>();
+
+  for (const tx of transactions) {
+    if (tx.statusPenyewaan === 'Selesai' || tx.statusPenyewaan === 'Dibatalkan') continue;
+    const effectiveStatus = resolveEffectiveRentalStatus(tx, referenceDate);
+    if (effectiveStatus !== 'Dalam Penyewaan') continue;
+
+    const cust = custMap.get(tx.customerId);
+    const txItems = items.filter(
+      (it) => it.transactionId === tx.id && !returnedPairs.has(`${tx.id}::${it.unitId}`)
+    );
+
+    if (txItems.length === 0) continue;
+
+    for (const item of txItems) {
+      if (seenUnitIds.has(item.unitId)) continue;
+      const unit = unitMap.get(item.unitId);
+      if (unit && NON_RENTABLE_UNIT_STATUSES.has(unit.statusUnit)) continue;
+
+      const lat =
+        typeof tx.gpsLat === 'number' && Number.isFinite(tx.gpsLat)
+          ? tx.gpsLat
+          : typeof unit?.gpsLat === 'number' && Number.isFinite(unit.gpsLat)
+            ? unit.gpsLat
+            : typeof cust?.lokasiPenggunaanLat === 'number' && Number.isFinite(cust.lokasiPenggunaanLat)
+              ? cust.lokasiPenggunaanLat
+              : typeof cust?.gpsLat === 'number' && Number.isFinite(cust.gpsLat)
+                ? cust.gpsLat
+                : null;
+
+      const lng =
+        typeof tx.gpsLng === 'number' && Number.isFinite(tx.gpsLng)
+          ? tx.gpsLng
+          : typeof unit?.gpsLng === 'number' && Number.isFinite(unit.gpsLng)
+            ? unit.gpsLng
+            : typeof cust?.lokasiPenggunaanLng === 'number' && Number.isFinite(cust.lokasiPenggunaanLng)
+              ? cust.lokasiPenggunaanLng
+              : typeof cust?.gpsLng === 'number' && Number.isFinite(cust.gpsLng)
+                ? cust.gpsLng
+                : null;
+
+      if (lat === null || lng === null) continue;
+
+      seenUnitIds.add(item.unitId);
+      points.push({
+        id: `${tx.id}_${item.unitId}`,
+        transactionId: tx.id,
+        unitId: item.unitId,
+        kodeUnit: unit?.kodeUnit || item.kodeUnit,
+        namaUnit: unit?.namaUnit || item.namaUnit,
+        nomorInvoice: tx.nomorInvoice,
+        customerNama: tx.customerNama || cust?.nama || '',
+        lokasi: tx.lokasiPenggunaan || unit?.lokasiUnit || cust?.lokasiPenggunaanDefault || 'Solo Raya',
+        lat,
+        lng,
+        status: 'Sedang disewa',
+      });
+    }
+  }
+
+  return points;
 }
 
 export interface AutoReconciliationPlan {

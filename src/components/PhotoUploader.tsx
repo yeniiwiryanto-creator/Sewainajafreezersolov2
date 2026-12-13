@@ -29,11 +29,16 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
     if (!file) return;
     setBusySlot(idx);
     try {
+      const effectiveMaxBytes =
+        maxBytes ?? (labels.length >= 3 ? 115_000 : 135_000);
       const compressed = await compressImageFile(file, {
         maxDimensionPx: settings.photoCompression?.maxDimensionPx || 900,
         quality: settings.photoCompression?.quality || 0.72,
-        maxBytes,
+        maxBytes: effectiveMaxBytes,
       });
+      if (!compressed.dataUrl.startsWith('data:image/')) {
+        throw new Error('Format foto tidak valid untuk penyimpanan cloud permanen.');
+      }
       const next = [...labels.map((_, i) => values[i] || '')];
       next[idx] = compressed.dataUrl;
       onChange(next);

@@ -61,6 +61,8 @@ import {
 } from '../utils/financials';
 import { buildTransactionWhatsAppMessage } from '../utils/transactionWhatsApp';
 import {
+  buildActiveRentalMapPoints,
+  buildUnitUpdateAfterTxChange,
   getTransactionDateRange,
   getUnitAvailabilityForRange,
   NON_RENTABLE_UNIT_STATUSES,
@@ -794,6 +796,17 @@ export const TransactionsView: React.FC = () => {
         savedUnitItems.push(unitItem);
       }
 
+      // Detect units removed during Edit Transaksi so their orphaned items are deleted
+      // and their FreezerUnit status immediately returns to Tersedia (unless rented elsewhere today).
+      const existingTxItems = existingTx
+        ? data.transaction_unit_items.filter((i) => i.transactionId === txId)
+        : [];
+      const savedItemIdSet = new Set(savedUnitItems.map((i) => i.id));
+      const removedItems = existingTxItems.filter((old) => !savedItemIdSet.has(old.id));
+      for (const removed of removedItems) {
+        await deleteRecord('transaction_unit_items', removed.id);
+      }
+
       const projectedTransactions: Transaction[] = [
         ...data.transactions.filter((t) => t.id !== txId),
         txRecord,
@@ -803,43 +816,34 @@ export const TransactionsView: React.FC = () => {
         ...savedUnitItems,
       ];
 
-      for (const item of savedUnitItems) {
-        // Update FreezerUnit status & GPS location automatically based on active dates & payment:
-        // - Unpaid future Booking -> unit stays Tersedia (available outside booked dates!)
-        // - Active rental period (today >= mulai .. jatuh tempo) or Paid -> Sedang disewa
-        // - Selesai / Dibatalkan -> Tersedia (unless occupied by another active rental today)
-        const unitDoc = data.freezer_units.find((u) => u.id === item.unitId);
-        if (unitDoc && !NON_RENTABLE_UNIT_STATUSES.has(unitDoc.statusUnit)) {
-          const fallbackStatus =
-            effectiveStatusPenyewaan === 'Selesai' || effectiveStatusPenyewaan === 'Dibatalkan'
-              ? 'Tersedia'
-              : unitDoc.statusUnit;
-          const resolved = resolveUnitStatusFromTransactions({
-            unit: unitDoc,
-            transactions: projectedTransactions,
-            items: projectedItems,
-            returns: data.freezer_returns,
-            referenceDate: todayIso,
-            fallbackIfNoOpenTx: fallbackStatus,
-          });
-          const isRentedNow = resolved.statusUnit === 'Sedang disewa';
-          const sourceTx = resolved.activeTx || txRecord;
-          await upsertRecord('freezer_units', {
-            ...unitDoc,
-            statusUnit: resolved.statusUnit,
-            lokasiUnit: isRentedNow
-              ? sourceTx.lokasiPenggunaan || unitDoc.lokasiUnit
-              : unitDoc.lokasiUnit,
-            gpsLat:
-              isRentedNow && typeof sourceTx.gpsLat === 'number'
-                ? sourceTx.gpsLat
-                : unitDoc.gpsLat,
-            gpsLng:
-              isRentedNow && typeof sourceTx.gpsLng === 'number'
-                ? sourceTx.gpsLng
-                : unitDoc.gpsLng,
-          });
-        }
+      // Update ALL affected units: both currently selected units AND any units removed during Edit
+      const affectedUnitIds = new Set<string>([
+        ...savedUnitItems.map((i) => i.unitId),
+        ...removedItems.map((i) => i.unitId),
+      ]);
+
+      for (const affectedUnitId of affectedUnitIds) {
+        const unitDoc = data.freezer_units.find((u) => u.id === affectedUnitId);
+        if (!unitDoc || NON_RENTABLE_UNIT_STATUSES.has(unitDoc.statusUnit)) continue;
+
+        const isRemovedFromThisTx = !savedUnitItems.some((s) => s.unitId === affectedUnitId);
+        const fallbackStatus =
+          isRemovedFromThisTx ||
+          effectiveStatusPenyewaan === 'Selesai' ||
+          effectiveStatusPenyewaan === 'Dibatalkan'
+            ? 'Tersedia'
+            : unitDoc.statusUnit;
+
+        const updatedUnit = buildUnitUpdateAfterTxChange({
+          unit: unitDoc,
+          remainingTransactions: projectedTransactions,
+          remainingItems: projectedItems,
+          returns: data.freezer_returns,
+          referenceDate: todayIso,
+          fallbackIfNoOpenTx: fallbackStatus,
+        });
+
+        await upsertRecord('freezer_units', updatedUnit);
       }
 
       // Preserve source Quotation archive with bidirectional link to created Transaction
@@ -1588,25 +1592,47 @@ export const TransactionsView: React.FC = () => {
   }, [data.transactions, search, statusFilter]);
 
   const mappedTxPoints = useMemo<OverviewMapPoint[]>(() => {
-    return filteredTx
-      .map((tx) => {
-        const cust = data.customers.find((c) => c.id === tx.customerId);
-        const lat = typeof tx.gpsLat === 'number' ? tx.gpsLat : cust?.gpsLat;
-        const lng = typeof tx.gpsLng === 'number' ? tx.gpsLng : cust?.gpsLng;
-        if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-          return null;
+    const todayIso = todayIsoDate();
+    const activePoints = buildActiveRentalMapPoints({
+      transactions: filteredTx,
+      items: data.transaction_unit_items,
+      units: data.freezer_units,
+      customers: data.customers,
+      returns: data.freezer_returns,
+      referenceDate: todayIso,
+    });
+
+    // Group active unit points by transaction so each active transaction shows 1 clean pin
+    // with its active rented unit codes (zero deleted, finished, cancelled, or returned history pins)
+    const byTx = new Map<string, { tx: Transaction; unitCodes: string[]; lat: number; lng: number; address: string }>();
+    for (const pt of activePoints) {
+      const tx = filteredTx.find((t) => t.id === pt.transactionId);
+      if (!tx) continue;
+      const existing = byTx.get(tx.id);
+      if (existing) {
+        if (!existing.unitCodes.includes(pt.kodeUnit)) {
+          existing.unitCodes.push(pt.kodeUnit);
         }
-        return {
-          id: tx.id,
-          title: `${tx.nomorInvoice} · ${tx.customerNama}`,
-          subtitle: `${tx.statusPenyewaan} · ${tx.statusPembayaran}`,
-          address: tx.lokasiPenggunaan || cust?.lokasiPenggunaanDefault || '-',
-          lat,
-          lng,
-        };
-      })
-      .filter((p): p is OverviewMapPoint => Boolean(p));
-  }, [filteredTx, data.customers]);
+      } else {
+        byTx.set(tx.id, {
+          tx,
+          unitCodes: [pt.kodeUnit],
+          lat: pt.lat,
+          lng: pt.lng,
+          address: pt.lokasi,
+        });
+      }
+    }
+
+    return Array.from(byTx.values()).map(({ tx, unitCodes, lat, lng, address }) => ({
+      id: tx.id,
+      title: `${tx.nomorInvoice} · ${tx.customerNama}`,
+      subtitle: `${unitCodes.join(', ')} · ${tx.statusPembayaran}`,
+      address,
+      lat,
+      lng,
+    }));
+  }, [filteredTx, data.transaction_unit_items, data.freezer_units, data.customers, data.freezer_returns]);
 
   const syncTxLocationToCloud = async (
     tx: Transaction,
@@ -4224,18 +4250,84 @@ export const TransactionsView: React.FC = () => {
         itemLabel={
           deletingTx ? `${deletingTx.nomorInvoice} — ${deletingTx.customerNama}` : ''
         }
-        description="Data transaksi ini akan dihapus permanen dari penyimpanan lokal dan Firestore."
+        description="Transaksi beserta item unit, bukti pembayaran, dan titik peta aktifnya akan dihapus permanen, dan unit freezer terkait otomatis kembali berstatus Tersedia."
         loading={deletingTxLoading}
         onCancel={() => setDeletingTx(null)}
         onConfirm={async () => {
           if (!deletingTx) return;
           setDeletingTxLoading(true);
           try {
-            await deleteRecord('transactions', deletingTx.id);
-            if (selectedTxId === deletingTx.id) {
+            const txIdToDelete = deletingTx.id;
+            const txItems = data.transaction_unit_items.filter((i) => i.transactionId === txIdToDelete);
+            const txPayments = data.payment_proofs.filter((p) => p.transactionId === txIdToDelete);
+            const txAllocations = data.unit_payment_allocations.filter(
+              (a) => a.transactionId === txIdToDelete
+            );
+            const txSignatures = data.transaction_signatures.filter(
+              (s) => s.transactionId === txIdToDelete
+            );
+            const txReturns = data.freezer_returns.filter((r) => r.transactionId === txIdToDelete);
+
+            const affectedUnitIds = Array.from(new Set(txItems.map((i) => i.unitId)));
+
+            // 1. Delete transaction & all linked child records so zero orphaned items/pins remain
+            await deleteRecord('transactions', txIdToDelete);
+            for (const item of txItems) {
+              await deleteRecord('transaction_unit_items', item.id);
+            }
+            for (const pay of txPayments) {
+              await deleteRecord('payment_proofs', pay.id);
+            }
+            for (const alloc of txAllocations) {
+              await deleteRecord('unit_payment_allocations', alloc.id);
+            }
+            for (const sig of txSignatures) {
+              await deleteRecord('transaction_signatures', sig.id);
+            }
+            for (const ret of txReturns) {
+              await deleteRecord('freezer_returns', ret.id);
+            }
+
+            // 2. Automatically restore affected freezer units to 'Tersedia' & clear stale GPS
+            //    (unless occupied by another active rental transaction today)
+            const remainingTransactions = data.transactions.filter((t) => t.id !== txIdToDelete);
+            const remainingItems = data.transaction_unit_items.filter(
+              (i) => i.transactionId !== txIdToDelete
+            );
+            const remainingReturns = data.freezer_returns.filter(
+              (r) => r.transactionId !== txIdToDelete
+            );
+            const todayIso = todayIsoDate();
+
+            for (const unitId of affectedUnitIds) {
+              const unitDoc = data.freezer_units.find((u) => u.id === unitId);
+              if (!unitDoc || NON_RENTABLE_UNIT_STATUSES.has(unitDoc.statusUnit)) continue;
+
+              const restoredUnit = buildUnitUpdateAfterTxChange({
+                unit: unitDoc,
+                remainingTransactions,
+                remainingItems,
+                returns: remainingReturns,
+                referenceDate: todayIso,
+                fallbackIfNoOpenTx: 'Tersedia',
+              });
+
+              await upsertRecord('freezer_units', restoredUnit);
+            }
+
+            if (selectedTxId === txIdToDelete) {
               setSelectedTxId(null);
             }
-            notify(`Transaksi ${deletingTx.nomorInvoice} berhasil dihapus.`, 'success');
+            if (editingTxId === txIdToDelete) {
+              setShowForm(false);
+              setEditingTxId(null);
+            }
+            notify(
+              affectedUnitIds.length > 0
+                ? `Transaksi ${deletingTx.nomorInvoice} dihapus. ${affectedUnitIds.length} unit freezer otomatis kembali Tersedia & peta diperbarui.`
+                : `Transaksi ${deletingTx.nomorInvoice} berhasil dihapus.`,
+              'success'
+            );
             setDeletingTx(null);
           } catch (err) {
             notify(err instanceof Error ? err.message : 'Gagal menghapus transaksi.', 'error');

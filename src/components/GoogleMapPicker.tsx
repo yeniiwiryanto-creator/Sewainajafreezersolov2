@@ -973,8 +973,12 @@ export const GoogleLocationsOverviewMap: React.FC<GoogleLocationsOverviewMapProp
       marker.addTo(group);
     }
 
+    if (selectedId && !points.some((p) => p.id === selectedId)) {
+      setSelectedId(null);
+    }
+
     const key = points
-      .map((p) => p.id)
+      .map((p) => `${p.id}:${p.lat.toFixed(5)},${p.lng.toFixed(5)}`)
       .sort()
       .join('|');
     if (prevPointsKeyRef.current !== key) {

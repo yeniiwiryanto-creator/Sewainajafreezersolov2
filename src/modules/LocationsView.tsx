@@ -1,11 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Check, Crosshair, ExternalLink, MapPin, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { buildGoogleMapsUrl, toUpperText } from '../utils/format';
+import { buildGoogleMapsUrl, toUpperText, todayIsoDate } from '../utils/format';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 import { GoogleMapPicker } from '../components/GoogleMapPicker';
 import { parseSignedDecimalInput } from '../utils/numericInput';
+import { buildActiveRentalMapPoints } from '../utils/unitBookingStatus';
 
 interface PendingLocationPrefill {
   sourceLabel: string;
@@ -180,18 +181,31 @@ export const LocationsView: React.FC = () => {
   };
 
   const allPoints = useMemo<MapUnitPoint[]>(() => {
-    return data.freezer_units
-      .filter((u) => typeof u.gpsLat === 'number' && typeof u.gpsLng === 'number')
-      .map((u) => ({
-        id: u.id,
-        kodeUnit: u.kodeUnit,
-        namaUnit: u.namaUnit,
-        lokasi: u.lokasiUnit || '',
-        lat: u.gpsLat as number,
-        lng: u.gpsLng as number,
-        status: u.statusUnit,
-      }));
-  }, [data.freezer_units]);
+    const activePoints = buildActiveRentalMapPoints({
+      transactions: data.transactions,
+      items: data.transaction_unit_items,
+      units: data.freezer_units,
+      customers: data.customers,
+      returns: data.freezer_returns,
+      referenceDate: todayIsoDate(),
+    });
+    return activePoints.map((pt) => ({
+      id: pt.id,
+      kodeUnit: pt.kodeUnit,
+      namaUnit: pt.namaUnit,
+      customerNama: pt.customerNama,
+      lokasi: pt.lokasi,
+      lat: pt.lat,
+      lng: pt.lng,
+      status: pt.status,
+    }));
+  }, [
+    data.transactions,
+    data.transaction_unit_items,
+    data.freezer_units,
+    data.customers,
+    data.freezer_returns,
+  ]);
 
   const gmapsLink = buildGoogleMapsUrl(
     gpsLat !== '' ? Number(gpsLat) : null,

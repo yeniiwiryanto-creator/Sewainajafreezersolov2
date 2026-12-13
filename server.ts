@@ -656,13 +656,13 @@ async function startServer() {
       ];
 
       let rawText = '';
-      let usedModel = 'gemini-3.1-flash-lite';
+      let usedModel = 'gemini-3.5-flash-lite';
 
-      // Primary: ultra-fast gemini-3.1-flash-lite with MINIMAL thinking (2-4s typical)
+      // Primary: ultra-fast gemini-3.5-flash-lite with MINIMAL thinking (2-4s typical)
       try {
         const fastResp = await withTimeout(
           ai.models.generateContent({
-            model: 'gemini-3.1-flash-lite',
+            model: 'gemini-3.5-flash-lite',
             contents,
             config: {
               responseMimeType: 'application/json',
@@ -676,7 +676,7 @@ async function startServer() {
         rawText = (fastResp.text ?? '').trim();
       } catch (fastErr) {
         const primaryInfo = normalizeGeminiOcrError(fastErr);
-        console.warn('Primary OCR (gemini-3.1-flash-lite) failed:', primaryInfo.logMessage);
+        console.warn('Primary OCR (gemini-3.5-flash-lite) failed:', primaryInfo.logMessage);
         if (!primaryInfo.retryable) {
           throw fastErr;
         }
@@ -804,10 +804,10 @@ async function startServer() {
             config: {
               responseMimeType: 'application/json',
               responseSchema: segSchema,
-              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             },
           }),
-          14000,
+          22000,
           'Segmentasi AI Freezer'
         );
         rawText = (primaryResp.text ?? '').trim();
@@ -844,6 +844,132 @@ async function startServer() {
     } catch (error) {
       const info = normalizeGeminiOcrError(error);
       console.error('Remove-BG Segment Error:', info.logMessage);
+      res.status(info.httpStatus).json({
+        error: info.userMessage,
+        retryable: info.retryable,
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
+  });
+
+  // Server-side AI KTP Signature Bounding Box Detection (for non-generative authentic ink extraction)
+  app.post('/api/extract-ktp-signature', async (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const { imageBase64, mimeType } = req.body as {
+        imageBase64?: string;
+        mimeType?: string;
+      };
+
+      if (!imageBase64 || typeof imageBase64 !== 'string') {
+        res.status(400).json({ error: 'Foto KTP wajib dikirim untuk ekstraksi tanda tangan.' });
+        return;
+      }
+
+      const cleanedBase64 = imageBase64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').trim();
+      if (!cleanedBase64 || cleanedBase64.length > 8_000_000) {
+        res.status(400).json({ error: 'Ukuran gambar KTP terlalu besar atau tidak valid.' });
+        return;
+      }
+
+      const safeMime =
+        typeof mimeType === 'string' && /^image\/(jpeg|jpg|png|webp)$/i.test(mimeType)
+          ? mimeType.toLowerCase() === 'image/jpg'
+            ? 'image/jpeg'
+            : mimeType.toLowerCase()
+          : 'image/jpeg';
+
+      const ai = getGeminiClient();
+      const sigBoxSchema = {
+        type: Type.OBJECT,
+        properties: {
+          found: { type: Type.BOOLEAN },
+          confidence: { type: Type.INTEGER },
+          box: {
+            type: Type.OBJECT,
+            properties: {
+              ymin: { type: Type.INTEGER },
+              xmin: { type: Type.INTEGER },
+              ymax: { type: Type.INTEGER },
+              xmax: { type: Type.INTEGER },
+            },
+            required: ['ymin', 'xmin', 'ymax', 'xmax'],
+          },
+        },
+        required: ['found', 'confidence', 'box'],
+      };
+
+      const prompt = [
+        'Locate ONLY the handwritten ink signature of the card holder on this Indonesian e-KTP (identity card) photo.',
+        'On a standard horizontal Indonesian e-KTP, the handwritten signature is in the bottom-right area underneath the portrait photo and beneath the printed city/date lines (but detect its actual location even if the KTP is rotated or cropped).',
+        'Return a tight bounding box in normalized 0..1000 coordinates: ymin (top), xmin (left), ymax (bottom), xmax (right).',
+        'Include ALL strokes, loops, tails, flourishes, and dots of the handwritten signature with a small clean margin.',
+        'STRICTLY EXCLUDE the portrait photo, the printed city/kabupaten name above the signature, the printed date (DD-MM-YYYY), printed card border lines, and printed data fields on the left.',
+        'If there is no visible handwritten signature on the image, set found=false and confidence=0.',
+      ].join('\n');
+
+      const contents = [
+        {
+          role: 'user' as const,
+          parts: [
+            { inlineData: { mimeType: safeMime, data: cleanedBase64 } },
+            { text: prompt },
+          ],
+        },
+      ];
+
+      let rawText = '';
+      let usedModel = 'gemini-3.5-flash-lite';
+
+      // Primary: ultra-fast gemini-3.5-flash-lite with MINIMAL thinking (1-3s typical for bounding box)
+      try {
+        const primaryResp = await withTimeout(
+          ai.models.generateContent({
+            model: 'gemini-3.5-flash-lite',
+            contents,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: sigBoxSchema,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          }),
+          14000,
+          'Deteksi TTD KTP AI'
+        );
+        rawText = (primaryResp.text ?? '').trim();
+      } catch (primaryErr) {
+        const primaryInfo = normalizeGeminiOcrError(primaryErr);
+        console.warn('Primary extract-ktp-signature (gemini-3.5-flash-lite) failed:', primaryInfo.logMessage);
+        if (!primaryInfo.retryable) {
+          throw primaryErr;
+        }
+        usedModel = 'gemini-4-hydrogen';
+        const fallbackResp = await withTimeout(
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: sigBoxSchema,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          }),
+          22000,
+          'Deteksi TTD KTP AI Cadangan'
+        );
+        rawText = (fallbackResp.text ?? '').trim();
+      }
+
+      const parsed = parseJsonSafely(rawText);
+      res.json({
+        success: true,
+        model: usedModel,
+        elapsedMs: Date.now() - startedAt,
+        data: parsed,
+      });
+    } catch (error) {
+      const info = normalizeGeminiOcrError(error);
+      console.error('Extract KTP Signature Error:', info.logMessage);
       res.status(info.httpStatus).json({
         error: info.userMessage,
         retryable: info.retryable,
