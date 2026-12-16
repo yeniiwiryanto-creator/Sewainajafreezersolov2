@@ -1544,6 +1544,7 @@ export const TransactionsView: React.FC = () => {
       items,
       customer,
       companyName: settings.companyName,
+      paymentMethods: settings.paymentMethods,
     });
 
     if (navigator.share) {

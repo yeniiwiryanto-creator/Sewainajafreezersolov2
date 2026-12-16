@@ -1,4 +1,4 @@
-import type { Customer, FreezerUnit, Transaction, TransactionUnitItem } from '../types';
+import type { CompanySettings, Customer, FreezerUnit, Transaction, TransactionUnitItem } from '../types';
 import { formatDateId, formatRupiah } from './format';
 
 export interface BuildTransactionWhatsAppParams {
@@ -6,6 +6,7 @@ export interface BuildTransactionWhatsAppParams {
   items: TransactionUnitItem[];
   customer?: Customer | null;
   companyName?: string;
+  paymentMethods?: CompanySettings['paymentMethods'] | null;
 }
 
 export interface BuildDueReminderWhatsAppParams {
@@ -69,7 +70,7 @@ function resolveProgramLabel(items: TransactionUnitItem[]): string {
       uniquePrograms.push(prog);
     }
   }
-  return uniquePrograms.length > 0 ? uniquePrograms.join(', ') : '-';
+  return uniquePrograms.length > 0 ? uniquePrograms.join(', ') : 'Sewa Reguler';
 }
 
 function resolvePembayaranKeLabel(items: TransactionUnitItem[]): string {
@@ -106,15 +107,50 @@ function resolvePembayaranKeLabel(items: TransactionUnitItem[]): string {
   return '-';
 }
 
+function buildPaymentMethodLines(
+  tx: Transaction,
+  paymentMethods?: CompanySettings['paymentMethods'] | null
+): string[] {
+  const selectedMethod = (tx.metodePembayaran || 'Transfer Bank').trim();
+  const lines: string[] = [`Metode Pembayaran: ${selectedMethod}`];
+
+  const validBanks = (paymentMethods?.banks || []).filter(
+    (b) => (b.bankName || '').trim() || (b.accountNumber || '').trim()
+  );
+
+  const detailLines: string[] = validBanks.map((b) => {
+    const bank = (b.bankName || 'Bank').trim();
+    const acc = (b.accountNumber || '-').trim();
+    const holder = (b.accountHolder || '').trim();
+    return holder ? `- ${bank}: *${acc}* a.n. ${holder}` : `- ${bank}: *${acc}*`;
+  });
+
+  if (paymentMethods?.qrisEnabled) {
+    detailLines.push('- QRIS: Tersedia');
+  }
+  if (paymentMethods?.cashEnabled) {
+    detailLines.push('- Tunai: Tersedia');
+  }
+
+  if (detailLines.length > 0) {
+    lines.push('Rekening / Info Pembayaran:');
+    lines.push(...detailLines);
+  }
+
+  return lines;
+}
+
 /**
  * Formats the automated WhatsApp share message for a rental transaction,
- * dynamically populated from the transaction, customer KTP profile, and unit items.
+ * dynamically populated from the transaction, customer KTP profile, unit items,
+ * and saved payment methods / bank accounts from Settings.
  */
 export function buildTransactionWhatsAppMessage({
   tx,
   items,
   customer,
   companyName,
+  paymentMethods,
 }: BuildTransactionWhatsAppParams): string {
   const safeCompany = (companyName || 'SEWAin AJA FREEZER SOLO').trim();
   const customerName = (tx.customerNama || customer?.nama || '-').trim();
@@ -136,6 +172,8 @@ export function buildTransactionWhatsAppMessage({
           .join('\n')
       : '-';
 
+  const paymentLines = buildPaymentMethodLines(tx, paymentMethods);
+
   return [
     '[Pesan Otomatis]',
     `*${safeCompany}*`,
@@ -152,6 +190,7 @@ export function buildTransactionWhatsAppMessage({
     `Total Tagihan: *${formatRupiah(tx.totalTagihan)}*`,
     `Dibayar: ${formatRupiah(tx.totalDibayar)} | Sisa: *${formatRupiah(tx.sisaTagihan)}*`,
     `Status: ${tx.statusPembayaran} (${tx.statusPenyewaan})`,
+    ...paymentLines,
   ].join('\n');
 }
 
