@@ -3250,13 +3250,23 @@ export const TransactionsView: React.FC = () => {
                                 </label>
                                 <select
                                   value={u.periodeHakMilikBulan}
-                                  onChange={(e) =>
+                                  onChange={(e) => {
+                                    const nextPeriode = Number(e.target.value);
                                     setSelectedUnits((prev) =>
                                       prev.map((item, i) =>
-                                        i === idx ? { ...item, periodeHakMilikBulan: Number(e.target.value) } : item
+                                        i === idx
+                                          ? {
+                                              ...item,
+                                              periodeHakMilikBulan: nextPeriode,
+                                              pembayaranKe: Math.min(
+                                                nextPeriode,
+                                                Math.max(1, Number(item.pembayaranKe) || 1)
+                                              ),
+                                            }
+                                          : item
                                       )
-                                    )
-                                  }
+                                    );
+                                  }}
                                   className="w-full min-h-[40px] px-2.5 rounded-lg border border-sky-400/25 bg-[#0B1220] text-white placeholder:text-slate-400 text-xs font-mono"
                                 >
                                   {HAK_MILIK_PERIODS.map((m) => (

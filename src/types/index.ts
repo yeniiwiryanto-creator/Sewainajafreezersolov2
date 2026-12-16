@@ -97,7 +97,7 @@ export const UNIT_STATUSES: UnitStatus[] = [
 
 export type RentalProgram = 'Sewa Reguler' | 'Sewa Hak Milik';
 
-export const HAK_MILIK_PERIODS = [12, 15, 18, 19, 20, 24] as const;
+export const HAK_MILIK_PERIODS = [6, 12, 15, 18, 19, 20, 24] as const;
 
 export type PaymentStatus =
   | 'Belum Bayar'

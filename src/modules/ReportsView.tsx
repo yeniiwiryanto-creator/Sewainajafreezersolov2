@@ -323,7 +323,7 @@ export const ReportsView: React.FC = () => {
           {hakMilikItems.length === 0 ? (
             <div className="rounded-2xl bg-[#111B2E]/90 border border-sky-400/20 p-8 text-center text-xs text-slate-400 flex flex-col items-center gap-2">
               <Award className="w-7 h-7 text-slate-500" />
-              <span>Belum ada unit yang menggunakan program Sewa Hak Milik (12–24 bulan).</span>
+              <span>Belum ada unit yang menggunakan program Sewa Hak Milik (6–24 bulan).</span>
             </div>
           ) : (
             hakMilikItems.map((item) => {
