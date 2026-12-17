@@ -6,12 +6,10 @@ import {
   Edit3,
   ExternalLink,
   Eye,
-  Layers,
   MapPin,
   Plus,
   Save,
   Search,
-  Sparkles,
   Trash2,
   User as UserIcon,
   X,
@@ -48,7 +46,7 @@ import {
   UnitPhotoUploader,
   type UnitPhotoDraftValue,
 } from '../components/UnitPhotoUploader';
-import { estimateDataUrlBytes, resolveUnitDisplayPhoto } from '../utils/unitPhotoBgRemove';
+import { estimateDataUrlBytes, resolveUnitDisplayPhoto } from '../utils/unitPhoto';
 
 const EMPTY_UNIT = (userId: string, existingCodes: string[]): FreezerUnit => ({
   id: generateId('unit'),
@@ -122,18 +120,12 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 function getUnitPhotoDraft(u: Partial<FreezerUnit>): UnitPhotoDraftValue {
+  const existingPhoto = u.fotoUnitOriginal || u.fotoUnitTransparent || '';
   return {
-    fotoUnitTransparent: u.fotoUnitTransparent || '',
-    fotoUnitOriginal: u.fotoUnitOriginal || '',
-    fotoUnitActiveMode:
-      u.fotoUnitActiveMode === 'original' || u.fotoUnitActiveMode === 'transparent'
-        ? u.fotoUnitActiveMode
-        : u.fotoUnitTransparent
-          ? 'transparent'
-          : u.fotoUnitOriginal
-            ? 'original'
-            : '',
-    fotoUnitBgRemoved: Boolean(u.fotoUnitBgRemoved || u.fotoUnitTransparent),
+    fotoUnitTransparent: '',
+    fotoUnitOriginal: existingPhoto,
+    fotoUnitActiveMode: existingPhoto ? 'original' : '',
+    fotoUnitBgRemoved: false,
   };
 }
 
@@ -159,7 +151,6 @@ export const UnitsView: React.FC = () => {
 
   // Detail Unit Modal state
   const [detailUnitId, setDetailUnitId] = useState<string | null>(null);
-  const [detailPhotoViewMode, setDetailPhotoViewMode] = useState<'active' | 'original'>('active');
 
   // Dedicated Per-Unit Quick Upload Foto Modal state
   const [photoModalUnitId, setPhotoModalUnitId] = useState<string | null>(null);
@@ -207,7 +198,6 @@ export const UnitsView: React.FC = () => {
       const found = data.freezer_units.find((u) => u.id === navIntent.entityId);
       if (found) {
         setDetailUnitId(found.id);
-        setDetailPhotoViewMode('active');
       }
     }
     clearNavIntent();
@@ -276,10 +266,10 @@ export const UnitsView: React.FC = () => {
       kodePelanggan: u.kodePelanggan ?? '',
       namaPelanggan: u.namaPelanggan ?? '',
       fotoSlots: [u.fotoSlots?.[0] || '', u.fotoSlots?.[1] || '', u.fotoSlots?.[2] || '', u.fotoSlots?.[3] || ''],
-      fotoUnitTransparent: u.fotoUnitTransparent || '',
-      fotoUnitOriginal: u.fotoUnitOriginal || '',
-      fotoUnitActiveMode: u.fotoUnitActiveMode || (u.fotoUnitTransparent ? 'transparent' : u.fotoUnitOriginal ? 'original' : ''),
-      fotoUnitBgRemoved: Boolean(u.fotoUnitBgRemoved || u.fotoUnitTransparent),
+      fotoUnitTransparent: '',
+      fotoUnitOriginal: u.fotoUnitOriginal || u.fotoUnitTransparent || '',
+      fotoUnitActiveMode: u.fotoUnitOriginal || u.fotoUnitTransparent ? 'original' : '',
+      fotoUnitBgRemoved: false,
       fotoUnitUpdatedAt: u.fotoUnitUpdatedAt || '',
       priceList: u.priceList || [],
       maintenanceLogs: u.maintenanceLogs || [],
@@ -293,7 +283,6 @@ export const UnitsView: React.FC = () => {
 
   const openDetail = (u: FreezerUnit) => {
     setDetailUnitId(u.id);
-    setDetailPhotoViewMode('active');
   };
 
   const openQuickPhotoModal = (u: FreezerUnit) => {
@@ -301,22 +290,22 @@ export const UnitsView: React.FC = () => {
     setPhotoModalDraft(getUnitPhotoDraft(u));
   };
 
-  const syncDeterministicPhotoMeta = async (unitId: string, transparent: string, original: string) => {
+  const syncDeterministicPhotoMeta = async (unitId: string, original: string) => {
     if (!user?.uid) return;
-    const activeDataUrl = transparent || original;
+    const activeDataUrl = original;
     const metaId = `unit_photo_${unitId}`;
     if (!activeDataUrl) {
       await deleteRecord('photo_metadata', metaId).catch(() => {});
       return;
     }
     const mimeMatch = activeDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
-    const detectedMime = mimeMatch ? mimeMatch[1] : transparent ? 'image/webp' : 'image/jpeg';
+    const detectedMime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
     await upsertRecord('photo_metadata', {
       id: metaId,
       userId: user.uid,
       entityType: 'freezer_unit_primary',
       entityId: unitId,
-      slotName: transparent ? 'Foto Utama Transparan (Terkompresi)' : 'Foto Utama Original (Terkompresi)',
+      slotName: 'Foto Utama Unit (Terkompresi)',
       mimeType: detectedMime,
       sizeBytes: estimateDataUrlBytes(activeDataUrl),
       width: 0,
@@ -329,23 +318,20 @@ export const UnitsView: React.FC = () => {
     setSavingPhotoModal(true);
     try {
       const nowIso = new Date().toISOString();
+      const nextOriginal = photoModalDraft.fotoUnitOriginal || '';
       const updated: FreezerUnit = {
         ...photoModalUnit,
-        fotoUnitTransparent: photoModalDraft.fotoUnitTransparent || '',
-        fotoUnitOriginal: photoModalDraft.fotoUnitOriginal || '',
-        fotoUnitActiveMode: photoModalDraft.fotoUnitActiveMode || '',
-        fotoUnitBgRemoved: Boolean(photoModalDraft.fotoUnitBgRemoved && photoModalDraft.fotoUnitTransparent),
-        fotoUnitUpdatedAt: photoModalDraft.fotoUnitTransparent || photoModalDraft.fotoUnitOriginal ? nowIso : '',
+        fotoUnitTransparent: '',
+        fotoUnitOriginal: nextOriginal,
+        fotoUnitActiveMode: nextOriginal ? 'original' : '',
+        fotoUnitBgRemoved: false,
+        fotoUnitUpdatedAt: nextOriginal ? nowIso : '',
       };
       await upsertRecord('freezer_units', updated);
-      await syncDeterministicPhotoMeta(
-        updated.id,
-        updated.fotoUnitTransparent || '',
-        updated.fotoUnitOriginal || ''
-      );
+      await syncDeterministicPhotoMeta(updated.id, nextOriginal);
       setPhotoModalUnitId(null);
       notify(
-        updated.fotoUnitTransparent || updated.fotoUnitOriginal
+        nextOriginal
           ? `Foto unit ${updated.kodeUnit} berhasil disimpan & disinkronkan.`
           : `Foto utama unit ${updated.kodeUnit} dihapus.`,
         'success'
@@ -411,11 +397,10 @@ export const UnitsView: React.FC = () => {
         : undefined;
       const numericKapasitas = Number(editingUnit.kapasitasLiter ?? editingUnit.kapasitas) || 0;
       const nowIso = new Date().toISOString();
-      const hasPrimaryPhoto = Boolean(editingUnit.fotoUnitTransparent || editingUnit.fotoUnitOriginal);
-      const photoChanged =
-        editingUnit.fotoUnitTransparent !== existingUnit?.fotoUnitTransparent ||
-        editingUnit.fotoUnitOriginal !== existingUnit?.fotoUnitOriginal ||
-        editingUnit.fotoUnitActiveMode !== existingUnit?.fotoUnitActiveMode;
+      const nextPrimaryPhoto = editingUnit.fotoUnitOriginal || '';
+      const prevPrimaryPhoto = existingUnit?.fotoUnitOriginal || existingUnit?.fotoUnitTransparent || '';
+      const hasPrimaryPhoto = Boolean(nextPrimaryPhoto);
+      const photoChanged = nextPrimaryPhoto !== prevPrimaryPhoto;
 
       const payload: FreezerUnit = {
         ...(existingUnit || {}),
@@ -439,10 +424,10 @@ export const UnitsView: React.FC = () => {
         kodePelanggan: toUpperText(editingUnit.kodePelanggan ?? existingUnit?.kodePelanggan ?? ''),
         namaPelanggan: toUpperText(editingUnit.namaPelanggan ?? existingUnit?.namaPelanggan ?? ''),
         fotoSlots: (editingUnit.fotoSlots || []).filter(Boolean).slice(0, 4),
-        fotoUnitTransparent: editingUnit.fotoUnitTransparent || '',
-        fotoUnitOriginal: editingUnit.fotoUnitOriginal || '',
-        fotoUnitActiveMode: editingUnit.fotoUnitActiveMode || '',
-        fotoUnitBgRemoved: Boolean(editingUnit.fotoUnitBgRemoved && editingUnit.fotoUnitTransparent),
+        fotoUnitTransparent: '',
+        fotoUnitOriginal: nextPrimaryPhoto,
+        fotoUnitActiveMode: nextPrimaryPhoto ? 'original' : '',
+        fotoUnitBgRemoved: false,
         fotoUnitUpdatedAt: photoChanged
           ? hasPrimaryPhoto
             ? nowIso
@@ -457,11 +442,7 @@ export const UnitsView: React.FC = () => {
 
       await upsertRecord('freezer_units', payload);
       if (photoChanged) {
-        await syncDeterministicPhotoMeta(
-          payload.id,
-          payload.fotoUnitTransparent || '',
-          payload.fotoUnitOriginal || ''
-        );
+        await syncDeterministicPhotoMeta(payload.id, nextPrimaryPhoto);
       }
       setEditingUnit(null);
       notify(isNew ? 'Unit freezer berhasil ditambahkan.' : 'Data unit freezer diperbarui.', 'success');
@@ -529,7 +510,7 @@ export const UnitsView: React.FC = () => {
             Data Unit Freezer
           </h2>
           <p className="text-xs sm:text-sm text-[#94A3B8] mt-0.5">
-            Total {data.freezer_units.length} unit inventaris · Foto individual &amp; AI Remove Background PNG Transparan
+            Total {data.freezer_units.length} unit inventaris · Foto individual &amp; spesifikasi lengkap
           </p>
         </div>
         <button
@@ -622,18 +603,14 @@ export const UnitsView: React.FC = () => {
                   }}
                   className="flex items-center gap-3.5 cursor-pointer group text-left"
                 >
-                  {/* Transparent Freezer Photo Thumbnail (object-contain, full object, subtle shadow, no white box) */}
+                  {/* Unit Photo Thumbnail */}
                   <div className="w-[88px] h-[88px] sm:w-[96px] sm:h-[96px] rounded-xl bg-[#0D1628]/70 border border-slate-400/10 shrink-0 flex items-center justify-center p-1.5 overflow-hidden relative group-hover:border-sky-400/35 transition-colors">
                     {photo.src ? (
                       <img
                         src={photo.src}
                         alt={u.namaUnit}
                         referrerPolicy="no-referrer"
-                        className={`max-w-full max-h-full w-auto h-auto object-contain transition-transform duration-200 group-hover:scale-[1.03] ${
-                          photo.isTransparent
-                            ? 'drop-shadow-[0_8px_12px_rgba(0,0,0,0.6)]'
-                            : 'rounded-lg'
-                        }`}
+                        className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg transition-transform duration-200 group-hover:scale-[1.03]"
                       />
                     ) : (
                       <div className="flex flex-col items-center justify-center gap-0.5">
@@ -747,10 +724,7 @@ export const UnitsView: React.FC = () => {
         >
           {(() => {
             const photo = resolveUnitDisplayPhoto(detailUnit);
-            const showOriginalOverride =
-              detailPhotoViewMode === 'original' && Boolean(detailUnit.fotoUnitOriginal);
-            const displaySrc = showOriginalOverride ? detailUnit.fotoUnitOriginal || '' : photo.src;
-            const displayIsTransparent = !showOriginalOverride && photo.isTransparent;
+            const displaySrc = photo.src;
 
             return (
               <div
@@ -789,18 +763,14 @@ export const UnitsView: React.FC = () => {
 
                 {/* Modal Body */}
                 <div className="flex-1 overflow-y-auto p-5 space-y-5">
-                  {/* Large Transparent Freezer Hero Showcase */}
+                  {/* Large Freezer Photo Showcase */}
                   <div className="rounded-2xl border border-slate-400/15 bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.12)_0%,rgba(11,18,32,0.92)_72%)] p-5 flex flex-col items-center justify-center min-h-[250px] sm:min-h-[290px] relative">
                     {displaySrc ? (
                       <img
                         src={displaySrc}
                         alt={detailUnit.namaUnit}
                         referrerPolicy="no-referrer"
-                        className={`max-h-[250px] sm:max-h-[280px] max-w-full w-auto h-auto object-contain ${
-                          displayIsTransparent
-                            ? 'drop-shadow-[0_18px_28px_rgba(0,0,0,0.68)]'
-                            : 'rounded-xl'
-                        }`}
+                        className="max-h-[250px] sm:max-h-[280px] max-w-full w-auto h-auto object-contain rounded-xl"
                       />
                     ) : (
                       <div className="flex flex-col items-center gap-2 text-center py-6">
@@ -811,29 +781,15 @@ export const UnitsView: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Compare toggle & upload CTA inside hero */}
+                    {/* Upload CTA inside hero */}
                     <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                      {detailUnit.fotoUnitOriginal && detailUnit.fotoUnitTransparent && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDetailPhotoViewMode((m) => (m === 'active' ? 'original' : 'active'))
-                          }
-                          className="min-h-[36px] px-3 rounded-lg border border-slate-400/25 bg-[#131F35]/90 hover:border-sky-400/45 text-xs font-semibold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Layers className="w-3.5 h-3.5" />
-                          {showOriginalOverride
-                            ? 'Tampilkan PNG Transparan'
-                            : 'Lihat Foto Original'}
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => openQuickPhotoModal(detailUnit)}
                         className="min-h-[36px] px-3 rounded-lg border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-semibold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Camera className="w-3.5 h-3.5" />
-                        {displaySrc ? 'Ganti / Remove BG Foto' : 'Upload Foto Unit'}
+                        {displaySrc ? 'Ganti Foto Unit' : 'Upload Foto Unit'}
                       </button>
                     </div>
                   </div>
@@ -988,7 +944,7 @@ export const UnitsView: React.FC = () => {
         </div>
       )}
 
-      {/* DEDICATED QUICK UPLOAD & AI REMOVE BACKGROUND MODAL PER UNIT */}
+      {/* DEDICATED QUICK UPLOAD FOTO MODAL PER UNIT */}
       {photoModalUnit && (
         <div
           className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
@@ -1001,7 +957,7 @@ export const UnitsView: React.FC = () => {
             <div className="px-5 py-4 border-b border-slate-400/15 bg-[#0B1220] flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <h3 className="text-base font-bold text-[#F8FAFC] flex items-center gap-2 truncate">
-                  <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
+                  <Camera className="w-4 h-4 text-sky-400 shrink-0" />
                   Foto Unit {photoModalUnit.kodeUnit}
                 </h3>
                 <p className="text-xs text-[#94A3B8] truncate">
@@ -1067,7 +1023,7 @@ export const UnitsView: React.FC = () => {
                 </h3>
                 <p className="text-xs text-[#94A3B8]">
                   {isNew
-                    ? 'Kode unit unik terisi otomatis. Unggah foto unit (AI Remove BG), lengkapi spesifikasi & tarif sewa.'
+                    ? 'Kode unit unik terisi otomatis. Unggah foto unit, lengkapi spesifikasi & tarif sewa.'
                     : 'Perbarui foto unit, spesifikasi, daftar harga sewa, dan informasi unit.'}
                 </p>
               </div>
@@ -1081,7 +1037,7 @@ export const UnitsView: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-6">
-              {/* Primary Individual Unit Photo + AI Remove Background (Tampil di TAMBAH & EDIT UNIT) */}
+              {/* Primary Individual Unit Photo (Tampil di TAMBAH & EDIT UNIT) */}
               <UnitPhotoUploader
                 key={editingUnit.id}
                 unitLabel={editingUnit.kodeUnit}

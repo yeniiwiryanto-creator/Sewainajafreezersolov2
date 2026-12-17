@@ -219,10 +219,10 @@ export interface FreezerUnit extends BaseEntity {
   gpsAccuracy?: number | null;
   fotoSlots: string[]; // up to 4
   fotoLokasi?: string[]; // up to 2: Freezer di Lokasi, Tampak Depan Lokasi
-  fotoUnitTransparent?: string; // PNG transparan hasil AI Remove Background
-  fotoUnitOriginal?: string; // Foto original cadangan
-  fotoUnitActiveMode?: 'transparent' | 'original' | ''; // Mode tampilan aktif
-  fotoUnitBgRemoved?: boolean; // Status berhasil remove background AI
+  fotoUnitTransparent?: string; // Field lama opsional (kompatibilitas data tersimpan)
+  fotoUnitOriginal?: string; // Foto utama unit freezer (terkompresi)
+  fotoUnitActiveMode?: 'transparent' | 'original' | ''; // Field lama opsional
+  fotoUnitBgRemoved?: boolean; // Field lama opsional
   fotoUnitUpdatedAt?: string; // Timestamp sinkronisasi foto unit
   priceList: UnitPriceTier[];
   maintenanceLogs: MaintenanceLog[];
