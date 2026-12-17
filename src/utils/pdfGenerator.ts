@@ -732,15 +732,15 @@ function buildInvoicePdfDoc(params: {
   pdf.setFontSize(Math.max(8, baseFont - 1));
   pdf.setTextColor(...style.textRgb);
   pdf.text(`Nama: ${transaction.customerNama || customer?.nama || '-'}`, left, y);
-  pdf.text(`Tanggal Mulai: ${formatDateId(transaction.tanggalMulai)}`, left + contentWidth * 0.54, y);
+  pdf.text(`Tanggal Mulai Sewa: ${formatDateId(transaction.tanggalMulai)}`, left + contentWidth * 0.54, y);
 
   y += 5;
   pdf.text(`NIK: ${transaction.customerNik || customer?.nik || '-'}`, left, y);
-  pdf.text(`Tanggal Akhir: ${formatDateId(transaction.tanggalAkhir)}`, left + contentWidth * 0.54, y);
+  pdf.text(`Tanggal Akhir Sewa: ${formatDateId(transaction.tanggalAkhir)}`, left + contentWidth * 0.54, y);
 
   y += 5;
   pdf.text(`HP/WA: ${transaction.customerWa || customer?.noWa || '-'}`, left, y);
-  pdf.text(`Jatuh Tempo: ${formatDateId(transaction.tanggalJatuhTempo)}`, left + contentWidth * 0.54, y);
+  pdf.text(`Tanggal Jatuh Tempo Pembayaran: ${formatDateId(transaction.tanggalJatuhTempo)}`, left + contentWidth * 0.54, y);
 
   y += 5;
   const locLines = pdf.splitTextToSize(`Lokasi: ${transaction.lokasiPenggunaan || '-'}`, contentWidth * 0.5);

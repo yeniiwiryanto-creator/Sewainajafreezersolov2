@@ -39,7 +39,10 @@ import {
   getCurrentYearMonthKey,
 } from '../utils/financials';
 import { buildDueReminderWhatsAppMessage } from '../utils/transactionWhatsApp';
-import { buildActiveRentalMapPoints } from '../utils/unitBookingStatus';
+import {
+  buildActiveRentalMapPoints,
+  computeRentalEndSchedules,
+} from '../utils/unitBookingStatus';
 import { UnitMap, type MapUnitPoint } from '../components/UnitMap';
 import {
   IconOmzetInvoice3D,
@@ -60,7 +63,7 @@ export const DashboardView: React.FC = () => {
   const [globalQuery, setGlobalQuery] = useState('');
   const [showSearchFilters, setShowSearchFilters] = useState(false);
   const [searchScope, setSearchScope] = useState<SearchScope>('all');
-  const [dueTab, setDueTab] = useState<'today' | 'soon' | 'overdue'>('today');
+  const [dueTab, setDueTab] = useState<'today' | 'soon' | 'overdue' | null>(null);
 
   const unitStats = useMemo(() => {
     const total = data.freezer_units.length;
@@ -203,28 +206,38 @@ export const DashboardView: React.FC = () => {
     data.freezer_returns,
   ]);
 
-  // Due date schedule lists
+  // Rental end schedule lists (strictly based on tanggalAkhir, nearest-first — never payment due date)
   const dueSchedules = useMemo(() => {
-    const active = data.transactions.filter(
-      (t) => t.statusPenyewaan !== 'Selesai' && t.statusPenyewaan !== 'Dibatalkan' && t.tanggalJatuhTempo
-    );
-    const today = active.filter((t) => diffDaysFromToday(t.tanggalJatuhTempo) === 0);
-    const soon = active.filter((t) => {
-      const d = diffDaysFromToday(t.tanggalJatuhTempo);
-      return d > 0 && d <= 7;
+    return computeRentalEndSchedules({
+      transactions: data.transactions,
+      items: data.transaction_unit_items,
+      returns: data.freezer_returns,
+      referenceDate: todayIsoDate(),
     });
-    const overdue = active.filter((t) => diffDaysFromToday(t.tanggalJatuhTempo) < 0);
-    return { today, soon, overdue };
-  }, [data.transactions]);
+  }, [data.transactions, data.transaction_unit_items, data.freezer_returns]);
+
+  const activeDueTab: 'today' | 'soon' | 'overdue' =
+    dueTab ??
+    (dueSchedules.today.length > 0
+      ? 'today'
+      : dueSchedules.soon.length > 0
+        ? 'soon'
+        : dueSchedules.overdue.length > 0
+          ? 'overdue'
+          : 'today');
 
   const currentDueList =
-    dueTab === 'today' ? dueSchedules.today : dueTab === 'soon' ? dueSchedules.soon : dueSchedules.overdue;
+    activeDueTab === 'today'
+      ? dueSchedules.today
+      : activeDueTab === 'soon'
+        ? dueSchedules.soon
+        : dueSchedules.overdue;
 
   const handleTestNotification = async () => {
-    const summary = `Jatuh tempo hari ini: ${dueSchedules.today.length} · Segera: ${dueSchedules.soon.length} · Terlambat: ${dueSchedules.overdue.length}`;
-    const res = await sendBrowserNotification('Pengingat SEWAin Aja Freezer SOC', summary);
+    const summary = `Akhir sewa hari ini: ${dueSchedules.today.length} · Terdekat: ${dueSchedules.soon.length} · Terlambat: ${dueSchedules.overdue.length}`;
+    const res = await sendBrowserNotification('Pengingat Akhir Sewa · SEWAin Aja Freezer SOC', summary);
     if (res.ok) {
-      notify('Notifikasi pengingat berhasil dikirim ke browser.', 'success');
+      notify('Notifikasi pengingat akhir sewa berhasil dikirim ke browser.', 'success');
     } else {
       notify(res.reason || 'Notifikasi browser tidak tersedia.', 'warning');
     }
@@ -735,13 +748,13 @@ export const DashboardView: React.FC = () => {
         </div>
       </section>
 
-      {/* Due Date Schedule & Web Notification Test */}
+      {/* Rental End Schedule & Web Notification Test */}
       <section className="rounded-2xl bg-[#0D1A33]/85 backdrop-blur-md border border-sky-400/20 p-4 sm:p-5 space-y-4 shadow-[0_8px_28px_rgba(0,0,0,0.3)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-[#F8FAFC]">Jadwal Jatuh Tempo &amp; Pengingat</h3>
+            <h3 className="text-sm font-bold text-[#F8FAFC]">Jadwal Akhir Sewa &amp; Pengingat</h3>
             <p className="text-xs text-slate-400">
-              Pantau tagihan hari ini, H-7, dan keterlambatan pembayaran
+              Pantau akhir masa sewa hari ini, jadwal terdekat, dan keterlambatan pengembalian
             </p>
           </div>
           <button
@@ -759,7 +772,7 @@ export const DashboardView: React.FC = () => {
             type="button"
             onClick={() => setDueTab('today')}
             className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors px-2 whitespace-nowrap cursor-pointer ${
-              dueTab === 'today'
+              activeDueTab === 'today'
                 ? 'bg-sky-500/25 border border-sky-400/40 text-white shadow-xs'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
@@ -770,18 +783,18 @@ export const DashboardView: React.FC = () => {
             type="button"
             onClick={() => setDueTab('soon')}
             className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors px-2 whitespace-nowrap cursor-pointer ${
-              dueTab === 'soon'
+              activeDueTab === 'soon'
                 ? 'bg-sky-500/25 border border-sky-400/40 text-white shadow-xs'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Segera ({dueSchedules.soon.length})
+            Terdekat ({dueSchedules.soon.length})
           </button>
           <button
             type="button"
             onClick={() => setDueTab('overdue')}
             className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors px-2 whitespace-nowrap cursor-pointer ${
-              dueTab === 'overdue'
+              activeDueTab === 'overdue'
                 ? 'bg-rose-500/25 border border-rose-400/45 text-rose-200 shadow-xs'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
@@ -793,12 +806,13 @@ export const DashboardView: React.FC = () => {
         {currentDueList.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/15 bg-[#081226]/50 p-6 text-center text-xs text-slate-400 flex flex-col items-center gap-2">
             <CheckCircle2 className="w-6 h-6 text-emerald-400" />
-            <span>Tidak ada transaksi pada kategori jatuh tempo ini.</span>
+            <span>Tidak ada transaksi pada kategori akhir sewa ini.</span>
           </div>
         ) : (
           <div className="divide-y divide-white/10 border border-white/10 rounded-xl bg-[#081226]/65 overflow-hidden">
             {currentDueList.map((tx) => {
-              const delta = diffDaysFromToday(tx.tanggalJatuhTempo);
+              const endDate = tx.tanggalAkhir;
+              const delta = diffDaysFromToday(endDate);
               const txItems = data.transaction_unit_items.filter((i) => i.transactionId === tx.id);
               const txCustomer = data.customers.find((c) => c.id === tx.customerId) || null;
               const waPhone = tx.customerWa || txCustomer?.noWa || txCustomer?.noHp || '';
@@ -824,12 +838,12 @@ export const DashboardView: React.FC = () => {
                       <span className="font-mono font-semibold text-sky-200">{tx.nomorInvoice}</span>
                       <span className="text-slate-500">·</span>
                       <span className={delta < 0 ? 'font-semibold text-rose-400' : 'text-slate-300'}>
-                        {delta < 0 ? `Terlambat ${Math.abs(delta)} hari` : delta === 0 ? 'Jatuh tempo hari ini' : `H-${delta}`}
+                        {delta < 0 ? `Lewat ${Math.abs(delta)} hari` : delta === 0 ? 'Akhir sewa hari ini' : `H-${delta}`}
                       </span>
                     </div>
                     <p className="text-sm font-bold text-white mt-0.5 truncate">{tx.customerNama}</p>
                     <p className="text-xs text-slate-400 font-mono tabular-nums">
-                      Jatuh tempo {formatDateId(tx.tanggalJatuhTempo)} · Sisa {formatRupiah(tx.sisaTagihan)}
+                      Akhir sewa {formatDateId(endDate)} · Sisa {formatRupiah(tx.sisaTagihan)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

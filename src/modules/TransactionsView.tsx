@@ -175,7 +175,7 @@ export const TransactionsView: React.FC = () => {
   const [tanggalMulai, setTanggalMulai] = useState(todayIsoDate());
   const [durasiHari, setDurasiHari] = useState(30);
   const [tanggalAkhir, setTanggalAkhir] = useState(addDaysIso(todayIsoDate(), 30));
-  const [tanggalJatuhTempo, setTanggalJatuhTempo] = useState(addDaysIso(todayIsoDate(), 30));
+  const [tanggalJatuhTempo, setTanggalJatuhTempo] = useState(todayIsoDate());
   const [ongkir, setOngkir] = useState(0);
   const [deposit, setDeposit] = useState(0);
   const [biayaLain, setBiayaLain] = useState(0);
@@ -345,7 +345,7 @@ export const TransactionsView: React.FC = () => {
     setTanggalMulai(start);
     setDurasiHari(30);
     setTanggalAkhir(addDaysIso(start, 30));
-    setTanggalJatuhTempo(addDaysIso(start, 30));
+    setTanggalJatuhTempo(start);
     setOngkir(0);
     setDeposit(0);
     setBiayaLain(0);
@@ -392,7 +392,7 @@ export const TransactionsView: React.FC = () => {
     setTanggalMulai(start);
     setDurasiHari(primaryDuration);
     setTanggalAkhir(addDaysIso(start, primaryDuration));
-    setTanggalJatuhTempo(addDaysIso(start, primaryDuration));
+    setTanggalJatuhTempo(start);
 
     const resolvedAddress =
       (quotation.alamatPelanggan || '').trim() ||
@@ -1269,7 +1269,7 @@ export const TransactionsView: React.FC = () => {
         nomorInvoice: newInv,
         tanggalMulai: newStart,
         tanggalAkhir: newEnd,
-        tanggalJatuhTempo: newEnd,
+        tanggalJatuhTempo: newStart,
         durasiHari: safeExtDays,
         subtotalSewa: nominalVal,
         ongkir: 0,
@@ -1381,7 +1381,7 @@ export const TransactionsView: React.FC = () => {
           childTransactionId: childId,
           childInvoiceNumber: newInv,
           durasiHariTambahan: safeExtDays,
-          tanggalJatuhTempoBaru: newEnd,
+          tanggalJatuhTempoBaru: newStart,
           nominal: nominalVal,
           biayaLain: biayaLainVal,
           catatanBiayaLain: resolvedExtBiayaNote,
@@ -1393,7 +1393,6 @@ export const TransactionsView: React.FC = () => {
       await upsertRecord('transactions', {
         ...selectedTx,
         tanggalAkhir: newEnd,
-        tanggalJatuhTempo: newEnd,
         extensionHistory: nextHistory,
       });
 
@@ -3090,7 +3089,7 @@ export const TransactionsView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-100 mb-1">Tanggal Mulai</label>
+                  <label className="block text-xs font-semibold text-slate-100 mb-1">Tanggal Mulai Sewa</label>
                   <input
                     type="date"
                     value={tanggalMulai}
@@ -3100,7 +3099,7 @@ export const TransactionsView: React.FC = () => {
                       const activeDays = Number(durasiHari) > 0 ? Number(durasiHari) : 30;
                       const end = addDaysIso(nextStart, activeDays);
                       if (!manualEndDateEditedRef.current) setTanggalAkhir(end);
-                      if (!manualDueDateEditedRef.current) setTanggalJatuhTempo(end);
+                      if (!manualDueDateEditedRef.current) setTanggalJatuhTempo(nextStart);
                     }}
                     className="w-full min-h-[44px] px-3 rounded-xl border border-sky-400/25 text-sm"
                   />
@@ -3115,7 +3114,6 @@ export const TransactionsView: React.FC = () => {
                       if (d > 0) {
                         const end = addDaysIso(tanggalMulai, d);
                         if (!manualEndDateEditedRef.current) setTanggalAkhir(end);
-                        if (!manualDueDateEditedRef.current) setTanggalJatuhTempo(end);
                       }
                     }}
                     placeholder="30"
@@ -3124,7 +3122,7 @@ export const TransactionsView: React.FC = () => {
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-100">Tanggal Akhir</label>
+                    <label className="text-xs font-semibold text-slate-100">Tanggal Akhir Sewa</label>
                     {manualEndDateEditedRef.current && (
                       <button
                         type="button"
@@ -3151,18 +3149,17 @@ export const TransactionsView: React.FC = () => {
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-100">Tanggal Jatuh Tempo</label>
+                    <label className="text-xs font-semibold text-slate-100">Tanggal Jatuh Tempo Pembayaran</label>
                     {manualDueDateEditedRef.current && (
                       <button
                         type="button"
                         onClick={() => {
-                          const activeDays = Number(durasiHari) > 0 ? Number(durasiHari) : 30;
                           manualDueDateEditedRef.current = false;
-                          setTanggalJatuhTempo(addDaysIso(tanggalMulai, activeDays));
+                          setTanggalJatuhTempo(tanggalMulai);
                         }}
                         className="text-[11px] font-semibold text-cyan-300 hover:underline"
                       >
-                        Sesuaikan dgn durasi
+                        Sesuaikan dgn tgl mulai
                       </button>
                     )}
                   </div>
@@ -3193,7 +3190,7 @@ export const TransactionsView: React.FC = () => {
                     {availableUnitEntries.map(({ unit: u, availability }) => {
                       const nextBooking = availability.upcomingBookings[0];
                       const bookingHint = nextBooking
-                        ? ` · Jadwal Lain: ${formatDateId(nextBooking.tanggalMulai)}–${formatDateId(nextBooking.tanggalJatuhTempo || nextBooking.tanggalAkhir)}`
+                        ? ` · Jadwal Lain: ${formatDateId(nextBooking.tanggalMulai)}–${formatDateId(nextBooking.tanggalAkhir || nextBooking.tanggalJatuhTempo)}`
                         : '';
                       return (
                         <option key={u.id} value={u.id}>

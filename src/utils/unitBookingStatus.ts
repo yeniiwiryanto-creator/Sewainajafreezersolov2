@@ -562,3 +562,85 @@ export function computeAutoReconciliationUpdates(params: {
 
   return { transactionsToUpdate, unitsToUpdate };
 }
+
+export interface RentalEndScheduleGroups {
+  today: Transaction[];
+  soon: Transaction[];
+  overdue: Transaction[];
+}
+
+function diffCalendarDays(targetIso: string, referenceIso: string): number {
+  const tNorm = normalizeIsoDate(targetIso);
+  const rNorm = normalizeIsoDate(referenceIso);
+  if (!tNorm || !rNorm) return Number.NaN;
+  const [ty, tm, td] = tNorm.split('-').map(Number);
+  const [ry, rm, rd] = rNorm.split('-').map(Number);
+  const targetMs = Date.UTC(ty, tm - 1, td);
+  const refMs = Date.UTC(ry, rm - 1, rd);
+  return Math.round((targetMs - refMs) / (1000 * 60 * 60 * 24));
+}
+
+/**
+ * Computes "Jadwal Akhir Sewa & Pengingat" strictly from `tanggalAkhir` (end of rental period),
+ * NEVER from `tanggalJatuhTempo` (payment due date).
+ * - Excludes finished (`Selesai`), cancelled (`Dibatalkan`), and fully-returned transactions.
+ * - `today`: rental ends today (`tanggalAkhir === referenceDate`).
+ * - `soon`: upcoming rental end dates (`tanggalAkhir > referenceDate`), sorted nearest-first
+ *   (e.g., H-1, H-2, H-3, ...), so newly created transactions' nearest rental end dates are always captured.
+ * - `overdue`: rental end date already passed (`tanggalAkhir < referenceDate`) while still active/unreturned,
+ *   sorted by oldest/most-overdue first.
+ */
+export function computeRentalEndSchedules(params: {
+  transactions: Transaction[];
+  items: TransactionUnitItem[];
+  returns: FreezerReturn[];
+  referenceDate: string;
+}): RentalEndScheduleGroups {
+  const { transactions, items, returns, referenceDate } = params;
+  const ref = normalizeIsoDate(referenceDate);
+  if (!ref) {
+    return { today: [], soon: [], overdue: [] };
+  }
+
+  const returnedPairs = buildReturnedPairSet(returns);
+
+  const activeWithEndDate: Array<{ tx: Transaction; delta: number; endIso: string }> = [];
+
+  for (const tx of transactions) {
+    if (tx.statusPenyewaan === 'Selesai' || tx.statusPenyewaan === 'Dibatalkan') continue;
+
+    // Exclude transactions where all linked units have already been returned
+    const txItems = items.filter((it) => it.transactionId === tx.id);
+    if (
+      txItems.length > 0 &&
+      txItems.every((it) => returnedPairs.has(`${tx.id}::${it.unitId}`))
+    ) {
+      continue;
+    }
+
+    const endIso = normalizeIsoDate(tx.tanggalAkhir);
+    if (!endIso) continue;
+
+    const delta = diffCalendarDays(endIso, ref);
+    if (!Number.isFinite(delta)) continue;
+
+    activeWithEndDate.push({ tx, delta, endIso });
+  }
+
+  const today = activeWithEndDate
+    .filter((entry) => entry.delta === 0)
+    .sort((a, b) => a.tx.nomorInvoice.localeCompare(b.tx.nomorInvoice))
+    .map((entry) => entry.tx);
+
+  const soon = activeWithEndDate
+    .filter((entry) => entry.delta > 0)
+    .sort((a, b) => a.delta - b.delta || a.tx.nomorInvoice.localeCompare(b.tx.nomorInvoice))
+    .map((entry) => entry.tx);
+
+  const overdue = activeWithEndDate
+    .filter((entry) => entry.delta < 0)
+    .sort((a, b) => a.delta - b.delta || a.tx.nomorInvoice.localeCompare(b.tx.nomorInvoice))
+    .map((entry) => entry.tx);
+
+  return { today, soon, overdue };
+}

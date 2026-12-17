@@ -182,8 +182,9 @@ export function buildTransactionWhatsAppMessage({
     nik ? `NIK: ${nik}` : 'NIK:',
     alamatKtp ? `Alamat KTP: ${alamatKtp}` : 'Alamat KTP:',
     `Durasi: ${durasiHari} Hari`,
-    `Periode: ${formatDateId(tx.tanggalMulai)} s.d. ${formatDateId(tx.tanggalAkhir)}`,
-    `Jatuh Tempo: ${formatDateId(tx.tanggalJatuhTempo)}`,
+    `Tanggal Mulai Sewa: ${formatDateId(tx.tanggalMulai)}`,
+    `Tanggal Akhir Sewa: ${formatDateId(tx.tanggalAkhir)}`,
+    `Tanggal Jatuh Tempo Pembayaran: ${formatDateId(tx.tanggalJatuhTempo)}`,
     `Program : ${programLabel}`,
     `Pembayaran Ke : ${pembayaranKeLabel}`,
     `Unit:\n${unitLines}`,
@@ -200,8 +201,9 @@ function formatCapacityLiter(value: number): string {
 }
 
 /**
- * Formats the WhatsApp reminder message for "Jadwal Jatuh Tempo & Pengingat",
- * dynamically populated from the transaction, customer, and linked freezer unit(s).
+ * Formats the WhatsApp reminder message for "Jadwal Akhir Sewa & Pengingat",
+ * dynamically populated from the transaction rental end date (`tanggalAkhir`),
+ * customer, and linked freezer unit(s).
  */
 export function buildDueReminderWhatsAppMessage({
   tx,
@@ -211,7 +213,7 @@ export function buildDueReminderWhatsAppMessage({
   companySignature,
 }: BuildDueReminderWhatsAppParams): string {
   const customerName = (tx.customerNama || customer?.nama || '-').trim();
-  const dueDate = formatDateId(tx.tanggalJatuhTempo);
+  const endDate = formatDateId(tx.tanggalAkhir || tx.tanggalJatuhTempo);
 
   const unitNames: string[] = [];
   const capacities: string[] = [];
@@ -257,7 +259,7 @@ export function buildDueReminderWhatsAppMessage({
   const signature = isDefaultSoloBrand ? 'SEWAin Aja Freezer Solo' : rawSig;
 
   return [
-    `Halo *${customerName}* pengingat sewa freezer invoice ${tx.nomorInvoice} jatuh tempo *${dueDate}*.`,
+    `Halo *${customerName}* pengingat akhir sewa freezer invoice ${tx.nomorInvoice} berakhir pada *${endDate}*.`,
     `Unit freezer: *${unitLabel}*`,
     `Ukuran: *${ukuranLabel}*`,
     `Mohon Konfirmasi : *Pengembalian Unit /Perpanjang Sewa*`,
